@@ -10,7 +10,7 @@ class WeightyArgument extends PassiveSkillConstructor {
       name: 'weightyArgument',
       displayName: 'Веский аргумент',
       description:
-        'Физическое попадание оружием дробящего типа (stun) с шансом накладывает Контузию на 2 раунда',
+        'Физическое попадание оружием дробящего типа с шансом накладывает Контузию на 2 раунда',
       chance: [10, 15, 20],
       effect: [10, 20, 25],
       profList: { w: 1 },
@@ -33,9 +33,6 @@ class WeightyArgument extends PassiveSkillConstructor {
   }
 
   onDamageDealt(ctx: BaseActionContext, action: BaseAction) {
-    if (!(ctx.status.effect > 0)) {
-      return;
-    }
     if (ctx.target.affects.getEffectsByAction(concussion.name).length > 0) {
       return;
     }

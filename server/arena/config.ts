@@ -78,6 +78,8 @@ export default {
     ['paralysis', 'eclipse'],
     // @todo Тут пойду ВСЕ скилы, очередность в процессе
     // SKILLS:
+    // Keep Bloodthirst before staged onDamageDealt mutations.
+    'bloodthirst',
     'berserk',
     'shakeUp',
     'dodge',
@@ -91,6 +93,7 @@ export default {
     'fireArrow',
     'poisonArrow',
     'step',
+    'vitalStrike',
     [
       'protect',
       // 'regen_energy',

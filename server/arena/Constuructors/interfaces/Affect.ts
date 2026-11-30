@@ -1,10 +1,22 @@
 import type { ActionKey } from '@/arena/ActionService';
 import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
-import type { BreaksMessage, SuccessArgs } from '@/arena/Constuructors/types';
+import type { BreaksMessage, FailArgs, SuccessArgs } from '@/arena/Constuructors/types';
 import type GameService from '@/arena/GameService';
 import type { Player } from '@/arena/PlayersService';
 
 type BaseAffectHook = (ctx: BaseActionContext, action: BaseAction, affect: Affect) => void;
+type AfterCastResultHook = (
+  ctx: BaseActionContext,
+  action: BaseAction,
+  affect: Affect,
+  result: DeepReadonly<FailArgs>,
+) => void;
+type DamageDealtHook = (
+  ctx: BaseActionContext,
+  action: BaseAction,
+  affect: Affect,
+  direct: boolean,
+) => void;
 type BaseAffectHookWithResult = (
   ctx: BaseActionContext,
   action: BaseAction,
@@ -22,7 +34,8 @@ type BaseAffect = {
   onCast?: (game: GameService, affect: Affect) => void;
   onBeforeDamageDeal?: BaseAffectHook;
   onBeforeDamageRecieve?: BaseAffectHook;
-  onDamageDealt?: BaseAffectHook;
+  onBeforeTakeDamage?: BaseAffectHook;
+  onDamageDealt?: DamageDealtHook;
   onDamageReceived?: BaseAffectHook;
   onBeforeHealDeal?: BaseAffectHook;
   onCastFail?: (
@@ -31,6 +44,8 @@ type BaseAffect = {
     reason: SuccessArgs | SuccessArgs[] | BreaksMessage,
   ) => void | SuccessArgs | SuccessArgs[] | boolean;
   onAfterCast?: BaseAffectHook;
+  onAfterCastFailed?: AfterCastResultHook;
+  onAfterCastPrevented?: AfterCastResultHook;
 };
 
 export type Passive = BaseAffect & {

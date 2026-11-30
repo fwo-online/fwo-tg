@@ -90,11 +90,10 @@ export abstract class ProtectConstructor extends BaseAction {
     }
 
     const protect = protectors.reduce((acc, { value = 0 }) => acc + value, 0);
-    const chance = this.getProtectChance(ctx, protect);
+    const blockChance = this.getProtectChance(ctx, protect);
+    const ratio = Math.min(blockChance / 100, 0.5);
 
-    const ratio = Math.min(chance / 100, 0.5);
-
-    if (MiscService.chance(chance)) {
+    if (MiscService.chance(blockChance)) {
       this.calculateExp({ initiator, target, game }, ctx.status.effect);
       this.reduceProtection(ratio);
 

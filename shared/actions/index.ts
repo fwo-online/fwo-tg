@@ -87,8 +87,10 @@ export type ActionType =
   | 'heal'
   | 'protect'
   | 'dodge'
+  | 'parry'
   | 'passive'
   | 'regeneration'
+  | 'dot'
   | 'miss';
 
 export type ReservedFailReason =

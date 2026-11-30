@@ -1,3 +1,4 @@
+import { EffectType } from '@fwo/shared';
 import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import { PassiveSkillConstructor } from '@/arena/Constuructors/PassiveSkillConstructor';
 import { bleeding } from '@/arena/effects';
@@ -7,11 +8,14 @@ class Lacerate extends PassiveSkillConstructor {
     super({
       name: 'lacerate',
       displayName: '🩸Рассечение',
-      description: 'Шанс на 🩸Кровотечение при атаке режущим оружием',
+      description: 'Шанс на 🩸Кровотечение при атаке режущим и колющим оружием',
       chance: [15, 20, 30],
-      effect: [100, 100, 100],
-      bonusCost: [],
-      weaponTypes: ['cut'],
+      effect: [20, 40, 60],
+      profList: { w: 1 },
+      bonusCost: [10, 20, 30],
+      branch: 'duelist',
+      branches: ['duelist'],
+      weaponTypes: ['cut', 'thrust'],
       actionTypes: ['phys'],
     });
   }
@@ -38,8 +42,9 @@ class Lacerate extends PassiveSkillConstructor {
 
     target.affects.addLongEffect({
       action: bleeding.name,
-      duration: initiator.stats.val('spellLength'),
-      proc: initiator.proc,
+      duration: 2,
+      proc: this.getEffect(ctx) / 100,
+      value: ctx.status.getPartOrEffect(EffectType.Physical),
       initiator,
       onCast(game, affect) {
         bleeding.castLongEffect(initiator, target, game, affect);

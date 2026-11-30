@@ -9,7 +9,7 @@ export class EffectService {
     this.applyDamage(ctx, action);
 
     ctx.target.affects.onDamageReceived(ctx, action);
-    ctx.initiator.affects.onDamageDealt(ctx, action);
+    ctx.initiator.affects.onDamageDealt(ctx, action, false);
 
     return ctx.status.effect;
   }
@@ -20,22 +20,21 @@ export class EffectService {
       ctx,
       action,
     );
-    ctx.initiator.affects.withOnCastFail(
-      () => ctx.target.affects.onBeforeDamageRecieve(ctx, action),
-      ctx,
-      action,
-    );
+
+    ctx.target.affects.onBeforeDamageRecieve(ctx, action);
 
     this.applyDamage(ctx, action);
 
     ctx.target.affects.onDamageReceived(ctx, action);
-    ctx.initiator.affects.onDamageDealt(ctx, action);
+    ctx.initiator.affects.onDamageDealt(ctx, action, true);
 
     return ctx.status.effect;
   }
 
   private applyDamage(ctx: BaseActionContext, action: BaseAction) {
     this.applyResists(ctx, action);
+
+    ctx.target.affects.onBeforeTakeDamage(ctx, action);
 
     ctx.status.effect = floatNumber(ctx.status.effect);
     ctx.target.stats.down('hp', ctx.status.effect);
@@ -54,6 +53,21 @@ export class EffectService {
       action,
     );
 
+    ctx.status.effect = floatNumber(Math.max(Math.min(ctx.status.effect, maxHP - currentHP), 0));
+
+    this.applyHeal(ctx.target, ctx.status.effect);
+
+    return ctx.status.effect;
+  }
+
+  /**
+   * Applies a capped nonnegative heal with HP/alive bookkeeping and returns
+   * the actual healed value. Unlike heal(), it dispatches no affect hooks
+   * (onBeforeHealDeal, onCastFail, onAfterCast, failure handling, etc.).
+   */
+  rawHeal(ctx: BaseActionContext) {
+    const maxHP = ctx.target.stats.val('base.hp');
+    const currentHP = ctx.target.stats.val('hp');
     ctx.status.effect = floatNumber(Math.max(Math.min(ctx.status.effect, maxHP - currentHP), 0));
 
     this.applyHeal(ctx.target, ctx.status.effect);

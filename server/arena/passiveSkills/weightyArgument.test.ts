@@ -93,6 +93,19 @@ describe('weightyArgument', () => {
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });
 
+  it('applies concussion on a successful zero-damage direct hit', () => {
+    const [initiator, target] = game.players.players;
+    initiator.proc = 1;
+    const ctx = attack.createContext(initiator, target, game);
+    ctx.status.effect = 0;
+    effectService.damage(ctx, attack);
+    attack.calculateExp(ctx);
+    attack.next(ctx);
+
+    expect(target.stats.val('hp')).toBe(100);
+    expect(target.affects.getEffectsByAction('concussion')[0]).toMatchObject({ duration: 2 });
+  });
+
   it('does not apply concussion when attacking with a cut weapon', async () => {
     const [initiator, target] = game.players.players;
     initiator.weapon = new PlayerWeapon(await TestUtils.getWeapon({ type: 'cut' }));

@@ -75,7 +75,7 @@ describe('shakeUp', () => {
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });
 
-  it('keeps preparation after a dodge and zero damage, but clears it at round end', () => {
+  it('keeps preparation after a dodge, then consumes it on a successful zero-damage hit', () => {
     const [initiator, target] = game.players.players;
     initiator.proc = 1;
     target.proc = 1;
@@ -87,13 +87,13 @@ describe('shakeUp', () => {
     target.affects.removeEffectsByAction('dodge');
     target.stats.set('resists.physical', 0);
     attack.cast(initiator, target, game);
-    expect(initiator.affects.getEffectsByAction('shakeUp')).toHaveLength(1);
-    expect(target.affects.getEffectsByAction('concussion')).toHaveLength(0);
+    expect(initiator.affects.getEffectsByAction('shakeUp')).toHaveLength(0);
+    expect(target.affects.getEffectsByAction('concussion')[0]).toMatchObject({
+      type: 'long-effect',
+      duration: 2,
+    });
     expect(target.stats.val('hp')).toBe(100);
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
-
-    game.players.reset();
-    expect(initiator.affects.getEffectsByAction('shakeUp')).toHaveLength(0);
   });
 
   it('consumes preparation on the first raw splash only and allows another concussion record', () => {

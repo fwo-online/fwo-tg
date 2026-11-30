@@ -1,9 +1,23 @@
 // Bun Snapshot v1, https://bun.sh/docs/test/snapshots
 
-exports[`sweepingBlow should passively hit random enemy 1`] = `
-"*Игрок 1* пустил кровь *Игрок 2* _Оружием_ и нанёс *6.1* урона
-\\[ Игрок 2 💔 💥-6.1/1.9 📖49 ]
-_💥 Размашистый удар_ \\[ Игрок 3  💔-4.57/3.43 📖37 ]"
+exports[`sweepingBlow should passively hit random enemy with chop weapon 1`] = `
+"*Игрок 1* рубанул *Игрок 2* _Оружием_ и нанёс *2.8* урона
+\\[ Игрок 2 💔 💥-2.8/5.2 📖22 ]
+_💥 Размашистый удар_ \\[ Игрок 3  💔-0.7/7.3 📖6 ]"
 `;
 
-exports[`sweepingBlow should passively hit random enemy 2`] = `86`;
+exports[`sweepingBlow should passively hit random enemy with chop weapon 2`] = `28`;
+
+exports[`sweepingBlow should not trigger with cut weapon (wrong weapon type) 1`] = `22`;
+
+exports[`sweepingBlow prioritizes the actual target ally even when fallback RNG would pick another enemy 1`] = `
+"*Разрушитель* рубанул *Цель* _Оружием_ и нанёс *3.35* урона
+\\[ Цель 💔 💥-3.35/96.65 📖27 ]
+_💥 Размашистый удар_ \\[ Союзник  💔-0.84/99.16 📖7 ]"
+`;
+
+exports[`sweepingBlow falls back to another enemy when the actual target has no teammate 1`] = `
+"*Метатель* рубанул *Одинокая цель* _Оружием_ и нанёс *3.35* урона
+\\[ Одинокая цель 💔 💥-3.35/96.65 📖27 ]
+_💥 Размашистый удар_ \\[ Первый враг  💔-0.84/99.16 📖7 ]"
+`;

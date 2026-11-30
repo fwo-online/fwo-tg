@@ -33,3 +33,16 @@ exports[`shakeUp consumes preparation on the first raw splash only and allows an
 *Игрок 1* пустил кровь *Игрок 3* _Оружием_ и нанёс *10* урона
 \\[ Игрок 3 💥 💔-10/90 📖80 ]"
 `;
+
+exports[`shakeUp keeps preparation after a dodge, then consumes it on a successful zero-damage hit 1`] = `
+"*Игрок 1* использовал _Встряска_
+
+*Игрок 2* использовал _🐍 Увертка_
+
+*Игрок 1* пытался атаковать *Игрок 2*, но у него не получилось
+_🐍 Увертка_ *Игрок 2*: 📖50
+⏳2 _Контузия_: *Игрок 2*
+
+*Игрок 1* пустил кровь *Игрок 2* _Оружием_ и нанёс *0* урона
+\\[ Игрок 2 💔 💥-0/100 📖0 ]"
+`;

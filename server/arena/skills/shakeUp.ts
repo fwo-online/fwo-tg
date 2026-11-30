@@ -11,7 +11,7 @@ class ShakeUp extends Skill {
     super({
       name: 'shakeUp',
       displayName: 'Встряска',
-      desc: 'Следующее физическое попадание с уроном, включая сплеш, накладывает Контузию на 2 раунда. Подготовка действует до конца текущего раунда.',
+      desc: 'Следующая атака накладывает Контузию на 2 раунда. Подготовка действует до конца текущего раунда.',
       cost: [10, 12, 14],
       costType: 'en',
       proc: 25,
@@ -39,7 +39,7 @@ class ShakeUp extends Skill {
   }
 
   onDamageDealt(ctx: BaseActionContext, action: BaseAction, affect: Affect) {
-    if (action.actionType !== 'phys' || !(ctx.status.effect > 0)) {
+    if (action.actionType !== 'phys') {
       return;
     }
 

@@ -1,6 +1,7 @@
 export { aimedShot } from './aimedShot';
 export { default as beastCall } from './beastCall';
 export { default as berserk } from './berserk';
+export { bloodthirst } from './bloodthirst';
 export { cripplingShot } from './cripplingShot';
 export { disarm } from './disarm';
 export { dodge } from './dodge';
@@ -15,3 +16,4 @@ export { shieldBash } from './shieldBash';
 export { shieldBlock } from './shieldBlock';
 export { step } from './step';
 export { default as terrifyingHowl } from './terrifyingHowl';
+export { vitalStrike } from './vitalStrike';
