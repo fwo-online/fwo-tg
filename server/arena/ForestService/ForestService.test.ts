@@ -223,6 +223,16 @@ describe('ForestService', () => {
 
       expect(forestService.getSearchSpeedModifier()).toBe(1.5);
     });
+
+    it('should drop junk on Edge when roll is within 35%', async () => {
+      const { forestService } = await TestUtils.createForest();
+
+      TestUtils.mockRandom(0.1);
+      expect(forestService.shouldDropJunk()).toBe(true);
+
+      TestUtils.mockRandom(0.9);
+      expect(forestService.shouldDropJunk()).toBe(false);
+    });
   });
 
   describe('static methods', () => {

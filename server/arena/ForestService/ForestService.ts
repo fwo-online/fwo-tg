@@ -145,11 +145,11 @@ export class ForestService extends EventEmitter<{
   }
 
   shouldDropJunk(): boolean {
-    return MiscService.chance(FOREST_JUNK_CHANCE[this.getPhase()]);
+    return MiscService.chance(FOREST_JUNK_CHANCE[this.getPhase()] * 100);
   }
 
   getRandomJunk(): string {
-    return FOREST_JUNK_ITEMS[MiscService.randInt(0, FOREST_JUNK_ITEMS.length - 1)];
+    return FOREST_JUNK_ITEMS[MiscService.randInt(0, FOREST_JUNK_ITEMS.length)];
   }
 
   getLootCount(): number {
