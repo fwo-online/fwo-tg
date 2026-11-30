@@ -72,6 +72,7 @@ export interface ForestEventResult {
     components?: Partial<Record<ItemComponent, number>>;
     gold?: number;
     hp?: number; // Для костра и урона
+    junk?: string; // Бесполезная находка (не даёт награды и не влияет на вес)
   };
 }
 
@@ -82,6 +83,27 @@ export interface ForestEvent {
   expiresAt: Date; // Когда истекает время на ответ (30 сек)
 }
 
+// Собранный лут за текущий поход в лес
+export interface ForestLoot {
+  gold: number;
+  exp: number;
+  components: Partial<Record<ItemComponent, number>>;
+  junk: Record<string, number>;
+}
+
+export const FOREST_JUNK_ITEMS = [
+  'Рваный ботинок',
+  'Пустой рюкзак',
+  'Ржавая банка',
+  'Дырявый мешок',
+] as const;
+
+export const FOREST_JUNK_CHANCE: Record<ForestPhase, number> = {
+  [ForestPhase.Edge]: 0.35,
+  [ForestPhase.Wilds]: 0.15,
+  [ForestPhase.Deep]: 0.05,
+};
+
 // Статус леса для клиента
 export interface ForestStatus {
   id: string;
@@ -91,6 +113,8 @@ export interface ForestStatus {
   status: GameStatus;
   phase: ForestPhase;
   escaping: boolean;
+  loot: ForestLoot;
+  searchSpeedModifier: number;
 }
 
 // Константы
@@ -99,6 +123,8 @@ export const FOREST_EVENT_TIMEOUT = 30 * 1000; // 30 секунд на отве�
 export const FOREST_DEATH_BLOCK_TIME = 4 * 60 * 60 * 1000; // 4 часа блокировки после смерти
 export const FOREST_EVENT_PER_PHASE = 4;
 export const FOREST_MAX_EVENTS = FOREST_EVENT_PER_PHASE * 3;
+export const FOREST_LOOT_SLOWDOWN_PER_ITEM = 0.05; // +5% к интервалу за каждый собранный компонент
+export const FOREST_LOOT_MAX_SLOWDOWN = 0.5; // Максимальное замедление +50%
 
 export const FOREST_EVENT_INTERVALS = {
   [ForestPhase.Edge]: { min: 12000, max: 22000 },

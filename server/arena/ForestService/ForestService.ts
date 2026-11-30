@@ -3,10 +3,15 @@ import {
   FOREST_EVENT_INTERVALS,
   FOREST_EVENT_PER_PHASE,
   FOREST_EVENT_TIMEOUT,
+  FOREST_JUNK_CHANCE,
+  FOREST_JUNK_ITEMS,
+  FOREST_LOOT_MAX_SLOWDOWN,
+  FOREST_LOOT_SLOWDOWN_PER_ITEM,
   FOREST_MAX_EVENTS,
   ForestEventAction,
   type ForestEventResult,
   type ForestEventType,
+  type ForestLoot,
   ForestPhase,
   ForestState,
   type ForestStatus,
@@ -44,6 +49,7 @@ export class ForestService extends EventEmitter<{
   currentGame?: GameService;
   escaping = false;
   debuffLevel = 0;
+  private junk: Record<string, number> = {};
 
   constructor(private playerId: string) {
     super();
@@ -129,10 +135,43 @@ export class ForestService extends EventEmitter<{
     }
   }
 
+  getLoot(): ForestLoot {
+    return {
+      gold: this.player.stats.collect.gold,
+      exp: this.player.stats.collect.exp,
+      components: { ...this.player.stats.collect.components },
+      junk: { ...this.junk },
+    };
+  }
+
+  shouldDropJunk(): boolean {
+    return MiscService.chance(FOREST_JUNK_CHANCE[this.getPhase()]);
+  }
+
+  getRandomJunk(): string {
+    return FOREST_JUNK_ITEMS[MiscService.randInt(0, FOREST_JUNK_ITEMS.length - 1)];
+  }
+
+  getLootCount(): number {
+    return Object.values(this.player.stats.collect.components).reduce(
+      (sum, count) => sum + (count ?? 0),
+      0,
+    );
+  }
+
+  getSearchSpeedModifier(): number {
+    const slowdown = Math.min(
+      this.getLootCount() * FOREST_LOOT_SLOWDOWN_PER_ITEM,
+      FOREST_LOOT_MAX_SLOWDOWN,
+    );
+    return Number((1 + slowdown).toFixed(2));
+  }
+
   private scheduleNextEvent() {
     const phase = this.getPhase();
     const interval = FOREST_EVENT_INTERVALS[phase];
-    this.nextEventTime = MiscService.randInt(interval.min, interval.max);
+    const baseTime = MiscService.randInt(interval.min, interval.max);
+    this.nextEventTime = Math.round(baseTime * this.getSearchSpeedModifier());
 
     console.debug(
       `Forest debug:: ${this.id} next event in ${(this.nextEventTime / 1000).toFixed()} seconds`,
@@ -268,6 +307,11 @@ export class ForestService extends EventEmitter<{
       this.player.stats.addGold(reward.gold);
     }
 
+    // Сохраняем бесполезные находки только для отображения в текущем походе (не влияют на вес и не начисляются)
+    if (reward.junk) {
+      this.junk[reward.junk] = (this.junk[reward.junk] ?? 0) + 1;
+    }
+
     // Применяем HP
     if (reward.hp) {
       this.player.stats.up('hp', reward.hp);
@@ -363,6 +407,8 @@ export class ForestService extends EventEmitter<{
       status: this.player.getStatus(),
       phase: this.getPhase(),
       escaping: this.escaping,
+      loot: this.getLoot(),
+      searchSpeedModifier: this.getSearchSpeedModifier(),
     };
   }
 

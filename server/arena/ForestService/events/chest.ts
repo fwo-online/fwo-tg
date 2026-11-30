@@ -43,6 +43,16 @@ export const handleChestEvent: ForestEventHandler = async (action, forest) => {
       };
     }
 
+    if (forest.shouldDropJunk()) {
+      const junk = forest.getRandomJunk();
+      return {
+        success: true,
+        resolved: true,
+        message: `Ты открыл сундук, но внутри оказался только ${junk.toLowerCase()}.`,
+        reward: { junk },
+      };
+    }
+
     const rareGoldChance = 0.1; // 5% шанс найти редкий артефакт
     if (MiscService.chance(rareGoldChance)) {
       return {
