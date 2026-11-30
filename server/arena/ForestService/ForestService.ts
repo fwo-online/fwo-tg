@@ -145,7 +145,7 @@ export class ForestService extends EventEmitter<{
   }
 
   shouldDropJunk(): boolean {
-    return MiscService.chance(FOREST_JUNK_CHANCE[this.getPhase()] * 100);
+    return MiscService.chance(FOREST_JUNK_CHANCE[this.getPhase()]);
   }
 
   getRandomJunk(): string {

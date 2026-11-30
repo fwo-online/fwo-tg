@@ -99,9 +99,9 @@ export const FOREST_JUNK_ITEMS = [
 ] as const;
 
 export const FOREST_JUNK_CHANCE: Record<ForestPhase, number> = {
-  [ForestPhase.Edge]: 0.35,
-  [ForestPhase.Wilds]: 0.15,
-  [ForestPhase.Deep]: 0.05,
+  [ForestPhase.Edge]: 35,
+  [ForestPhase.Wilds]: 15,
+  [ForestPhase.Deep]: 5,
 };
 
 // Статус леса для клиента
