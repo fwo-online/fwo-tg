@@ -71,6 +71,8 @@ export class CharacterService {
   towerID = '';
   forestID = '';
   isBot = false;
+  private batchDepth = 0;
+  private batchDirty = false;
 
   get id() {
     return this.charObj.id.toString();
@@ -419,10 +421,34 @@ export class CharacterService {
   }
 
   /**
+   * Выполняет блок мутаций персонажа, объединяя все вызовы save()/saveToDb() внутри в один запрос в БД.
+   */
+  async batchSave<T>(fn: () => Promise<T> | T): Promise<T> {
+    this.batchDepth++;
+    try {
+      const result = await fn();
+      if (this.batchDepth === 1 && this.batchDirty) {
+        this.batchDirty = false;
+        await this.flushSaveToDb();
+      }
+      return result;
+    } finally {
+      this.batchDepth--;
+      if (this.batchDepth === 0) {
+        this.batchDirty = false;
+      }
+    }
+  }
+
+  /**
    * Сохраняет состояние чара в базу
    * @param {import('mongoose').UpdateQuery<import ('@/models/character').Char>} [query]
    */
   async save(query: UpdateQuery<Char>) {
+    if (this.batchDepth > 0) {
+      this.batchDirty = true;
+      return;
+    }
     console.log('Saving char :: id', this.id);
     try {
       return await updateCharacter(this.id, query);
@@ -437,12 +463,20 @@ export class CharacterService {
    * @deprecated
    */
   async saveToDb() {
+    if (this.batchDepth > 0) {
+      this.batchDirty = true;
+      return;
+    }
+    return this.flushSaveToDb();
+  }
+
+  private async flushSaveToDb() {
     try {
       if (this.isBot) {
         return;
       }
       console.log('Saving char :: id', this.id);
-      const { clan, lastFight, lastTower, towerAvailable } = this;
+      const { clan, lastFight, lastTower, lastForest, towerAvailable } = this;
       const { gold, components, exp, free, bonus, vigor } = this.resources;
       const { items, equipment } = this.inventory;
 
@@ -466,6 +500,7 @@ export class CharacterService {
         equipment,
         lastFight,
         lastTower,
+        lastForest,
         towerAvailable,
         notificationSettings: this.charObj.notificationSettings,
         contracts: this.charObj.contracts,
