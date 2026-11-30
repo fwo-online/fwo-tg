@@ -10,6 +10,7 @@ import { BaseAction, type BaseActionContext } from './BaseAction';
  */
 export abstract class ProtectConstructor extends BaseAction {
   actionType: ActionType = 'protect';
+  #checkedTargets = new WeakMap<BaseActionContext, WeakSet<Player>>();
 
   /**
    * Каст протекта
@@ -79,6 +80,16 @@ export abstract class ProtectConstructor extends BaseAction {
     if (action.actionType !== 'phys') {
       return;
     }
+
+    const actualTarget = ctx.target;
+    const checked = this.#checkedTargets.get(ctx);
+    if (checked?.has(actualTarget)) {
+      return;
+    }
+
+    const targets = checked ?? new WeakSet<Player>();
+    targets.add(actualTarget);
+    this.#checkedTargets.set(ctx, targets);
 
     this.reset();
     const { initiator, target, game } = ctx;

@@ -48,6 +48,36 @@ describe('vitalStrike', () => {
     return protection;
   };
 
+  it('rolls a collective protection once and wears each protector once when pierced', () => {
+    const [attacker, target, secondProtector] = game.players.players;
+    target.affects.removeEffectsByAction('protect');
+    target.stats.set('phys.defence', 10);
+    secondProtector.stats.set('phys.defence', 10);
+    secondProtector.proc = 1;
+
+    protect.cast(target, target, game);
+    protect.cast(secondProtector, target, game);
+    const protections = target.affects.getEffectsByAction('protect');
+    expect(protections).toHaveLength(2);
+    expect(protections.map(({ value }) => value)).toEqual([10, 10]);
+
+    vitalStrike.cast(attacker, attacker, game);
+    const protectChance = spyOn(protect, 'getProtectChance').mockReturnValue(100);
+    const chanceSpy = spyOn(MiscService, 'chance');
+    try {
+      TestUtils.mockRandom(0.01);
+      attack.cast(attacker, target, game);
+
+      expect(protectChance).toHaveBeenCalledTimes(1);
+      expect(chanceSpy.mock.calls.filter(([chance]) => chance === 100)).toHaveLength(1);
+      expect(protections.map(({ value }) => value)).toEqual([5, 5]);
+      expect(target.stats.val('hp')).toBe(72);
+    } finally {
+      protectChance.mockRestore();
+      chanceSpy.mockRestore();
+    }
+  });
+
   it('blocks and wears protection normally without preparation', () => {
     const [attacker, target] = game.players.players;
     const protection = prepareProtection();
