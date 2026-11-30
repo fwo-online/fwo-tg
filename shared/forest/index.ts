@@ -123,8 +123,8 @@ export const FOREST_EVENT_TIMEOUT = 30 * 1000; // 30 секунд на отве�
 export const FOREST_DEATH_BLOCK_TIME = 4 * 60 * 60 * 1000; // 4 часа блокировки после смерти
 export const FOREST_EVENT_PER_PHASE = 4;
 export const FOREST_MAX_EVENTS = FOREST_EVENT_PER_PHASE * 3;
-export const FOREST_LOOT_SLOWDOWN_PER_ITEM = 0.05; // +5% к интервалу за каждый собранный компонент
-export const FOREST_LOOT_MAX_SLOWDOWN = 0.5; // Максимальное замедление +50%
+export const FOREST_LOOT_SLOWDOWN_PER_ITEM = 5; // +5% к интервалу за каждый собранный компонент
+export const FOREST_LOOT_MAX_SLOWDOWN = 50; // Максимальное замедление +50%
 
 export const FOREST_EVENT_INTERVALS = {
   [ForestPhase.Edge]: { min: 12000, max: 22000 },

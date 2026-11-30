@@ -57,8 +57,8 @@
    ```
 2. Добавить константы замедления от количества найденного:
    ```ts
-   export const FOREST_LOOT_SLOWDOWN_PER_ITEM = 0.05; // +5% к интервалу за каждый собранный компонент
-   export const FOREST_LOOT_MAX_SLOWDOWN = 0.5;       // Максимальное замедление +50% (множитель 1.5x)
+   export const FOREST_LOOT_SLOWDOWN_PER_ITEM = 5;  // +5% к интервалу за каждый собранный компонент
+   export const FOREST_LOOT_MAX_SLOWDOWN = 50;      // Максимальное замедление +50% (множитель 1.5x)
    ```
 
 ### 3.2. Server (`server/arena/ForestService/ForestService.ts`)
@@ -72,7 +72,7 @@
        this.getLootCount() * FOREST_LOOT_SLOWDOWN_PER_ITEM,
        FOREST_LOOT_MAX_SLOWDOWN,
      );
-     return 1 + slowdown;
+     return Number((1 + slowdown / 100).toFixed(2));
      ```
 2. **Влияние на интервал событий в `scheduleNextEvent()`:**
    - Умножать базовый случайный интервал фазы на `getSearchSpeedModifier()`:
@@ -124,7 +124,7 @@
 
 ## 4. Принятые решения
 
-1. **Формула замедления:** принято линейное замедление `+5%` (`FOREST_LOOT_SLOWDOWN_PER_ITEM = 0.05`) к интервалу за каждый собранный компонент с потолком `+50%` (`FOREST_LOOT_MAX_SLOWDOWN = 0.5`, т.е. 10 компонентов = максимум замедления).
+1. **Формула замедления:** принято линейное замедление `+5%` (`FOREST_LOOT_SLOWDOWN_PER_ITEM = 5`) к интервалу за каждый собранный компонент с потолком `+50%` (`FOREST_LOOT_MAX_SLOWDOWN = 50`, т.е. 10 компонентов = максимум замедления).
 2. **Что считается в «перегруз»:** учитываются **только компоненты** (`getLootCount()`). Золото, опыт и хлам (`junk`) на замедление не влияют.
 3. **Влияние на побег (`escaping`):** замедление от собранных компонентов действует и при попытке выйти из леса (`escaping === true`), так как расчёт интервала идёт через единый метод `scheduleNextEvent()`.
 

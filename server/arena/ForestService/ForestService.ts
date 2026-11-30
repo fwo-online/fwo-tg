@@ -164,7 +164,7 @@ export class ForestService extends EventEmitter<{
       this.getLootCount() * FOREST_LOOT_SLOWDOWN_PER_ITEM,
       FOREST_LOOT_MAX_SLOWDOWN,
     );
-    return Number((1 + slowdown).toFixed(2));
+    return Number((1 + slowdown / 100).toFixed(2));
   }
 
   private scheduleNextEvent() {
