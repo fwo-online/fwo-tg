@@ -425,19 +425,23 @@ export class CharacterService {
    */
   async batchSave<T>(fn: () => Promise<T> | T): Promise<T> {
     this.batchDepth++;
+    let shouldFlush = false;
+    let result: T;
     try {
-      const result = await fn();
-      if (this.batchDepth === 1 && this.batchDirty) {
-        this.batchDirty = false;
-        await this.flushSaveToDb();
-      }
-      return result;
+      result = await fn();
+      shouldFlush = this.batchDepth === 1 && this.batchDirty;
     } finally {
       this.batchDepth--;
       if (this.batchDepth === 0) {
         this.batchDirty = false;
       }
     }
+
+    if (shouldFlush) {
+      await this.flushSaveToDb();
+    }
+
+    return result;
   }
 
   /**

@@ -396,7 +396,11 @@ export class ForestService extends EventEmitter<{
     this.forest.state = ForestState.Finished;
     this.forest.ended = true;
     this.forest.died = reason === 'death';
-    await this.forest.save();
+    try {
+      await this.forest.save();
+    } catch (e) {
+      console.error(`Forest debug:: ${this.id} failed to save forest:`, e);
+    }
 
     // Обновляем персонажа
     this.character.forestID = '';
