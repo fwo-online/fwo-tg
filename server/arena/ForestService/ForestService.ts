@@ -308,6 +308,9 @@ export class ForestService extends EventEmitter<{
 
         if (finalAmount > 0) {
           this.player.stats.addComponent(component, finalAmount);
+          reward.components[component] = finalAmount;
+        } else {
+          delete reward.components[component];
         }
       }
     }
@@ -315,6 +318,7 @@ export class ForestService extends EventEmitter<{
     // Применяем золото
     if (reward.gold) {
       const finalGold = Math.floor(reward.gold * multiplier);
+      reward.gold = finalGold;
       if (finalGold > 0) {
         this.player.stats.addGold(finalGold);
       }

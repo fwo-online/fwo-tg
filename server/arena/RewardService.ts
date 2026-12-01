@@ -265,4 +265,14 @@ export class ForestRewardService extends RewardService {
     // В лесу проигравшие не получают наград, они просто умирают
     noop();
   }
+
+  override calculateExp(character: CharacterService, value: number) {
+    const baseExp = super.calculateExp(character, value);
+    return Math.floor(baseExp * getForestRewardMultiplier(character.lvl));
+  }
+
+  // Награды и опыт леса сохраняются один раз в ForestService.endForest()
+  override async saveRewards() {
+    return new Map<string, { oldLevel: number; newLevel: number; freePoints: number }>();
+  }
 }
