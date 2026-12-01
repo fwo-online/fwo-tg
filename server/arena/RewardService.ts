@@ -101,7 +101,7 @@ export abstract class RewardService {
     });
   }
 
-  calculateExp(character: CharacterService, value: number) {
+  static calculateVigorExp(character: CharacterService, value: number) {
     if (character.resources.vigor.energy > 75) {
       // Бонус бодрости: +100% опыта (2x) для коротких/активных сессий
       return Math.round(value * 2);
@@ -112,6 +112,10 @@ export abstract class RewardService {
     }
 
     return value;
+  }
+
+  calculateExp(character: CharacterService, value: number) {
+    return RewardService.calculateVigorExp(character, value);
   }
 
   /**
@@ -266,12 +270,7 @@ export class ForestRewardService extends RewardService {
     noop();
   }
 
-  override calculateExp(character: CharacterService, value: number) {
-    const baseExp = super.calculateExp(character, value);
-    return Math.floor(baseExp * getForestRewardMultiplier(character.lvl));
-  }
-
-  // Награды и опыт леса сохраняются один раз в ForestService.endForest()
+  // Награды, опыт и бодрость леса сохраняются один раз в ForestService.endForest()
   override async saveRewards() {
     return new Map<string, { oldLevel: number; newLevel: number; freePoints: number }>();
   }
