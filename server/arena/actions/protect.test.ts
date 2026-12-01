@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { CharacterClass } from '@fwo/shared';
 import arena from '@/arena';
 import type GameService from '@/arena/GameService';
@@ -38,5 +38,37 @@ describe('protect', () => {
     arena.actions.attack.cast(game.players.players[1], game.players.players[0], game);
 
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
+  });
+
+  it('rolls once and wears duplicate protectors once when unblocked', async () => {
+    game = await TestUtils.createGame([
+      { weapon: {} },
+      { weapon: {} },
+      { weapon: { type: 'chop' } },
+    ]);
+    const [target, firstProtector, attacker] = game.players.players;
+    for (const player of game.players.players) {
+      player.proc = 1;
+      player.stats.set('hp', 100);
+    }
+    target.stats.set('phys.defence', 10);
+    firstProtector.stats.set('phys.defence', 10);
+    attacker.stats.set('phys.defence', 10);
+
+    protect.cast(firstProtector, target, game);
+    protect.cast(attacker, target, game);
+    const protections = target.affects.getEffectsByAction('protect');
+    expect(protections.map(({ value }) => value)).toEqual([10, 10]);
+
+    const protectChance = spyOn(protect, 'getProtectChance').mockReturnValue(1);
+    try {
+      arena.actions.attack.cast(attacker, target, game);
+
+      expect(protectChance).toHaveBeenCalledTimes(1);
+      expect(protections.map(({ value }) => value)).toEqual([0.1, 0.1]);
+      expect(target.stats.val('hp')).toBeLessThan(100);
+    } finally {
+      protectChance.mockRestore();
+    }
   });
 });

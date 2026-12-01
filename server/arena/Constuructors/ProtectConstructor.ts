@@ -10,6 +10,7 @@ import { BaseAction, type BaseActionContext } from './BaseAction';
  */
 export abstract class ProtectConstructor extends BaseAction {
   actionType: ActionType = 'protect';
+  #checkedTargets = new WeakMap<BaseActionContext, WeakSet<Player>>();
 
   /**
    * Каст протекта
@@ -80,6 +81,16 @@ export abstract class ProtectConstructor extends BaseAction {
       return;
     }
 
+    const actualTarget = ctx.target;
+    const checked = this.#checkedTargets.get(ctx);
+    if (checked?.has(actualTarget)) {
+      return;
+    }
+
+    const targets = checked ?? new WeakSet<Player>();
+    targets.add(actualTarget);
+    this.#checkedTargets.set(ctx, targets);
+
     this.reset();
     const { initiator, target, game } = ctx;
     this.createContext(initiator, target, game);
@@ -90,11 +101,10 @@ export abstract class ProtectConstructor extends BaseAction {
     }
 
     const protect = protectors.reduce((acc, { value = 0 }) => acc + value, 0);
-    const chance = this.getProtectChance(ctx, protect);
+    const blockChance = this.getProtectChance(ctx, protect);
+    const ratio = Math.min(blockChance / 100, 0.5);
 
-    const ratio = Math.min(chance / 100, 0.5);
-
-    if (MiscService.chance(chance)) {
+    if (MiscService.chance(blockChance)) {
       this.calculateExp({ initiator, target, game }, ctx.status.effect);
       this.reduceProtection(ratio);
 

@@ -7,17 +7,17 @@ import { formatExp } from '@/arena/LogService/utils/format-exp';
 import { italic } from '@/utils/formatString';
 
 class SweepingBlow extends PassiveSkillConstructor {
-  private lock = false;
-
   constructor() {
     super({
       name: 'sweepingBlow',
       displayName: '💥 Размашистый удар',
-      description: 'Атака по цели имеет шанс нанести урон другой цели',
-      chance: [10, 25, 50],
-      effect: [25, 50, 75],
-      bonusCost: [],
-      weaponTypes: ['cut'],
+      description: 'Атака рубящим оружием имеет шанс нанести 15/20/25% урона случайному врагу',
+      chance: [10, 15, 20],
+      effect: [15, 20, 25],
+      profList: { w: 1 },
+      bonusCost: [10, 20, 30],
+      branch: 'berserker',
+      weaponTypes: ['chop'],
       actionTypes: ['phys'],
     });
   }
@@ -29,8 +29,8 @@ class SweepingBlow extends PassiveSkillConstructor {
       action: this.name,
       initiator,
       value: 0,
-      onDamageDealt(ctx, action) {
-        sweepingBlow.onDamageDealt(ctx, action);
+      onDamageDealt(ctx, action, _affect, direct) {
+        sweepingBlow.onDamageDealt(ctx, action, direct);
       },
     });
   }
@@ -51,9 +51,10 @@ class SweepingBlow extends PassiveSkillConstructor {
     }
   }
 
-  onDamageDealt(ctx: BaseActionContext, action: BaseAction) {
-    // Предотвращаем циклический onDamageDealt
-    if (this.lock) {
+  onDamageDealt(ctx: BaseActionContext, action: BaseAction, direct: boolean) {
+    // Только обычный прямой физический удар: вложенный raw-сплеш приходит с
+    // direct: false. Успешный нулевой урон также считается попаданием.
+    if (!direct) {
       return;
     }
 
@@ -61,29 +62,22 @@ class SweepingBlow extends PassiveSkillConstructor {
       return;
     }
 
-    const { initiator, game } = ctx;
-
     const randomTarget = this.getRandomTarget(ctx);
 
     if (!randomTarget) {
       return;
     }
 
-    this.createContext(initiator, randomTarget, game);
+    const splashCtx = ctx.cloneWith(randomTarget);
 
-    const effect = this.getEffect();
-    this.status.effect = ctx.status.effect * (effect / 100);
+    const effect = this.getEffect(splashCtx);
+    splashCtx.status.effect = ctx.status.effect * (effect / 100);
 
-    try {
-      this.lock = true;
-      const val = effectService.rawDamage(this.context, action);
-      // @todo убрать костыль с атакой после выноса exp в отдельный сервис
-      this.status.exp = attack.getEffectExp(this.context, val);
-      const result = ctx.addAffect(this, this.context);
-      attack.giveExp(result);
-    } finally {
-      this.lock = false;
-    }
+    const val = effectService.rawDamage(splashCtx, action);
+    // @todo убрать костыль с атакой после выноса exp в отдельный сервис
+    splashCtx.status.exp = attack.getEffectExp(splashCtx, val);
+    const result = splashCtx.addAffect(this, splashCtx);
+    attack.giveExp(result);
   }
 
   customMessage(args: SuccessArgs) {

@@ -8,6 +8,7 @@ export function formatExp(args: SuccessArgs): string {
   const exp = args.initiator.isBot ? '' : `📖${args.exp}`;
   switch (args.actionType) {
     case 'phys':
+    case 'dot':
     case 'dmg-magic':
     case 'dmg-magic-long':
     case 'aoe-dmg-magic': {
@@ -50,6 +51,6 @@ export function formatExp(args: SuccessArgs): string {
     case 'passive':
       return '';
     default:
-      return brackets(exp);
+      return args.exp ? brackets(exp) : '';
   }
 }

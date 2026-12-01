@@ -16,8 +16,10 @@ BaseAffect {
   // Колбэки жизненного цикла (все опциональны, 3-й параметр — affect)
   onBeforeAction?, onBeforeReceive?, onCast?,
   onBeforeDamageDeal?, onBeforeDamageRecieve?,
+  onBeforeTakeDamage?,
   onDamageDealt?, onDamageReceived?,
-  onBeforeHealDeal?, onCastFail?, onAfterCast?
+  onBeforeHealDeal?, onCastFail?, onAfterCast?,
+  onAfterCastFailed?, onAfterCastPrevented?
 }
 
 Effect     = BaseAffect & { type: 'effect' }        // 1 раунд
@@ -71,6 +73,9 @@ Passive    = BaseAffect & { type: 'passive' }        // Перманент
 | `removeEffectsByAction(name)` | Удалить по action                                                              |
 | `iterateAffects(getAffects?)` | Приватный генератор общего обхода: snapshot, live membership и Set за dispatch |
 | `onAfterCast(ctx, action)`    | Вызывает `affect.onAfterCast?.(ctx, action, affect)` для всех аффектов         |
+| `onAfterCastFailed(ctx, action, result)` | Post-failure уведомление инициатору исходного действия после записи провала и XP; `result` — тот же записанный `DeepReadonly<FailArgs>` |
+| `onAfterCastPrevented(ctx, action, result)` | Post-failure уведомление фактическому получателю, чья receive-проверка остановила действие; тот же `DeepReadonly<FailArgs>`, без receiver-полей в самом результате |
+| `onBeforeTakeDamage(ctx, action)` | Общая target-side стадия после сопротивлений перед списанием урона, включая успешный 0 |
 | `refresh()`                   | Конец раунда: удаляет 'effect', декрементит 'long-effect', оставляет 'passive' |
 
 ### Жизненный цикл
@@ -92,11 +97,84 @@ Passive    = BaseAffect & { type: 'passive' }        // Перманент
 ```typescript
 damage(ctx, action):
   1. ctx.initiator.affects.withOnCastFail(() => onBeforeDamageDeal)  // атакующий: подготовка урона / перехват промаха (miss)
-  2. ctx.initiator.affects.withOnCastFail(() => onBeforeDamageRecieve) // цель: защита/уклонение / перехват (dodge/shieldBlock)
-  3. this.applyDamage(ctx, action)                                   // применение урона
-  4. ctx.target.affects.onDamageReceived(ctx, action)               // цель: пост-фактум
-  5. ctx.initiator.affects.onDamageDealt(ctx, action)               // атакующий: пост-фактум (DoT, кураж)
+  2. ctx.target.affects.onBeforeDamageRecieve                         // цель: защита/уклонение; CastError разрешается через onCastFail
+  3. this.applyDamage(ctx, action)                                  // списание HP
+  4. ctx.target.affects.onDamageReceived(ctx, action)                // цель: пост-фактум
+  5. ctx.initiator.affects.onDamageDealt(ctx, action, true)          // rawDamage передаёт false
+
+applyDamage(ctx, action): // общая часть damage и rawDamage
+  1. this.applyResists(ctx, action)
+  2. ctx.target.affects.onBeforeTakeDamage(ctx, action)
+  3. ctx.status.effect = floatNumber(ctx.status.effect)
+  4. ctx.target.stats.down('hp', ctx.status.effect)
+  5. this.checkTargetIsDead(ctx.target, ctx, action)
 ```
+
+`rawDamage` не выполняет подготовительные deal/receive-хуки; его post-хуки
+получают `direct: false`, а обычный `damage` — `direct: true`. Модификаторы
+`onBeforeDamageDeal` (например «Отчаянная ярость») применяются к исходному
+урону до защит и сопротивлений цели; experience защиты может видеть уже
+усиленное значение, а округление может отличаться от пост-резистного порядка.
+
+«Точный выпад» — самоподготовка без отдельного броска активации: ранг задаёт
+шанс пробития `[10, 20, 25]`, а подготовка детерминированно ставится на себя до
+конца раунда (повтор заменяет). На первом фактическом успешном срабатывании
+активной защиты (`ProtectConstructor` бросает `CastError` с `actionType:
+'protect'` — это `protect` и receive-сторона `magicWall`) для обычной атаки
+оружием `thrust`/`cut`/`chop`/`stun` расходуется подготовка и бросается шанс
+ранга. Успех возвращает обычный `true`: `withOnCastFail` отменяет только эту
+проверку, и цикл receive-эффектов продолжает со следующей защиты (Shield
+Block/dodge/parry/protect), не повторяя уже сработавшую защиту или её износ.
+Если следующая защита не пробита, атака прерывается штатно. Неудача возвращает
+`false`, и исходный блок остаётся в силе. Расход подготовки происходит в обоих
+случаях. Промах, dodge, parry, `shieldBlock`, магия,
+дальний бой, `rawDamage` и attack-side запрет `magicWall` подготовку не
+расходуют. Износ и шанс защиты не меняются; при отсутствии умения поведение
+`ProtectConstructor` прежнее.
+
+«Кровожадность» работает в собственном `onDamageDealt`. Хук получает boolean
+`direct`: `damage` передаёт `true`,
+`rawDamage` — `false`, поэтому сырой сплеш не лечит. Если фактическая цель
+совпадает с инициатором (Madness или другой self-redirect), Bloodthirst не
+лечит и не добавляет heal-запись. `hpAfter` берётся как текущий signed HP
+`ctx.target.stats.val('hp')` на ранней стадии `bloodthirst`;
+`hpBefore = hpAfter + status.effect`,
+`base = max(0, max(0, hpBefore) - max(0, hpAfter))`, затем `base`
+нормализуется `floatNumber` на точности HP до умножения на долю. Удар 10→−40
+даёт base 10; удар по уже неположительному HP — 0; нулевой или отрицательный
+effect — 0. Предположение: production-обработчики `onDamageReceived` не меняют
+HP не-self цели до Bloodthirst (`lightShield` бьёт инициатора, а self исключён;
+`asleep` только снимает эффект).
+
+`SweepingBlow` использует тот же boolean `direct` и срабатывает на прямой
+физический удар (`phys`/`chop` уже проверяются в `canTrigger`), включая
+успешный нулевой урон: сплеш может нанести 0. Итоговый HP основной цели не
+влияет на срабатывание, а raw-сплеш с тем же действием приходит с
+`direct: false` и не запускает рекурсию.
+
+Стадия `bloodthirst` в `config.stages` стоит перед `berserk`, то есть раньше
+всех стадированных `onDamageDealt`-мутаций (`shakeUp`, лучные умения) и
+нестадированных пассивок (`SweepingBlow`, `healBonk`, `momentum` и т.п.);
+поэтому на момент расчёта `ctx.status.effect` ещё не изменён другими
+post-хуками.
+
+Она создаёт отдельный heal-контекст и вызывает `EffectService.rawHeal`, который
+ограничивает лечение остатком HP, обновляет HP/признак живого и возвращает
+фактически восстановленное значение, **не dispatch-я никакие хуки** (ни
+`onBeforeHealDeal`, ни `onCastFail`/`onAfterCast`, ни обработку провала).
+Положительный результат `rawHeal` прикрепляется к удару через `ctx.addAffect`:
+лог выводит лечение после удара, а статистика учитывает его один раз по
+`effect` (без дублирования в `expArr`). Обычный `EffectService.heal` по-прежнему
+dispatch-ит `onBeforeHealDeal`, а явный `EffectService.lifesteal` (например,
+«Вампиризм») сохраняет собственную механику.
+
+### Общая точка перед списанием HP (`onBeforeTakeDamage`)
+
+`onBeforeTakeDamage(ctx, action, affect)` — единственный общий target-side хук перед применением урона, включая успешный нулевой удар. Он вызывается **безусловно, ровно один раз** из `EffectService.applyDamage` и для `damage`, и для `rawDamage`: после сопротивлений и обычных модификаторов атаки, но до итогового округления и списания HP. Промах и полный блок до этой стадии не доходят. К этому моменту обычные перенаправления уже выбрали фактическую `ctx.target`; `PlayerAffects` обходит её эффекты стандартным snapshot-dispatch.
+
+[`unyielding`](../../server/arena/passiveSkills/unyielding.ts) использует этот хук для динамической проверки HP и ранга **защитника**, без RNG. Снижение применяется через `ctx.status.mulEffect`, чтобы сохранить масштабирование `effectParts`, в том числе после критического удара и сопротивлений, и перемножаться с другими модификаторами.
+
+Это **не включение старых подготовительных хуков для rawDamage**: вторичный урон по-прежнему обходит `onBeforeDamageDeal` и `onBeforeDamageRecieve`, поэтому не получает блок щитом или перенаправление «Спасением». Оба прежних post-hook (`onDamageReceived`, `onDamageDealt`) сохраняются; без обработчиков нового хука поведение урона не меняется.
 
 ### Перенаправление цели и ограничения
 
@@ -156,6 +234,10 @@ damage(ctx, action):
 блокирует последующие действия спасателя. `sleep` остаётся раньше `help`.
 
 **Ключевой момент**: если `onBeforeDamageDeal` или `onBeforeDamageRecieve` бросает `CastError`, он может быть перехвачен через `withOnCastFail` (пассивками вроде `eagleEye`, `rangeWeapon` или защитой `fieldMedic`). Если ошибка не перехвачена → цепочка прерывается, урон не наносится. Так работают блокирующие эффекты (затмение, магическая стена, промах).
+
+`CastError` хранит только внутренний boolean `prevented`. Он выставляется в `PlayerAffects.onBeforeDamageRecieve`, когда ошибка из **per-effect receive-обёртки** `withOnCastFail` не была отменена `onCastFail` и выходит наружу. Флаг не попадает в `FailArgs`; поэтому miss/затмение/нехватка ресурсов/оружия и обработанные защиты не получают receiver-уведомления.
+
+`BaseAction.handleCastError` сначала сохраняет локальную ссылку на `this.context`, начисляет XP по `error.reason` и записывает финальный провал в историю, затем уведомляет в порядке: `ctx.initiator.affects.onAfterCastFailed(ctx, action, result)`, после чего, если `error.prevented`, вызывает `result.target.affects.onAfterCastPrevented(ctx, action, result)`; фактический получатель берётся из уже записанного `FailArgs`. Оба хука получают **один и тот же записанный объект `DeepReadonly<FailArgs>`** (без freeze/wrapper): `result.reason` — финальная причина; вложенный reason и массивы причин readonly. Тесты проверяют идентичность ссылки между уведомлениями атакующего, защитника и записью истории. Оба хука — только post-factum уведомления; `onCastFail` остаётся единственной точкой отмены. `Attack`, `PhysConstructor` и `EffectService` о «Контрударе» не знают: успешное парирование выставляет причине `actionType: 'parry'`; `riposte` слушает `onAfterCastPrevented`, проверяет `hasReasonActionType(result.reason, 'parry')` и берёт защитника из владельца собственной passive (`affect.initiator`), что важно после перенаправления «Спасением».
 
 ## Паттерн: блокирующий эффект
 
@@ -231,6 +313,13 @@ onCast(target: Player, value: number) {
 ```
 
 Движок боя (`EngineService`) вызывает `player.affects.onCast(game, stage)` при прохождении каждой стадии умения.
+
+**«Контузия» (`concussion`) — длительный стат-дебафф с передачей сохранённого payload:**
+- Источник — [`weightyArgument`](../../server/arena/passiveSkills/weightyArgument.ts) или [`shakeUp`](../../server/arena/skills/shakeUp.ts) — сначала вызывает `target.affects.addLongEffect` с `action: concussion.name`, `initiator`, `value` (сила в процентах), фиксированной `duration: 2` и `onCast`. Затем источник немедленно вызывает callback новой записи, чтобы эффект сработал уже в текущем раунде.
+- Callback вызывает `concussion.castLongEffect(initiator, target, game, affect)`. [`WithLongEffect`](../../server/arena/Constuructors/mixins/WithLongEffect.ts) клонирует действие, копирует оставшуюся длительность и передаёт **весь `affect` четвёртым аргументом** в `clone.cast(initiator, target, game, affect)`. [`concussion.cast`](../../server/arena/effects/concussion.ts) читает `affect.value` и умножает только боевые `phys.attack` и `magic.attack` на `1 - power / 100`: это не прямое снижение конечного урона, не `stun` и не блокировка действий.
+- Специальный `cast` не выполняет обычные магические проверки, списание ресурсов или масштабирование от магии/`proc`. Он не создаёт и не обновляет записи длительных эффектов, но **явно пишет результат** через `game.recordOrderResult(this.getSuccessResult())`, несмотря на `isAffect = true`. Лог показывает `⏳2 Контузия` при наложении и `⏳1 Контузия` в следующем раунде.
+- Текущий раунд входит в два: в конце N `PlayerService.reset()` восстанавливает статы и уменьшает длительность `2 → 1`; ранняя стадия `concussion` в [`config.stages`](../../server/arena/config.ts) раунда N+1 вызывает `onCast` оставшейся записи и повторно применяет её сохранённую силу без новой регистрации. В конце N+1 длительность `1 → 0`, запись удаляется и статы восстановлены.
+- Разные записи применяются независимо, обычным последовательным перемножением. Проверка «у цели уже есть Контузия — пропустить без RNG и продления» находится **только в пассивке `weightyArgument`**, до проверки её шанса. Активная `shakeUp` такой проверки не делает и может добавить ещё одну запись.
 
 ### Игнорирование защиты цели (`onCastFail`)
 Хук `onCastFail` позволяет атакующему или защитнику отменить срыв действия. Например, «Прицельный выстрел» (`aimedShot`) игнорирует уклонение цели:

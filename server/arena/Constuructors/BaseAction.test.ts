@@ -1,5 +1,5 @@
-import { EffectType } from '@fwo/shared';
 import { describe, expect, it } from 'bun:test';
+import { EffectType } from '@fwo/shared';
 import { BaseActionStatus } from './BaseAction';
 
 describe('BaseActionStatus', () => {
@@ -61,6 +61,22 @@ describe('BaseActionStatus', () => {
     status.mulEffect(1.5);
 
     expect(status.effect).toBe(15);
+  });
+
+  it('should return a structured part or the unconditional scalar effect', () => {
+    const status = new BaseActionStatus();
+    status.setEffectPart(EffectType.Physical, 10);
+    status.setEffectPart(EffectType.Fire, 5.5);
+    expect(status.getPartOrEffect(EffectType.Physical)).toBe(10);
+    expect(status.getPartOrEffect(EffectType.Lightning)).toBe(0);
+
+    status.reset();
+    status.effect = 7;
+    expect(status.getPartOrEffect(EffectType.Physical)).toBe(7);
+    expect(status.getPartOrEffect(EffectType.Fire)).toBe(7);
+
+    status.effect = 0;
+    expect(status.getPartOrEffect(EffectType.Physical)).toBe(0);
   });
 
   it('should reset properly', () => {
