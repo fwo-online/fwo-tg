@@ -102,6 +102,9 @@ export abstract class RewardService {
   }
 
   static calculateVigorExp(character: CharacterService, value: number) {
+    if (value <= 0) {
+      return 0;
+    }
     if (character.resources.vigor.energy > 75) {
       // Бонус бодрости: +100% опыта (2x) для коротких/активных сессий
       return Math.round(value * 2);
