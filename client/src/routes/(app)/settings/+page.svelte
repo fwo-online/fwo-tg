@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { NotificationType } from "@fwo/shared";
+  import { DEFAULT_NOTIFICATION_SETTINGS, type NotificationType } from "@fwo/shared";
   import { themeParams, useSignal } from "@tma.js/sdk-svelte";
   import { invalidate } from "$app/navigation";
   import { client, createRequest } from "$lib/api";
@@ -58,7 +58,7 @@
   <Card header="Уведомления">
     <div class="flex flex-col gap-2">
       {#each notificationTypes as { key, label } (key)}
-        {@const enabled = character().notificationSettings?.[key] ?? false}
+        {@const enabled = character().notificationSettings?.[key] ?? DEFAULT_NOTIFICATION_SETTINGS[key]}
         <div class="grid grid-cols-3">
           <span class="col-start-1 col-end-3">{label}</span>
 

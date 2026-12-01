@@ -90,4 +90,34 @@ describe('createTTLCache', () => {
 
     expect(await Promise.all([first, second])).toEqual(['shared', 'shared']);
   });
+
+  it('does not cache an in-flight load that resolves after reset', async () => {
+    let calls = 0;
+    let resolveLoad: ((value: string) => void) | undefined;
+    const cache = createTTLCache(() => {
+      calls += 1;
+
+      if (calls === 1) {
+        return new Promise<string>((resolve) => {
+          resolveLoad = resolve;
+        });
+      }
+
+      return Promise.resolve('fresh');
+    }, 1000);
+
+    const first = cache.get();
+
+    expect(calls).toBe(1);
+
+    cache.reset();
+    resolveLoad?.('stale');
+
+    expect(await first).toBe('stale');
+
+    const second = await cache.get();
+
+    expect(second).toBe('fresh');
+    expect(calls).toBe(2);
+  });
 });
