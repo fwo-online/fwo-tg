@@ -1,15 +1,25 @@
 import { InvoiceType } from '@fwo/shared';
 import { Bot, InlineKeyboard } from 'grammy';
-import type { ChatMember } from 'grammy/types';
+import type { BotCommand, ChatMember } from 'grammy/types';
 import { hasCharacter } from '@/api/character';
 import { getInvoice } from '@/api/invoice';
 import { createPayment } from '@/api/payment';
 import { CharacterService } from '@/arena/CharacterService';
 import { ClanService } from '@/arena/ClanService';
 import ValidationError from '@/arena/errors/ValidationError';
+import type GameService from '@/arena/GameService';
 import { ServiceShop } from '@/arena/ServiceShop';
-import { BOT_CHAT_ID } from '@/helpers/channelHelper';
+import { BOT_CHAT_ID, broadcast } from '@/helpers/channelHelper';
 import * as loginHelper from '@/helpers/loginHelper';
+import {
+  formatAnnouncement,
+  formatBattleMessage,
+  formatMassMessage,
+  type MassMessageAudience,
+  resolveRecipients,
+  resolveSenderGame,
+  sendMassMessage,
+} from '@/helpers/massMessageHelper';
 
 const bot = new Bot(process.env.BOT_TOKEN ?? (process.env.NODE_ENV === 'test' ? 'test' : ''), {
   client: { environment: process.env.NODE_ENV === 'development' ? 'test' : 'prod' },
@@ -80,6 +90,205 @@ bot.command('clan', async (ctx) => {
     }
 
     await ctx.reply('Неизвестная команда');
+  } catch (e) {
+    if (e instanceof ValidationError) {
+      await ctx.reply(e.message);
+    } else {
+      console.error(e);
+      await ctx.reply('Что-то пошло не так');
+    }
+  }
+});
+
+bot.command('m', async (ctx) => {
+  if (!ctx.from || ctx.chat?.type !== 'private') {
+    return;
+  }
+
+  try {
+    const character = await loginHelper.getChar(ctx.from.id);
+
+    if (!character) {
+      const keyboard = new InlineKeyboard().webApp('Создать', `${process.env.APP_URL}`);
+      await ctx.reply('Сначала создай персонажа', { reply_markup: keyboard });
+      return;
+    }
+
+    const text = ctx.match?.trim();
+    if (!text) {
+      await ctx.reply('Использование: /m <сообщение>');
+      return;
+    }
+
+    const message = formatMassMessage(character.prof, character.nickname, text);
+
+    // «Всем» = один пост в общий игровой чат: там находятся все игроки.
+    await broadcast(message);
+  } catch (e) {
+    if (e instanceof ValidationError) {
+      await ctx.reply(e.message);
+    } else {
+      console.error(e);
+      await ctx.reply('Что-то пошло не так');
+    }
+  }
+});
+
+bot.command('ma', async (ctx) => {
+  if (!ctx.from || ctx.chat?.type !== 'private') {
+    return;
+  }
+
+  try {
+    const isAdmin = await chechUserIsChannelAdmin(ctx.from.id, BOT_CHAT_ID);
+    if (!isAdmin) {
+      await ctx.reply('Вы не являетесь администратором канала');
+      return;
+    }
+
+    const text = ctx.match?.trim();
+    if (!text) {
+      await ctx.reply('Использование: /ma <сообщение>');
+      return;
+    }
+
+    await broadcast(formatAnnouncement(text));
+  } catch (e) {
+    if (e instanceof ValidationError) {
+      await ctx.reply(e.message);
+    } else {
+      console.error(e);
+      await ctx.reply('Что-то пошло не так');
+    }
+  }
+});
+
+const sendTargetedMassMessage = async (
+  audience: MassMessageAudience,
+  opts: { message: string; includeOwner: string; clanId?: string; game?: GameService },
+) => {
+  const recipients = await resolveRecipients(audience, opts);
+  await sendMassMessage(bot.api, { message: opts.message, recipients });
+};
+
+bot.command('mc', async (ctx) => {
+  if (!ctx.from || ctx.chat?.type !== 'private') {
+    return;
+  }
+
+  try {
+    const character = await loginHelper.getChar(ctx.from.id);
+
+    if (!character) {
+      const keyboard = new InlineKeyboard().webApp('Создать', `${process.env.APP_URL}`);
+      await ctx.reply('Сначала создай персонажа', { reply_markup: keyboard });
+      return;
+    }
+
+    if (!character.clan) {
+      await ctx.reply('Вы не состоите в клане');
+      return;
+    }
+
+    const text = ctx.match?.trim();
+    if (!text) {
+      await ctx.reply('Использование: /mc <сообщение>');
+      return;
+    }
+
+    await sendTargetedMassMessage('clan', {
+      message: formatMassMessage(character.prof, character.nickname, text),
+      includeOwner: ctx.from.id.toString(),
+      clanId: character.clan.id,
+    });
+  } catch (e) {
+    if (e instanceof ValidationError) {
+      await ctx.reply(e.message);
+    } else {
+      console.error(e);
+      await ctx.reply('Что-то пошло не так');
+    }
+  }
+});
+
+bot.command('mg', async (ctx) => {
+  if (!ctx.from || ctx.chat?.type !== 'private') {
+    return;
+  }
+
+  try {
+    const character = await loginHelper.getChar(ctx.from.id);
+
+    if (!character) {
+      const keyboard = new InlineKeyboard().webApp('Создать', `${process.env.APP_URL}`);
+      await ctx.reply('Сначала создай персонажа', { reply_markup: keyboard });
+      return;
+    }
+
+    const game = resolveSenderGame(character);
+    if (!game) {
+      await ctx.reply('Вы не в бою');
+      return;
+    }
+
+    const text = ctx.match?.trim();
+    if (!text) {
+      await ctx.reply('Использование: /mg <сообщение>');
+      return;
+    }
+
+    const message = formatBattleMessage(character.prof, character.nickname, text);
+
+    await broadcast(message);
+    await sendTargetedMassMessage('game', {
+      message,
+      includeOwner: ctx.from.id.toString(),
+      game,
+    });
+  } catch (e) {
+    if (e instanceof ValidationError) {
+      await ctx.reply(e.message);
+    } else {
+      console.error(e);
+      await ctx.reply('Что-то пошло не так');
+    }
+  }
+});
+
+bot.command('mga', async (ctx) => {
+  if (!ctx.from || ctx.chat?.type !== 'private') {
+    return;
+  }
+
+  try {
+    const character = await loginHelper.getChar(ctx.from.id);
+
+    if (!character) {
+      const keyboard = new InlineKeyboard().webApp('Создать', `${process.env.APP_URL}`);
+      await ctx.reply('Сначала создай персонажа', { reply_markup: keyboard });
+      return;
+    }
+
+    const game = resolveSenderGame(character);
+    if (!game) {
+      await ctx.reply('Вы не в бою');
+      return;
+    }
+
+    const text = ctx.match?.trim();
+    if (!text) {
+      await ctx.reply('Использование: /mga <сообщение>');
+      return;
+    }
+
+    const message = formatBattleMessage(character.prof, character.nickname, text);
+
+    await broadcast(message);
+    await sendTargetedMassMessage('game-alive', {
+      message,
+      includeOwner: ctx.from.id.toString(),
+      game,
+    });
   } catch (e) {
     if (e instanceof ValidationError) {
       await ctx.reply(e.message);
@@ -168,7 +377,24 @@ bot.on(':refunded_payment', async (ctx) => {
 //   );
 // });
 
-export const initBot = () => {
+const botCommands: BotCommand[] = [
+  { command: 'start', description: 'Open the game' },
+  { command: 'help', description: 'Game guide' },
+  { command: 'clan', description: 'Manage clan channel' },
+  { command: 'm', description: 'Announce to all players' },
+  { command: 'ma', description: 'Admin announcement (admins only)' },
+  { command: 'mc', description: 'Message your clan members' },
+  { command: 'mg', description: 'Message everyone in your battle' },
+  { command: 'mga', description: 'Message alive players in your battle' },
+];
+
+export const initBot = async () => {
+  if (process.env.NODE_ENV !== 'test') {
+    await bot.api
+      .setMyCommands(botCommands)
+      .catch((e) => console.error('setMyCommands failed:', e));
+  }
+
   return bot.start();
 };
 

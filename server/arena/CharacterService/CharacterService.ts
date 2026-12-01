@@ -4,6 +4,7 @@ import {
   type CharacterClass,
   type CharacterPublic,
   type ItemComponent,
+  ItemWear,
   MAGIC_BRANCHES,
 } from '@fwo/shared';
 import type { UpdateQuery } from 'mongoose';

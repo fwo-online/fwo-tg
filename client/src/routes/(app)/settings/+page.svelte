@@ -15,6 +15,7 @@
   const notificationTypes = [
     { key: "gameStart" as const, label: "Начало игры" },
     { key: "afkWarning" as const, label: "AFK" },
+    { key: "massMessages" as const, label: "Сообщения от игроков" },
   ];
 
   const { data }: PageProps = $props();

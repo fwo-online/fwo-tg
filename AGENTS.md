@@ -47,6 +47,7 @@ fwo-tg/
 - **[Proposal: Матрица подклассов из веток](docs/specs/subclasses-branch-matrix-proposal.md)** — полная матрица 66 комбинаций 12 веток с сохранением всех 16 исторических классов FWO
 - **[Proposal: Кросс-архетипные гибриды и свитки](docs/specs/hybrid-cross-class-mechanics-proposal.md)** — механика свитков магии и боевых уловок при выборе чужого архетипа, разделение Мана vs Энергия
 - **[Multiple Characters](docs/agents/multiple-characters.md)** — добавленная фича: несколько персонажей, `active`, кеш, клиентский UX
+- **[Команды рассылки `/m`](docs/specs/bot-mass-message.md)** — посты в общий чат (`/m`, `/ma`) и таргетированные DM (`/mc`, `/mg`, `/mga`): получатели, opt-out, форматы, троттлинг
 
 ## Конвенции
 

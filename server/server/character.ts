@@ -5,6 +5,7 @@ import { HTTPException } from 'hono/http-exception';
 import * as v from 'valibot';
 import { CharacterService } from '@/arena/CharacterService';
 import { profsData } from '@/data/profs';
+import { resetMassMessageOptedOutCache } from '@/helpers/massMessageHelper';
 import { handleValidationError } from '@/server/utils/handleValidationError';
 import { withValidation } from '@/server/utils/withValidation';
 import { normalizeToArray } from '@/utils/array';
@@ -94,6 +95,7 @@ export const character = new Hono()
         afkWarning: v.optional(v.boolean()),
         dailyRewards: v.optional(v.boolean()),
         levelUp: v.optional(v.boolean()),
+        massMessages: v.optional(v.boolean()),
       }),
       handleValidationError,
     ),
@@ -107,6 +109,7 @@ export const character = new Hono()
       };
 
       await withValidation(character.saveToDb());
+      resetMassMessageOptedOutCache();
 
       return c.json(character.toObject(), 200);
     },

@@ -1,10 +1,10 @@
 import type {
+  BranchKey,
   CharacterAttributes,
   CharacterClass,
   Contract,
   ItemComponent,
   ItemWear,
-  BranchKey,
 } from '@fwo/shared';
 import mongoose, { type Model, Schema, type Types } from 'mongoose';
 import type { Clan } from '@/models/clan';
@@ -68,6 +68,7 @@ export interface Char {
     afkWarning: boolean;
     dailyRewards: boolean;
     levelUp: boolean;
+    massMessages: boolean;
   };
   contracts: Contract[];
   contractsGeneratedAt: Date | null;
@@ -172,6 +173,7 @@ const character = new Schema<Char, CharModel>({
       afkWarning: false,
       dailyRewards: false,
       levelUp: false,
+      massMessages: true,
     },
   },
   lastForest: { type: Schema.Types.Date, default: null },

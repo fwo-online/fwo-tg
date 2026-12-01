@@ -1,10 +1,10 @@
+import type { ItemWear } from '@fwo/shared';
 import type { QueryFilter, UpdateQuery } from 'mongoose';
 import { Types } from 'mongoose';
 import type { Char } from '@/models/character';
 import { CharModel } from '@/models/character';
 import type { Clan } from '@/models/clan';
 import type { Item } from '@/models/item';
-import type { ItemWear } from '@fwo/shared';
 
 export async function findCharacter(query: QueryFilter<Char>) {
   const character = await CharModel.findOne({ ...query, deleted: false })
@@ -25,6 +25,14 @@ export async function findCharacters(query: QueryFilter<Char>) {
     .populate<{ clan: Clan }>('clan');
 
   return characters.map((c) => c.toObject({ minimize: false }));
+}
+
+export async function getMassMessageOptedOutOwners(): Promise<string[]> {
+  return CharModel.distinct('owner', {
+    deleted: false,
+    active: true,
+    'notificationSettings.massMessages': false,
+  });
 }
 
 export async function hasCharacter(query: QueryFilter<Char>) {
