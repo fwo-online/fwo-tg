@@ -120,6 +120,24 @@
 - **не влияет** на `searchSpeedModifier` (вес/замедление);
 - **не начисляется** в инвентарь персонажа при выходе из леса.
 
+### 3.6. Снижение наград для 5+ уровня и PvP-матчинг
+
+Для предотвращения фарма леса высокоуровневыми персонажами введены константы в `shared/forest/index.ts` (`FOREST_HIGH_LVL_THRESHOLD = 5`, `FOREST_HIGH_LVL_BASE_MULTIPLIER = 0.6`, `FOREST_HIGH_LVL_STEP = 0.1`, `FOREST_HIGH_LVL_MIN_MULTIPLIER = 0.2`, `FOREST_PVP_MAX_LVL_DIFF = 2`) и функция `getForestRewardMultiplier(lvl)`:
+
+| Уровень | Множитель наград и опыта |
+|---|---|
+| 1–4 | 100% (`1.0`) |
+| 5 | 60% (`0.6`) |
+| 6 | 50% (`0.5`) |
+| 7 | 40% (`0.4`) |
+| 8 | 30% (`0.3`) |
+| 9+ | 20% (`0.2`) |
+
+- **Золото и опыт:** масштабируются на `getForestRewardMultiplier(lvl)` (`Math.floor`). Сохранение боевого опыта и наград отложено в `ForestService.endForest()` (`ForestRewardService.saveRewards()` не дублирует начисление после каждого боя).
+- **Компоненты:** при `multiplier < 1` каждая единица компонента выпадает с вероятностью `multiplier * 100%` (`MiscService.chance`). В `result.reward` клиенту возвращаются фактически выданные значения.
+- **PvP-встречи (`otherPlayer.ts`):** игроки сводятся только внутри своего тира (`< 5` не встречаются с `5+`) и при разнице уровней `<= FOREST_PVP_MAX_LVL_DIFF` (2).
+- **Контракт `forest:lobby` и UI:** ответ `forest:lobby` включает поле `rewardMultiplier: number`; на клиенте в лобби леса при `rewardMultiplier < 1` выводится предупреждение о снижении наград и опыта.
+
 ---
 
 ## 4. Принятые решения

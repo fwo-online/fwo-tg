@@ -125,6 +125,19 @@ export const FOREST_EVENT_PER_PHASE = 4;
 export const FOREST_MAX_EVENTS = FOREST_EVENT_PER_PHASE * 3;
 export const FOREST_LOOT_SLOWDOWN_PER_ITEM = 5; // +5% к интервалу за каждый собранный компонент
 export const FOREST_LOOT_MAX_SLOWDOWN = 50; // Максимальное замедление +50%
+export const FOREST_HIGH_LVL_THRESHOLD = 5;
+export const FOREST_HIGH_LVL_BASE_MULTIPLIER = 0.6;
+export const FOREST_HIGH_LVL_STEP = 0.1;
+export const FOREST_HIGH_LVL_MIN_MULTIPLIER = 0.2;
+export const FOREST_PVP_MAX_LVL_DIFF = 2;
+
+export const getForestRewardMultiplier = (lvl: number): number => {
+  if (lvl < FOREST_HIGH_LVL_THRESHOLD) {
+    return 1;
+  }
+  const raw = FOREST_HIGH_LVL_BASE_MULTIPLIER - (lvl - FOREST_HIGH_LVL_THRESHOLD) * FOREST_HIGH_LVL_STEP;
+  return Math.max(FOREST_HIGH_LVL_MIN_MULTIPLIER, Math.round(raw * 10) / 10);
+};
 
 export const FOREST_EVENT_INTERVALS = {
   [ForestPhase.Edge]: { min: 12000, max: 22000 },

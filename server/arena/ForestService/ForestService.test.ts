@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
-import { ForestEventAction, ForestEventType, ItemComponent } from '@fwo/shared';
+import {
+  ForestEventAction,
+  ForestEventType,
+  getForestRewardMultiplier,
+  ItemComponent,
+} from '@fwo/shared';
 import arena from '@/arena';
+import { expToLevel } from '@/arena/CharacterService/utils/calculateLvl';
+import type GameService from '@/arena/GameService';
+import { ForestRewardService } from '@/arena/RewardService';
 import TestUtils from '@/utils/testUtils';
 import { ForestService } from './ForestService';
 
@@ -232,6 +240,154 @@ describe('ForestService', () => {
 
       TestUtils.mockRandom(0.9);
       expect(forestService.shouldDropJunk()).toBe(false);
+    });
+  });
+
+  describe('high-level reward penalty and vigor', () => {
+    it('should compute stepped reward multipliers for levels 1..12', () => {
+      expect(getForestRewardMultiplier(1)).toBe(1);
+      expect(getForestRewardMultiplier(4)).toBe(1);
+      expect(getForestRewardMultiplier(5)).toBe(0.6);
+      expect(getForestRewardMultiplier(6)).toBe(0.5);
+      expect(getForestRewardMultiplier(7)).toBe(0.4);
+      expect(getForestRewardMultiplier(8)).toBe(0.3);
+      expect(getForestRewardMultiplier(9)).toBe(0.2);
+      expect(getForestRewardMultiplier(12)).toBe(0.2);
+    });
+
+    it('should drop component for 5+ lvl when probability roll succeeds', async () => {
+      const { forestService, character } = await TestUtils.createForest({ exp: expToLevel(5) });
+      expect(character.lvl).toBe(5);
+
+      // 0.5 -> rndm('1d100') = 51 <= 60 (drops), 51 > 0.3 (no spider), woodAmount = 1
+      TestUtils.mockRandom(0.5);
+      await forestService.createEvent(ForestEventType.FallenTree);
+
+      const result = await forestService.handleEventAction(ForestEventAction.ChopTree);
+
+      expect(result.reward?.components?.[ItemComponent.Wood]).toBe(1);
+      expect(forestService.player.stats.collect.components[ItemComponent.Wood]).toBe(1);
+    });
+
+    it('should skip component drop and update message for 5+ lvl when probability roll fails', async () => {
+      const { forestService } = await TestUtils.createForest({ exp: expToLevel(5) });
+
+      // 0.9 -> rndm('1d100') = 91 > 60 (does not drop), 91 > 0.3 (no spider)
+      TestUtils.mockRandom(0.9);
+      await forestService.createEvent(ForestEventType.FallenTree);
+
+      const result = await forestService.handleEventAction(ForestEventAction.ChopTree);
+
+      expect(result.reward?.components?.[ItemComponent.Wood]).toBeUndefined();
+      expect(forestService.player.stats.collect.components[ItemComponent.Wood]).toBeUndefined();
+      expect(result.message).toContain('добыча в лесу снижена');
+    });
+
+    it('should scale chest gold and sync result message for 5+ lvl', async () => {
+      const { forestService } = await TestUtils.createForest({ exp: expToLevel(5) });
+
+      // 0.5 -> randInt(1, 5) = 3 => base gold 3 * 5 = 15 => scaled floor(15 * 0.6) = 9
+      TestUtils.mockRandom(0.5);
+      await forestService.createEvent(ForestEventType.Chest);
+
+      const result = await forestService.handleEventAction(ForestEventAction.OpenChest);
+
+      expect(result.reward?.gold).toBe(9);
+      expect(forestService.player.stats.collect.gold).toBe(9);
+      expect(result.message).toContain('9 золота');
+    });
+
+    it('should not award exp on exit with zero exp and zero vigor', async () => {
+      const { forestService, character } = await TestUtils.createForest();
+      character.charObj.vigor = { energy: 0, lastResetDate: new Date() };
+      const initialExp = character.resources.exp;
+
+      await forestService.endForest('exit');
+
+      expect(character.resources.exp).toBe(initialExp);
+    });
+
+    it('should defer battle saving and apply vigor and level multiplier in endForest', async () => {
+      const { forestService, character } = await TestUtils.createForest({ exp: expToLevel(5) });
+      character.charObj.vigor = { energy: 100, lastResetDate: new Date() };
+      const initialExp = character.resources.exp;
+      const addResourcesSpy = spyOn(character.resources, 'addResources');
+
+      const mockGame = {
+        history: { roundsCount: 4 },
+        players: {
+          aliveNonBotPlayers: [{ id: character.id }],
+          nonBotPlayers: [],
+        },
+      } as unknown as GameService;
+
+      const rewardService = new ForestRewardService(mockGame);
+      const levelUpMap = await rewardService.saveRewards();
+      expect(levelUpMap.size).toBe(0);
+      expect(addResourcesSpy).not.toHaveBeenCalled();
+
+      await forestService.handleBattleEnd(mockGame, {});
+      forestService.player.stats.collect.exp = 100;
+
+      await forestService.endForest('exit');
+
+      expect(addResourcesSpy).toHaveBeenCalledTimes(1);
+      expect(character.resources.vigor.energy).toBe(96);
+      // 100 * 2 (vigor > 75) * 0.6 (lvl 5) = 120
+      expect(character.resources.exp).toBe(initialExp + 120);
+    });
+
+    it('should still deduct vigor and release character when forest.save rejects', async () => {
+      const { forestService, character, forest } = await TestUtils.createForest();
+      character.charObj.vigor = { energy: 80, lastResetDate: new Date() };
+
+      const mockGame = {
+        history: { roundsCount: 4 },
+        players: {
+          aliveNonBotPlayers: [{ id: character.id }],
+        },
+      } as unknown as GameService;
+
+      await forestService.handleBattleEnd(mockGame, {});
+      spyOn(forest, 'save').mockRejectedValueOnce(new Error('DB write failed'));
+
+      await forestService.endForest('exit');
+
+      expect(character.forestID).toBe('');
+      expect(arena.forests[forestService.id]).toBeUndefined();
+      expect(character.resources.vigor.energy).toBe(76);
+    });
+
+    it('should deduct vigor and save resources only once on concurrent endForest calls', async () => {
+      const { forestService, character, forest } = await TestUtils.createForest();
+      character.charObj.vigor = { energy: 80, lastResetDate: new Date() };
+
+      const mockGame = {
+        history: { roundsCount: 4 },
+        players: {
+          aliveNonBotPlayers: [{ id: character.id }],
+        },
+      } as unknown as GameService;
+
+      await forestService.handleBattleEnd(mockGame, {});
+      forestService.player.stats.collect.exp = 100;
+
+      let resolveSave!: (value: typeof forest) => void;
+      spyOn(forest, 'save').mockImplementationOnce(
+        () =>
+          new Promise<typeof forest>((resolve) => {
+            resolveSave = resolve;
+          }),
+      );
+      const addResourcesSpy = spyOn(character.resources, 'addResources');
+
+      const firstEnd = forestService.endForest('exit');
+      const secondEnd = forestService.endForest('exit');
+      resolveSave(forest);
+      await Promise.all([firstEnd, secondEnd]);
+
+      expect(addResourcesSpy).toHaveBeenCalledTimes(1);
+      expect(character.resources.vigor.energy).toBe(76);
     });
   });
 

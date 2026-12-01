@@ -1,4 +1,10 @@
-import { ForestEventAction, ForestEventType, ForestState } from '@fwo/shared';
+import {
+  FOREST_HIGH_LVL_THRESHOLD,
+  FOREST_PVP_MAX_LVL_DIFF,
+  ForestEventAction,
+  ForestEventType,
+  ForestState,
+} from '@fwo/shared';
 import { isNotNil, shuffle } from 'es-toolkit';
 import arena from '@/arena';
 import ValidationError from '@/arena/errors/ValidationError';
@@ -40,8 +46,11 @@ class ForestEnemyPlayerHandler {
           }
 
           const lvlDiff = Math.abs(forests[i].player.lvl - forests[j].player.lvl);
+          const sameTier =
+            (forests[i].player.lvl >= FOREST_HIGH_LVL_THRESHOLD) ===
+            (forests[j].player.lvl >= FOREST_HIGH_LVL_THRESHOLD);
 
-          if (lvlDiff <= 1) {
+          if (sameTier && lvlDiff <= FOREST_PVP_MAX_LVL_DIFF) {
             this.startEvents([forests[i], forests[j]]);
 
             used.add(forests[i].id);

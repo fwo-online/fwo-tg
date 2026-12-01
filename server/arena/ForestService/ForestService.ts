@@ -16,6 +16,7 @@ import {
   ForestState,
   type ForestStatus,
   type GameResult,
+  getForestRewardMultiplier,
   keys,
 } from '@fwo/shared';
 import type { HydratedDocument } from 'mongoose';
@@ -25,6 +26,7 @@ import ValidationError from '@/arena/errors/ValidationError';
 import type GameService from '@/arena/GameService';
 import MiscService from '@/arena/MiscService';
 import { Player } from '@/arena/PlayersService';
+import { RewardService } from '@/arena/RewardService';
 import { deathEcho } from '@/arena/passiveSkills';
 import { type Forest, type ForestEventData, ForestModel } from '@/models/forest';
 import { getActionByType, getEventHandler, getRandomEvent } from './events';
@@ -49,6 +51,7 @@ export class ForestService extends EventEmitter<{
   currentGame?: GameService;
   escaping = false;
   debuffLevel = 0;
+  private battleRounds = 0;
   private junk: Record<string, number> = {};
 
   constructor(private playerId: string) {
@@ -227,7 +230,7 @@ export class ForestService extends EventEmitter<{
     }
 
     if (result.reward) {
-      await this.applyRewards(result.reward);
+      await this.applyRewards(result.reward, result);
     }
 
     if (result.resolved) {
@@ -262,6 +265,7 @@ export class ForestService extends EventEmitter<{
 
     this.currentGame = undefined;
     this.character.gameId = '';
+    this.battleRounds += game.history.roundsCount;
 
     const playerAlive = game.players.aliveNonBotPlayers.some((p) => p.id === this.playerId);
 
@@ -280,22 +284,75 @@ export class ForestService extends EventEmitter<{
     }
   }
 
-  private async applyRewards(reward: ForestEventResult['reward']) {
+  private getRewardMultiplier(): number {
+    return getForestRewardMultiplier(this.character.lvl);
+  }
+
+  private async applyRewards(
+    reward: ForestEventResult['reward'],
+    eventResult?: ForestEventResult,
+  ) {
     if (!reward) return;
 
-    // Применяем компоненты
+    const multiplier = this.getRewardMultiplier();
+    let hadDroppedComponent = false;
+    let hadExpectedComponent = false;
+
+    // Применяем компоненты (для 5+ lvl каждая единица падает с шансом = multiplier)
     if (reward.components) {
       for (const component of keys(reward.components)) {
         const amount = reward.components[component] ?? 0;
-        if (amount > 0) {
-          this.player.stats.addComponent(component, amount);
+        if (amount <= 0) continue;
+        hadExpectedComponent = true;
+
+        let finalAmount = amount;
+        if (multiplier < 1) {
+          finalAmount = 0;
+          for (let i = 0; i < amount; i++) {
+            if (MiscService.chance(multiplier * 100)) {
+              finalAmount++;
+            }
+          }
         }
+
+        if (finalAmount > 0) {
+          hadDroppedComponent = true;
+          this.player.stats.addComponent(component, finalAmount);
+          reward.components[component] = finalAmount;
+          if (eventResult && finalAmount !== amount) {
+            eventResult.message = eventResult.message.replace(
+              String(amount),
+              String(finalAmount),
+            );
+          }
+        } else {
+          delete reward.components[component];
+        }
+      }
+
+      if (eventResult && hadExpectedComponent && !hadDroppedComponent && !reward.gold) {
+        eventResult.message =
+          'Для твоего уровня добыча в лесу снижена — ничего полезного не удалось получить.';
       }
     }
 
     // Применяем золото
     if (reward.gold) {
-      this.player.stats.addGold(reward.gold);
+      const origGold = reward.gold;
+      const finalGold = Math.floor(origGold * multiplier);
+      reward.gold = finalGold;
+      if (finalGold > 0) {
+        this.player.stats.addGold(finalGold);
+        if (eventResult && finalGold !== origGold) {
+          eventResult.message = eventResult.message.replace(
+            String(origGold),
+            String(finalGold),
+          );
+        }
+      } else if (eventResult && !hadDroppedComponent) {
+        eventResult.message =
+          'Для твоего уровня добыча в лесу снижена — ничего полезного не удалось получить.';
+      }
     }
 
     // Сохраняем бесполезные находки только для отображения в текущем походе (не влияют на вес и не начисляются)
@@ -455,7 +512,9 @@ export class ForestService extends EventEmitter<{
     const winner = reason !== 'death';
     const gold = winner ? this.player.stats.collect.gold : 0;
     const components = winner ? this.player.stats.collect.components : {};
-    const exp = this.player.stats.collect.exp;
+    const vigorExp = RewardService.calculateVigorExp(this.character, this.player.stats.collect.exp);
+    const exp = Math.floor(vigorExp * this.getRewardMultiplier());
+    const vigor = this.battleRounds > 0 ? -this.battleRounds : undefined;
     const eventsCount = this.getEventsCount();
 
     const result: GameResult = {
@@ -474,7 +533,7 @@ export class ForestService extends EventEmitter<{
         await this.character.updatePenalty('forest_death', 60);
       }
 
-      await this.character.resources.addResources({ gold, exp, components });
+      await this.character.resources.addResources({ gold, exp, components, vigor });
 
       // Обновление лесных контрактов (после завершения, одним накопленным счётчиком)
       await this.character.quests.updateForestContractProgress(eventsCount);

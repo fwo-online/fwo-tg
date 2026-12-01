@@ -1,4 +1,9 @@
-import { type GameResult, ItemComponent, reservedClanName } from '@fwo/shared';
+import {
+  type GameResult,
+  getForestRewardMultiplier,
+  ItemComponent,
+  reservedClanName,
+} from '@fwo/shared';
 import { differenceBy, mapValues, noop, shuffle } from 'es-toolkit';
 import { times } from 'es-toolkit/compat';
 import { CharacterService } from '@/arena/CharacterService';
@@ -96,7 +101,10 @@ export abstract class RewardService {
     });
   }
 
-  calculateExp(character: CharacterService, value: number) {
+  static calculateVigorExp(character: CharacterService, value: number) {
+    if (value <= 0) {
+      return 0;
+    }
     if (character.resources.vigor.energy > 75) {
       // Бонус бодрости: +100% опыта (2x) для коротких/активных сессий
       return Math.round(value * 2);
@@ -107,6 +115,10 @@ export abstract class RewardService {
     }
 
     return value;
+  }
+
+  calculateExp(character: CharacterService, value: number) {
+    return RewardService.calculateVigorExp(character, value);
   }
 
   /**
@@ -246,16 +258,35 @@ export class PracticeRewardService extends RewardService {
 }
 
 export class ForestRewardService extends RewardService {
+  protected override giveGoldForKill(): void {
+    this.players.deadPlayers.forEach((player) => {
+      const info = player.getKiller();
+      if (info?.killer && info.killer.id !== player.id) {
+        const gold = Math.floor(3 * player.lvl * getForestRewardMultiplier(info.killer.lvl));
+        if (gold > 0) {
+          info.killer.stats.addGold(gold);
+        }
+      }
+    });
+  }
+
   protected giveWinnerRewards(winners: Player[]) {
     winners.forEach((winner) => {
-      // Небольшой бонус золота
-      const goldBonus = winner.lvl * 2;
-      winner.stats.addGold(goldBonus);
+      // Небольшой бонус золота с учётом штрафа для 5+ lvl
+      const goldBonus = Math.floor(winner.lvl * 2 * getForestRewardMultiplier(winner.lvl));
+      if (goldBonus > 0) {
+        winner.stats.addGold(goldBonus);
+      }
     });
   }
 
   protected giveLoserRewards(_losers: Player[]) {
     // В лесу проигравшие не получают наград, они просто умирают
     noop();
+  }
+
+  // Награды, опыт и бодрость леса сохраняются один раз в ForestService.endForest()
+  override async saveRewards() {
+    return new Map<string, { oldLevel: number; newLevel: number; freePoints: number }>();
   }
 }
