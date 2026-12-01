@@ -56,7 +56,7 @@ export const serviceShop = new Hono()
       v.object({
         amount: v.pipe(
           v.number(),
-          v.minValue(50, 'Минимум 50 звёзд'),
+          v.minValue(100, 'Минимум 100 звёзд'),
           v.maxValue(100000, 'Максимум 10000 звёзд'),
         ),
       }),

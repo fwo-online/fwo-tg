@@ -11,7 +11,7 @@
   import { createRequestRunner } from "$lib/utils/create-request.svelte";
 
   let nickname = $state("");
-  let donateAmount = $state("50");
+  let donateAmount = $state("500");
 
   const resetAttributesByStars = createRequestRunner(async () => {
     const res = await createRequest(
@@ -163,7 +163,7 @@
           placeholder="Введите количество"
           inputmode="numeric"
           type="number"
-          min="50"
+          min="100"
           bind:value={donateAmount}
         />
         <div class="flex gap-2">
