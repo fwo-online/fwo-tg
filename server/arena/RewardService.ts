@@ -1,4 +1,9 @@
-import { type GameResult, ItemComponent, reservedClanName } from '@fwo/shared';
+import {
+  type GameResult,
+  getForestRewardMultiplier,
+  ItemComponent,
+  reservedClanName,
+} from '@fwo/shared';
 import { differenceBy, mapValues, noop, shuffle } from 'es-toolkit';
 import { times } from 'es-toolkit/compat';
 import { CharacterService } from '@/arena/CharacterService';
@@ -248,9 +253,11 @@ export class PracticeRewardService extends RewardService {
 export class ForestRewardService extends RewardService {
   protected giveWinnerRewards(winners: Player[]) {
     winners.forEach((winner) => {
-      // Небольшой бонус золота
-      const goldBonus = winner.lvl * 2;
-      winner.stats.addGold(goldBonus);
+      // Небольшой бонус золота с учётом штрафа для 5+ lvl
+      const goldBonus = Math.floor(winner.lvl * 2 * getForestRewardMultiplier(winner.lvl));
+      if (goldBonus > 0) {
+        winner.stats.addGold(goldBonus);
+      }
     });
   }
 

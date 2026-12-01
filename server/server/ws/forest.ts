@@ -1,4 +1,4 @@
-import type { ForestEventAction } from '@fwo/shared';
+import { type ForestEventAction, getForestRewardMultiplier } from '@fwo/shared';
 import ValidationError from '@/arena/errors/ValidationError';
 import { ForestService } from '@/arena/ForestService/ForestService';
 import { broadcast } from '@/helpers/channelHelper';
@@ -65,6 +65,7 @@ export const onConnection = (_io: Server, socket: Socket) => {
   socket.on('forest:lobby', async (callback) => {
     callback({
       debuffLevel: ForestService.getDebuffLevel(character),
+      rewardMultiplier: getForestRewardMultiplier(character.lvl),
     });
   });
 

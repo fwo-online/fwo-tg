@@ -16,6 +16,7 @@ import {
   ForestState,
   type ForestStatus,
   type GameResult,
+  getForestRewardMultiplier,
   keys,
 } from '@fwo/shared';
 import type { HydratedDocument } from 'mongoose';
@@ -280,22 +281,43 @@ export class ForestService extends EventEmitter<{
     }
   }
 
+  private getRewardMultiplier(): number {
+    return getForestRewardMultiplier(this.character.lvl);
+  }
+
   private async applyRewards(reward: ForestEventResult['reward']) {
     if (!reward) return;
 
-    // Применяем компоненты
+    const multiplier = this.getRewardMultiplier();
+
+    // Применяем компоненты (для 5+ lvl каждая единица падает с шансом = multiplier)
     if (reward.components) {
       for (const component of keys(reward.components)) {
         const amount = reward.components[component] ?? 0;
-        if (amount > 0) {
-          this.player.stats.addComponent(component, amount);
+        if (amount <= 0) continue;
+
+        let finalAmount = amount;
+        if (multiplier < 1) {
+          finalAmount = 0;
+          for (let i = 0; i < amount; i++) {
+            if (MiscService.chance(multiplier * 100)) {
+              finalAmount++;
+            }
+          }
+        }
+
+        if (finalAmount > 0) {
+          this.player.stats.addComponent(component, finalAmount);
         }
       }
     }
 
     // Применяем золото
     if (reward.gold) {
-      this.player.stats.addGold(reward.gold);
+      const finalGold = Math.floor(reward.gold * multiplier);
+      if (finalGold > 0) {
+        this.player.stats.addGold(finalGold);
+      }
     }
 
     // Сохраняем бесполезные находки только для отображения в текущем походе (не влияют на вес и не начисляются)
@@ -455,7 +477,7 @@ export class ForestService extends EventEmitter<{
     const winner = reason !== 'death';
     const gold = winner ? this.player.stats.collect.gold : 0;
     const components = winner ? this.player.stats.collect.components : {};
-    const exp = this.player.stats.collect.exp;
+    const exp = Math.floor(this.player.stats.collect.exp * this.getRewardMultiplier());
     const eventsCount = this.getEventsCount();
 
     const result: GameResult = {

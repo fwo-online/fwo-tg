@@ -11,6 +11,7 @@
   let loading = $state(false);
   let error = $state<string | null>(null);
   let debuffLevel = $state(0);
+  let rewardMultiplier = $state(1);
 
   const handleEnterForest = async () => {
     loading = true;
@@ -35,6 +36,7 @@
       popup.info({ message: res.message });
     } else {
       debuffLevel = res.debuffLevel ?? 0;
+      rewardMultiplier = res.rewardMultiplier ?? 1;
     }
   });
 </script>
@@ -49,6 +51,11 @@
         </p>
         {#if debuffLevel}
           <p class="text-sm text-red-500">Ты ослаблен после смерти</p>
+        {/if}
+        {#if rewardMultiplier < 1}
+          <p class="text-sm text-yellow-600">
+            Награды и опыт в лесу снижены до {Math.round(rewardMultiplier * 100)}% для 5+ уровня
+          </p>
         {/if}
       </div>
 
