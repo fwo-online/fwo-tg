@@ -258,6 +258,18 @@ export class PracticeRewardService extends RewardService {
 }
 
 export class ForestRewardService extends RewardService {
+  protected override giveGoldForKill(): void {
+    this.players.deadPlayers.forEach((player) => {
+      const info = player.getKiller();
+      if (info?.killer && info.killer.id !== player.id) {
+        const gold = Math.floor(3 * player.lvl * getForestRewardMultiplier(info.killer.lvl));
+        if (gold > 0) {
+          info.killer.stats.addGold(gold);
+        }
+      }
+    });
+  }
+
   protected giveWinnerRewards(winners: Player[]) {
     winners.forEach((winner) => {
       // Небольшой бонус золота с учётом штрафа для 5+ lvl
