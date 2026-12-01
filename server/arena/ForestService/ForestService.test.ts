@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
-import { ForestEventAction, ForestEventType } from '@fwo/shared';
+import { ForestEventAction, ForestEventType, ItemComponent } from '@fwo/shared';
 import arena from '@/arena';
 import TestUtils from '@/utils/testUtils';
 import { ForestService } from './ForestService';
@@ -187,6 +187,51 @@ describe('ForestService', () => {
       const actions = forestService.getStatus().currentEvent?.availableActions;
       expect(actions).toContain(ForestEventAction.PassBy);
       expect(actions).toContain(ForestEventAction.OpenChest);
+    });
+  });
+
+  describe('loot and search speed modifier', () => {
+    it('should return empty loot and modifier 1 initially', async () => {
+      const { forestService } = await TestUtils.createForest();
+      const status = forestService.getStatus();
+
+      expect(status.loot).toEqual({ gold: 0, exp: 0, components: {}, junk: {} });
+      expect(status.searchSpeedModifier).toBe(1);
+    });
+
+    it('should include collected loot and increase searchSpeedModifier by components only', async () => {
+      const { forestService } = await TestUtils.createForest();
+
+      forestService.player.stats.addGold(250);
+      forestService.player.stats.addComponent(ItemComponent.Wood, 3);
+      forestService.player.stats.addComponent(ItemComponent.Iron, 2);
+
+      const status = forestService.getStatus();
+      expect(status.loot.gold).toBe(250);
+      expect(status.loot.components).toEqual({
+        [ItemComponent.Wood]: 3,
+        [ItemComponent.Iron]: 2,
+      });
+      // 5 components * 0.05 = 0.25 => 1.25 (gold does not affect modifier)
+      expect(status.searchSpeedModifier).toBe(1.25);
+    });
+
+    it('should cap searchSpeedModifier at 1.5', async () => {
+      const { forestService } = await TestUtils.createForest();
+
+      forestService.player.stats.addComponent(ItemComponent.Wood, 15);
+
+      expect(forestService.getSearchSpeedModifier()).toBe(1.5);
+    });
+
+    it('should drop junk on Edge when roll is within 35%', async () => {
+      const { forestService } = await TestUtils.createForest();
+
+      TestUtils.mockRandom(0.1);
+      expect(forestService.shouldDropJunk()).toBe(true);
+
+      TestUtils.mockRandom(0.9);
+      expect(forestService.shouldDropJunk()).toBe(false);
     });
   });
 

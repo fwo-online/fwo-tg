@@ -31,6 +31,16 @@ export const handleAbandonedCampEvent: ForestEventHandler = async (action, fores
       };
     }
 
+    if (forest.shouldDropJunk()) {
+      const junk = forest.getRandomJunk();
+      return {
+        success: true,
+        resolved: true,
+        message: `Ты обыскал лагерь, но нашёл только ${junk.toLowerCase()}.`,
+        reward: { junk },
+      };
+    }
+
     return {
       success: true,
       resolved: true,

@@ -5,12 +5,14 @@
     ForestPhase,
     ForestState,
     type ForestStatus,
+    type ItemComponent,
   } from "@fwo/shared";
   import { useInterval } from "runed";
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import Button from "$lib/components/Button.svelte";
   import Card from "$lib/components/Card.svelte";
+  import { componentsImageMap } from "$lib/constants/components";
   import { getCharacterContext } from "$lib/constext/character";
   import { getSocket } from "$lib/constext/socket";
   import Player from "$lib/lobby/components/Player.svelte";
@@ -71,6 +73,25 @@
   let remainingSeconds = $state(0);
   const isWaiting = $derived(status?.state === ForestState.Waiting);
   const isEvent = $derived(status?.state === ForestState.Event);
+  const lootComponents = $derived(
+    Object.entries(status?.loot?.components ?? {}).filter(
+      ([, count]) => (count ?? 0) > 0,
+    ) as [ItemComponent, number][],
+  );
+  const lootJunk = $derived(
+    Object.entries(status?.loot?.junk ?? {}).filter(([, count]) => count > 0),
+  );
+  const hasLoot = $derived(
+    Boolean(
+      status?.loot?.gold ||
+        status?.loot?.exp ||
+        lootComponents.length > 0 ||
+        lootJunk.length > 0,
+    ),
+  );
+  const slowdownPercent = $derived(
+    Math.round(((status?.searchSpeedModifier ?? 1) - 1) * 100),
+  );
 
   const interval = useInterval(200, {
     immediate: false,
@@ -159,6 +180,44 @@
       ></progress>
     </div>
 
+    <div class="mb-4 p-2 border-2 border-dashed text-xs">
+      <div class="flex justify-between items-center mb-1">
+        <span>🎒 Добыча:</span>
+        {#if slowdownPercent > 0}
+          <span class="text-yellow-500">⏳ +{slowdownPercent}% к поиску</span>
+        {/if}
+      </div>
+      {#if !hasLoot}
+        <div class="opacity-60">Рюкзак пуст</div>
+      {:else}
+        <div class="flex flex-wrap items-center gap-3">
+          {#if status.loot.gold > 0}
+            <span>💰 {status.loot.gold}</span>
+          {/if}
+          {#if status.loot.exp > 0}
+            <span>✨ {status.loot.exp}</span>
+          {/if}
+          {#each lootComponents as [component, amount] (component)}
+            <span class="inline-flex items-center gap-1">
+              <img
+                src={componentsImageMap[component]}
+                alt={component}
+                width="18"
+                height="18"
+              />
+              <span>×{amount}</span>
+            </span>
+          {/each}
+          {#each lootJunk as [junkName, amount] (junkName)}
+            <span class="inline-flex items-center gap-1 opacity-60">
+              <span>🗑️ {junkName}</span>
+              <span>×{amount}</span>
+            </span>
+          {/each}
+        </div>
+      {/if}
+    </div>
+
     {#if lastResult}
       <div
         class={[
@@ -182,11 +241,22 @@
               <span class="ml-2 text-red-500">{lastResult.reward.hp} ❤️</span>
             {/if}
             {#if lastResult.reward.components}
-              <span class="ml-2">
+              <span class="ml-2 inline-flex items-center gap-2">
                 {#each Object.entries(lastResult.reward.components) as [k, v]}
-                  <span>+{v} {k}</span>
+                  <span class="inline-flex items-center gap-1">
+                    +{v}
+                    <img
+                      src={componentsImageMap[k as ItemComponent]}
+                      alt={k}
+                      width="16"
+                      height="16"
+                    />
+                  </span>
                 {/each}
               </span>
+            {/if}
+            {#if lastResult.reward.junk}
+              <span class="ml-2 opacity-60">🗑️ {lastResult.reward.junk}</span>
             {/if}
           </div>
         {/if}

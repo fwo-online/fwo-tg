@@ -28,6 +28,16 @@ export const handleOldTrapEvent: ForestEventHandler = async (action, forest) => 
       };
     }
 
+    if (forest.shouldDropJunk()) {
+      const junk = forest.getRandomJunk();
+      return {
+        success: true,
+        resolved: true,
+        message: `Капкан оказался насквозь ржавым — рядом лежал только ${junk.toLowerCase()}.`,
+        reward: { junk },
+      };
+    }
+
     const ironAmount = MiscService.randInt(1, 2);
     return {
       success: true,
