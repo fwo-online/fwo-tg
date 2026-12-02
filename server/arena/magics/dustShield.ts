@@ -32,10 +32,13 @@ class DustShield extends Magic {
     target.affects.addLongEffect({
       action: this.name,
       duration: initiator.stats.val('spellLength'),
-      proc: initiator.proc,
+      proc: ctx.proc,
       initiator,
-      onCast(game, affect) {
-        dustShieldEffect.castLongEffect(initiator, target, game, affect);
+      onCast(game) {
+        dustShieldEffect.cast(initiator, target, game, {
+          duration: this.duration,
+          proc: this.proc,
+        });
       },
     });
   }

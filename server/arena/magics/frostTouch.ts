@@ -37,10 +37,13 @@ class FrostTouch extends CommonMagic {
     target.affects.addLongEffect({
       action: this.name,
       initiator,
-      proc: initiator.proc,
+      proc: ctx.proc,
       duration: initiator.stats.val('spellLength'),
-      onCast(game, affect) {
-        frostTouchEffect.castLongEffect(initiator, target, game, affect);
+      onCast(game) {
+        frostTouchEffect.cast(initiator, target, game, {
+          duration: this.duration,
+          proc: this.proc,
+        });
       },
     });
   }

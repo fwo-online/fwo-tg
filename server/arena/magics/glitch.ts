@@ -33,7 +33,7 @@ class Glitch extends CommonMagic {
     target.affects.addEffect({
       action: this.name,
       initiator,
-      proc: initiator.proc,
+      proc: ctx.proc,
       onBeforeDamageDeal(ctx, affect) {
         return glitch.onBeforeDamageDeal(ctx, affect);
       },

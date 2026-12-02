@@ -38,8 +38,7 @@ describe('stun', () => {
     const effects = game.players.players[0].affects.getEffectsByAction('stun');
     expect(effects).toHaveLength(1);
 
-    game.players.players[0].proc = 1;
-    attack.cast(game.players.players[0], game.players.players[1], game);
+    attack.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });

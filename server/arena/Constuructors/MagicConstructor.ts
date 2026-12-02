@@ -10,6 +10,7 @@ import {
 } from '@fwo/shared';
 import type { ActionKey } from '@/arena/ActionService';
 import { BaseAction, type BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContextOptions } from '@/arena/Constuructors/BaseActionContext';
 import MiscService from '@/arena/MiscService';
 import { floatNumber } from '../../utils/floatNumber';
 import CastError from '../errors/CastError';
@@ -65,8 +66,8 @@ export abstract class Magic extends BaseAction {
    * @param target Объект цели
    * @param game Объект игры
    */
-  cast(initiator: Player, target: Player, game: Game) {
-    const ctx = this.createContext(initiator, target, game);
+  cast(initiator: Player, target: Player, game: Game, options: BaseActionContextOptions) {
+    const ctx = this.createContext(initiator, target, game, options);
 
     try {
       this.getCost(initiator);
@@ -76,7 +77,7 @@ export abstract class Magic extends BaseAction {
 
       this.next(ctx);
     } catch (e) {
-      if (this.isAffect) {
+      if (ctx.isAffect) {
         throw e;
       }
 
@@ -118,7 +119,7 @@ export abstract class Magic extends BaseAction {
   }
 
   getEffectExp(ctx: BaseActionContext, _effect: number, baseExp = 0) {
-    return Math.round(baseExp * ctx.initiator.proc);
+    return Math.round(baseExp * ctx.proc);
   }
 
   /**
@@ -132,9 +133,9 @@ export abstract class Magic extends BaseAction {
     return modifiedEffect;
   }
 
-  getEffectVal({ initiator }: BaseActionContext): number {
-    const initiatorMagicLvl = initiator.getMagicLevel(this.name);
-    return MiscService.dice(this.effect[initiatorMagicLvl - 1]) * initiator.proc;
+  getEffectVal(ctx: BaseActionContext): number {
+    const initiatorMagicLvl = ctx.initiator.getMagicLevel(this.name);
+    return MiscService.dice(this.effect[initiatorMagicLvl - 1]) * ctx.proc;
   }
 
   modifyEffect(effect: number, { initiator }: BaseActionContext) {
@@ -202,9 +203,9 @@ export abstract class Magic extends BaseAction {
       result *= 1 - Math.exp(-1 * ratio);
     }
     console.debug(
-      `${this.name} cast chance:: ${result * initiator.proc} (${result}), chance ${chance}, ratio (dmg): ${initiator.stats.val('magic.attack') / target.stats.val('magic.defence')} initiator:: ${initiator.nick}, target:: ${target.nick}, proc:: ${initiator.proc}`,
+      `${this.name} cast chance:: ${result * ctx.proc} (${result}), chance ${chance}, ratio (dmg): ${initiator.stats.val('magic.attack') / target.stats.val('magic.defence')} initiator:: ${initiator.nick}, target:: ${target.nick}, proc:: ${ctx.proc}`,
     );
-    return result * initiator.proc;
+    return result * ctx.proc;
   }
 
   toObject(): MagicSchema {

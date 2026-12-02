@@ -31,40 +31,33 @@ describe('magicWall', () => {
   });
 
   it('should protect player behind wall', () => {
-    game.players.players[0].proc = 1;
     game.players.players[0].stats.set('mp', magicWall.cost);
     game.players.players[0].stats.set('phys.defence', 100);
-    game.players.players[2].proc = 1;
 
-    magicWall.cast(game.players.players[0], game.players.players[0], game);
-    arena.actions.attack.cast(game.players.players[2], game.players.players[0], game);
-    arena.actions.attack.cast(game.players.players[2], game.players.players[0], game);
+    magicWall.cast(game.players.players[0], game.players.players[0], game, { proc: 1 });
+    arena.actions.attack.cast(game.players.players[2], game.players.players[0], game, { proc: 1 });
+    arena.actions.attack.cast(game.players.players[2], game.players.players[0], game, { proc: 1 });
 
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });
 
   it('should not cast if behind wall', async () => {
-    game.players.players[0].proc = 1;
     game.players.players[0].stats.set('mp', magicWall.cost);
-    game.players.players[1].proc = 1;
 
-    magicWall.cast(game.players.players[0], game.players.players[2], game);
-    arena.actions.attack.cast(game.players.players[2], game.players.players[0], game);
+    magicWall.cast(game.players.players[0], game.players.players[2], game, { proc: 1 });
+    arena.actions.attack.cast(game.players.players[2], game.players.players[0], game, { proc: 1 });
 
     expect(game.players.players[1].stats.val('phys.defence')).toMatchSnapshot();
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });
 
   it('should handle several wall casters', () => {
-    game.players.players[0].proc = 1;
     game.players.players[0].stats.set('mp', magicWall.cost);
-    game.players.players[1].proc = 1;
     game.players.players[1].stats.set('mp', magicWall.cost);
-    game.players.players[2].proc = 1;
 
-    magicWall.cast(game.players.players[0], game.players.players[0], game);
-    magicWall.cast(game.players.players[1], game.players.players[0], game);
-    arena.actions.attack.cast(game.players.players[2], game.players.players[0], game);
+    magicWall.cast(game.players.players[0], game.players.players[0], game, { proc: 1 });
+    magicWall.cast(game.players.players[1], game.players.players[0], game, { proc: 1 });
+    arena.actions.attack.cast(game.players.players[2], game.players.players[0], game, { proc: 1 });
 
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });

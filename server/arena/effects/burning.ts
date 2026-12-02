@@ -29,9 +29,9 @@ const params: DmgMagicArgs = Object.freeze({
 });
 
 class Burning extends LongDmgMagic {
-  override getEffectVal({ initiator }: BaseActionContext): number {
+  override getEffectVal(ctx: BaseActionContext): number {
     const formula = this.effect[0];
-    return MiscService.dice(formula) * (initiator.proc || 1);
+    return MiscService.dice(formula) * (ctx.proc || 1);
   }
 
   run(ctx: BaseActionContext) {

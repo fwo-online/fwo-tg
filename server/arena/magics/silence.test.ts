@@ -27,17 +27,15 @@ describe('silence', () => {
 
   it('should block magic cast of silenced player', () => {
     const [caster, victim] = game.players.players;
-    caster.proc = 1;
     caster.stats.set('mp', 99);
     caster.stats.set('magic.attack', 100);
-    victim.proc = 1;
     victim.stats.set('mp', 99);
     victim.stats.set('magic.attack', 100);
 
-    silence.cast(caster, victim, game);
+    silence.cast(caster, victim, game, { proc: 1 });
     const hpBefore = caster.stats.val('hp');
 
-    fireBall.cast(victim, caster, game);
+    fireBall.cast(victim, caster, game, { proc: 1 });
 
     expect(caster.stats.val('hp')).toBe(hpBefore);
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
@@ -45,15 +43,13 @@ describe('silence', () => {
 
   it('should not block physical attack of silenced player', () => {
     const [caster, victim, warrior] = game.players.players;
-    caster.proc = 1;
     caster.stats.set('mp', 99);
     caster.stats.set('magic.attack', 100);
-    warrior.proc = 1;
 
-    silence.cast(caster, warrior, game);
+    silence.cast(caster, warrior, game, { proc: 1 });
     const hpBefore = victim.stats.val('hp');
 
-    attack.cast(warrior, victim, game);
+    attack.cast(warrior, victim, game, { proc: 1 });
 
     expect(victim.stats.val('hp')).toBeLessThan(hpBefore);
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();

@@ -9,10 +9,7 @@ describe('step', () => {
   let game: GameService;
 
   beforeEach(async () => {
-    game = await TestUtils.createGame([
-      { weapon: {}, skills: { step: 1 } },
-      {},
-    ]);
+    game = await TestUtils.createGame([{ weapon: {}, skills: { step: 1 } }, {}]);
 
     TestUtils.mockRandom();
     step.chance[0] = 100;
@@ -24,12 +21,11 @@ describe('step', () => {
 
   it('should trip target and reduce target phys.defence and phys.attack in current round', () => {
     const [p1, p2] = game.players.players;
-    p1.proc = 1;
     p1.stats.set('en', 50);
     p2.stats.set('phys.defence', 100);
     p2.stats.set('phys.attack', 100);
 
-    step.cast(p1, p2, game);
+    step.cast(p1, p2, game, { proc: 1 });
 
     // level 1: wpr * 0.60, wat * (0.60 + 0.20) = 0.80
     expect(p2.stats.val('phys.defence')).toBe(60);

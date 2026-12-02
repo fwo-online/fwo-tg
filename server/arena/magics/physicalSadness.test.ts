@@ -29,12 +29,9 @@ describe('physicalSadness', () => {
   });
 
   it('should hit target with single hit', () => {
-    game.players.players[0].proc = 1;
-    game.players.players[1].proc = 1;
+    attack.cast(game.players.players[1], game.players.players[0], game, { proc: 1 });
 
-    attack.cast(game.players.players[1], game.players.players[0], game);
-
-    physicalSadness.cast(game.players.players[0], game.players.players[1], game);
+    physicalSadness.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     expect(game.players.players[1].stats.val('hp')).toMatchSnapshot();
     expect(game.players.players[0].stats.val('exp')).toMatchSnapshot();
@@ -42,15 +39,12 @@ describe('physicalSadness', () => {
   });
 
   it('should hit targets with multiple hit', () => {
-    game.players.players[0].proc = 1;
-    game.players.players[1].proc = 0.25;
+    attack.cast(game.players.players[1], game.players.players[0], game, { proc: 0.25 });
+    attack.cast(game.players.players[1], game.players.players[0], game, { proc: 0.25 });
+    attack.cast(game.players.players[1], game.players.players[0], game, { proc: 0.25 });
+    attack.cast(game.players.players[1], game.players.players[0], game, { proc: 0.25 });
 
-    attack.cast(game.players.players[1], game.players.players[0], game);
-    attack.cast(game.players.players[1], game.players.players[0], game);
-    attack.cast(game.players.players[1], game.players.players[0], game);
-    attack.cast(game.players.players[1], game.players.players[0], game);
-
-    physicalSadness.cast(game.players.players[0], game.players.players[1], game);
+    physicalSadness.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     expect(game.players.players[1].stats.val('hp')).toMatchSnapshot();
     expect(game.players.players[0].stats.val('exp')).toMatchSnapshot();
@@ -58,12 +52,9 @@ describe('physicalSadness', () => {
   });
 
   it('should not hit targets if was not any physical damage', () => {
-    game.players.players[0].proc = 1;
-    game.players.players[1].proc = 1;
-
     const initTargetHp = game.players.players[1].stats.val('hp');
 
-    physicalSadness.cast(game.players.players[0], game.players.players[1], game);
+    physicalSadness.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     expect(game.players.players[1].stats.val('hp')).toEqual(initTargetHp);
     expect(game.players.players[0].stats.val('exp')).toEqual(physicalSadness.baseExp);

@@ -29,12 +29,12 @@ const params = Object.freeze<MagicArgs>({
 
 class Sleep extends CommonMagic {
   run(ctx: BaseActionContext) {
-    const { initiator, target } = ctx;
+    const { initiator, target, proc } = ctx;
 
     target.affects.addLongEffect({
       action: asleep.name,
       duration: initiator.stats.val('spellLength'),
-      proc: initiator.proc,
+      proc,
       initiator,
       onBeforeAction(ctx, affect) {
         asleep.onBeforeAction(ctx, affect);

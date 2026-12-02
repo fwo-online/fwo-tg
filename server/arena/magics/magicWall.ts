@@ -28,23 +28,20 @@ const params = Object.freeze<MagicArgs>({
 
 class MagicWall extends LongMagic {
   run(ctx: BaseActionContext): void {
-    const { initiator, target } = ctx;
+    const { initiator, target, proc } = ctx;
     const value = this.effectVal(ctx);
     target.stats.up('phys.defence', value);
-    this.duration = initiator.stats.val('spellLength');
 
     target.affects.addLongEffect({
       action: this.name,
       initiator,
       value,
-      duration: this.duration,
-      proc: initiator.proc,
+      duration: initiator.stats.val('spellLength'),
+      proc,
       onBeforeDamageRecieve(ctx) {
-        initiator.proc = this.proc;
         magicWallEffect.onBeforeDamageRecieve(ctx);
       },
       onBeforeDamageDeal(ctx) {
-        initiator.proc = this.proc;
         magicWall.onBeforeDamageDeal(ctx);
       },
     });

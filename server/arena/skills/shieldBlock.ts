@@ -78,7 +78,7 @@ class ShieldBlock extends Skill {
 
     const str = initiator.stats.val('attributes.str');
     const con = initiator.stats.val('attributes.con');
-    const value = (0.7 * str + 0.3 * con) * initiator.proc;
+    const value = (0.7 * str + 0.3 * con) * ctx.proc;
 
     if (value < affect.value) {
       target.stats.down('magic.defence', value);

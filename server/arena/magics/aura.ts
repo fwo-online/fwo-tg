@@ -1,12 +1,11 @@
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import { CommonMagic } from '@/arena/Constuructors/CommonMagicConstructor';
 import { LongMagic } from '../Constuructors/LongMagicConstructor';
-import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 
 /**
  * Малая аура
  * Основное описание магии общее требовани есть в конструкторе
  */
-
 export abstract class Aura extends CommonMagic {
   abstract effectInstanse: AuraEffect;
 
@@ -16,9 +15,12 @@ export abstract class Aura extends CommonMagic {
       action: this.name,
       initiator,
       duration: initiator.stats.val('spellLength'),
-      proc: initiator.proc,
+      proc: ctx.proc,
       onCast: (game, affect) => {
-        this.effectInstanse.castLongEffect(initiator, target, game, affect);
+        this.effectInstanse.cast(initiator, target, game, {
+          proc: affect.proc,
+          duration: affect.type === 'long-effect' ? affect.duration : undefined,
+        });
       },
     });
   }

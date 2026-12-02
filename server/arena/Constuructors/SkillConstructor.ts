@@ -1,6 +1,7 @@
 import type { BranchKey, OrderType } from '@fwo/shared';
 import type { ActionKey } from '@/arena/ActionService';
 import { BaseAction, type BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContextOptions } from '@/arena/Constuructors/BaseActionContext';
 import type { Profs } from '../../data';
 import CastError from '../errors/CastError';
 import type Game from '../GameService';
@@ -58,8 +59,8 @@ export abstract class Skill extends BaseAction {
    * @param target цель
    * @param game Game объект игры
    */
-  cast(initiator: Player, target: Player, game: Game) {
-    const ctx = this.createContext(initiator, target, game);
+  cast(initiator: Player, target: Player, game: Game, options: BaseActionContextOptions) {
+    const ctx = this.createContext(initiator, target, game, options);
     try {
       this.fitsCheck(ctx);
       this.getCost(ctx);

@@ -72,11 +72,11 @@ class FireArrow extends Skill {
       target.affects.addLongEffect({
         action: burning.name,
         duration: 2,
-        proc: initiator.proc,
+        proc: ctx.proc,
         initiator,
         value: affect.value,
-        onCast(game, affect) {
-          burning.castLongEffect(initiator, target, game, affect);
+        onCast(game) {
+          burning.cast(initiator, target, game, { duration: this.duration, proc: this.proc });
         },
       });
 

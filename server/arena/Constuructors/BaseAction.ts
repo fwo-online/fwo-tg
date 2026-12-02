@@ -1,7 +1,10 @@
 import type { ActionType, EffectType, OrderType } from '@fwo/shared';
 import { sum } from 'es-toolkit';
 import type { ActionKey } from '@/arena/ActionService';
-import { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
+import {
+  BaseActionContext,
+  type BaseActionContextOptions,
+} from '@/arena/Constuructors/BaseActionContext';
 import CastError from '@/arena/errors/CastError';
 import type GameService from '@/arena/GameService';
 import type { Player } from '@/arena/PlayersService';
@@ -67,18 +70,27 @@ export abstract class BaseAction {
   actionType!: ActionType;
   effectType?: EffectType;
 
-  isAffect = false;
-
-  abstract cast(initiator: Player, target: Player, game: GameService): BaseActionContext;
+  abstract cast(
+    initiator: Player,
+    target: Player,
+    game: GameService,
+    options?: BaseActionContextOptions,
+  ): BaseActionContext;
 
   abstract run(context: BaseActionContext): void;
 
-  createContext(initiator: Player, target: Player, game: GameService) {
-    return new BaseActionContext({ initiator, target, game }, new BaseActionStatus(), this);
-  }
-
-  cloneAction(): this {
-    return Object.assign(Object.create(Object.getPrototypeOf(this)), this);
+  createContext(
+    initiator: Player,
+    target: Player,
+    game: GameService,
+    options?: BaseActionContextOptions,
+  ) {
+    return new BaseActionContext(
+      { initiator, target, game },
+      new BaseActionStatus(),
+      this,
+      options,
+    );
   }
 
   getFailResult(
@@ -139,15 +151,15 @@ export abstract class BaseAction {
     }
   }
 
-  next(context: BaseActionContext): void {
-    const result = this.getSuccessResult(context);
+  next(ctx: BaseActionContext): void {
+    const result = this.getSuccessResult(ctx);
     this.giveExp(result);
 
-    if (!this.isAffect) {
-      context.game.recordOrderResult(result);
+    if (!ctx.isAffect) {
+      ctx.game.recordOrderResult(result);
     }
 
-    context.initiator.affects.onAfterCast(context);
+    ctx.initiator.affects.onAfterCast(ctx);
   }
 
   onBeforeRun(ctx: BaseActionContext) {

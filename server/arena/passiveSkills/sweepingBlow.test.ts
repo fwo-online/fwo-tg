@@ -23,10 +23,9 @@ describe('sweepingBlow', () => {
   });
 
   it('should passively hit random enemy', () => {
-    game.players.players[0].proc = 1;
     game.players.players[0].stats.set('hp', 1);
 
-    attack.cast(game.players.players[0], game.players.players[1], game);
+    attack.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
     expect(game.players.players[0].stats.val('exp')).toMatchSnapshot();

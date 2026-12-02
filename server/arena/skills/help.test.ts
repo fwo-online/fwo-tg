@@ -40,8 +40,8 @@ describe('help', () => {
 
   it('should intercept damage intended for ally', () => {
     const [tank, ally, enemy] = game.players.players;
-    help.cast(tank, ally, game);
-    attack.cast(enemy, ally, game);
+    help.cast(tank, ally, game, { proc: 1 });
+    attack.cast(enemy, ally, game, { proc: 1 });
 
     expect(ally.stats.val('hp')).toBe(100);
     expect(tank.stats.val('hp')).toBe(90);
@@ -57,8 +57,8 @@ describe('help', () => {
     tank.stats.set('resists.physical', 0.5);
     ally.stats.set('resists.physical', 0.1);
 
-    help.cast(tank, ally, game);
-    attack.cast(enemy, ally, game);
+    help.cast(tank, ally, game, { proc: 1 });
+    attack.cast(enemy, ally, game, { proc: 1 });
 
     expect(tank.stats.val('hp')).toBe(95);
     expect(ally.stats.val('hp')).toBe(100);
@@ -67,14 +67,14 @@ describe('help', () => {
 
   it('should replace an existing rescue with the new caster', () => {
     const [tank, ally, enemy, second] = game.players.players;
-    help.cast(tank, ally, game);
-    help.cast(second, ally, game);
+    help.cast(tank, ally, game, { proc: 1 });
+    help.cast(second, ally, game, { proc: 1 });
 
     const effects = ally.affects.getEffectsByAction('help');
     expect(effects).toHaveLength(1);
     expect(effects[0].initiator).toBe(second);
 
-    attack.cast(enemy, ally, game);
+    attack.cast(enemy, ally, game, { proc: 1 });
 
     expect(second.stats.val('hp')).toBe(90);
     expect(tank.stats.val('hp')).toBe(100);
@@ -87,8 +87,8 @@ describe('help', () => {
     enemy.stats.set('mp', 99);
     enemy.stats.set('magic.attack', 100);
 
-    help.cast(tank, ally, game);
-    fireBall.cast(enemy, ally, game);
+    help.cast(tank, ally, game, { proc: 1 });
+    fireBall.cast(enemy, ally, game, { proc: 1 });
 
     expect(ally.stats.val('hp')).toBeLessThan(100);
     expect(tank.stats.val('hp')).toBe(100);
@@ -100,10 +100,10 @@ describe('help', () => {
 
   it('should pass damage to the last rescuer in a chain', () => {
     const [tank, ally, enemy, second] = game.players.players;
-    help.cast(tank, ally, game);
-    help.cast(second, tank, game);
+    help.cast(tank, ally, game, { proc: 1 });
+    help.cast(second, tank, game, { proc: 1 });
 
-    attack.cast(enemy, ally, game);
+    attack.cast(enemy, ally, game, { proc: 1 });
 
     expect(second.stats.val('hp')).toBe(90);
     expect(tank.stats.val('hp')).toBe(100);
@@ -113,10 +113,10 @@ describe('help', () => {
 
   it('should terminate mutual protection without infinite loop', () => {
     const [tank, ally, enemy] = game.players.players;
-    help.cast(tank, ally, game);
-    help.cast(ally, tank, game);
+    help.cast(tank, ally, game, { proc: 1 });
+    help.cast(ally, tank, game, { proc: 1 });
 
-    attack.cast(enemy, ally, game);
+    attack.cast(enemy, ally, game, { proc: 1 });
 
     expect(ally.stats.val('hp')).toBe(90);
     expect(tank.stats.val('hp')).toBe(100);
@@ -127,9 +127,9 @@ describe('help', () => {
     const [tank, ally, enemy] = game.players.players;
     tank.stats.set('attributes.dex', 9999);
 
-    parry.cast(tank, tank, game);
-    help.cast(tank, ally, game);
-    attack.cast(enemy, ally, game);
+    parry.cast(tank, tank, game, { proc: 1 });
+    help.cast(tank, ally, game, { proc: 1 });
+    attack.cast(enemy, ally, game, { proc: 1 });
 
     expect(tank.stats.val('hp')).toBe(100);
     expect(ally.stats.val('hp')).toBe(100);
@@ -145,13 +145,13 @@ describe('help', () => {
     caster.stats.set('magic.attack', 100);
     tank.stats.set('attributes.dex', 9999);
 
-    parry.cast(tank, tank, game);
-    help.cast(tank, ally, game);
-    glitch.cast(caster, enemy, game);
+    parry.cast(tank, tank, game, { proc: 1 });
+    help.cast(tank, ally, game, { proc: 1 });
+    glitch.cast(caster, enemy, game, { proc: 1 });
 
     const randomTarget = spyOn(game.players, 'getRandomAlive').mockReturnValue(ally);
     try {
-      attack.cast(enemy, caster, game);
+      attack.cast(enemy, caster, game, { proc: 1 });
 
       expect(tank.stats.val('hp')).toBe(100);
       expect(ally.stats.val('hp')).toBe(100);
@@ -171,14 +171,14 @@ describe('help', () => {
     enemy.stats.set('mp', 99);
     enemy.stats.set('magic.attack', 100);
 
-    help.cast(tank, ally, game);
-    sleep.cast(enemy, tank, game);
-    sleep.cast(enemy, ally, game);
+    help.cast(tank, ally, game, { proc: 1 });
+    sleep.cast(enemy, tank, game, { proc: 1 });
+    sleep.cast(enemy, ally, game, { proc: 1 });
 
     expect(tank.affects.getEffectsByAction('asleep')).toHaveLength(1);
     expect(ally.affects.getEffectsByAction('asleep')).toHaveLength(1);
 
-    attack.cast(enemy, ally, game);
+    attack.cast(enemy, ally, game, { proc: 1 });
 
     expect(tank.stats.val('hp')).toBe(90);
     expect(ally.stats.val('hp')).toBe(100);
@@ -204,8 +204,8 @@ describe('help', () => {
     enemy.stats.set('hit.physical.min', 10);
     enemy.stats.set('hit.physical.max', 10);
 
-    help.cast(tank, ally, game);
-    attack.cast(enemy, ally, game);
+    help.cast(tank, ally, game, { proc: 1 });
+    attack.cast(enemy, ally, game, { proc: 1 });
 
     expect(tank.stats.val('hp')).toBe(90);
     expect(ally.stats.val('hp')).toBe(100);
@@ -222,8 +222,8 @@ describe('help', () => {
     const [tank, ally, enemy] = game.players.players;
     tank.stats.set('hp', 5);
 
-    help.cast(tank, ally, game);
-    attack.cast(enemy, ally, game);
+    help.cast(tank, ally, game, { proc: 1 });
+    attack.cast(enemy, ally, game, { proc: 1 });
 
     expect(tank.getKiller()?.killer).toBe(enemy);
     expect(ally.getKiller()).toBeUndefined();
@@ -233,13 +233,13 @@ describe('help', () => {
 
   it('should expire at the end of the round', () => {
     const [tank, ally, enemy] = game.players.players;
-    help.cast(tank, ally, game);
+    help.cast(tank, ally, game, { proc: 1 });
 
     expect(ally.affects.getEffectsByAction('help')).toHaveLength(1);
     ally.affects.refresh();
     expect(ally.affects.getEffectsByAction('help')).toHaveLength(0);
 
-    attack.cast(enemy, ally, game);
+    attack.cast(enemy, ally, game, { proc: 1 });
 
     expect(ally.stats.val('hp')).toBe(90);
     expect(tank.stats.val('hp')).toBe(100);

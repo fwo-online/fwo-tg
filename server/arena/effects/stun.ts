@@ -26,11 +26,8 @@ const params: MagicArgs = Object.freeze({
 });
 
 class Stun extends LongMagic {
-  isAffect = true;
-
-  onBeforeAction(ctx: BaseActionContext, affect: Affect) {
+  onBeforeAction(ctx: BaseActionContext, _affect: Affect) {
     const { initiator, game } = ctx;
-    this.createContext(affect.initiator, initiator, game);
 
     const effects = initiator.affects.getEffectsByAction(this.name);
 

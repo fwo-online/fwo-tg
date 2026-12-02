@@ -35,17 +35,16 @@ class HuntersMark extends PassiveSkillConstructor {
   }
 
   onDamageDealt(ctx: BaseActionContext) {
-    const { initiator, target } = ctx;
+    const { initiator, target, proc } = ctx;
 
     if (this.canTrigger(ctx)) {
       target.affects.addLongEffect({
         action: this.name,
-        proc: initiator.proc,
+        proc,
         duration: 2,
         initiator,
         value: this.getEffect(ctx),
         onBeforeDamageRecieve(ctx, affect) {
-          initiator.proc = this.proc;
           markedShot.onBeforeDamageRecieve(ctx, affect);
         },
       });

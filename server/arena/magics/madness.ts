@@ -30,11 +30,11 @@ const params = Object.freeze<MagicArgs>({
 
 class Madness extends CommonMagic {
   run(ctx: BaseActionContext) {
-    const { initiator, target } = ctx;
+    const { initiator, target, proc } = ctx;
     target.affects.addEffect({
       action: this.name,
       initiator,
-      proc: initiator.proc,
+      proc,
       onBeforeDamageDeal(ctx, affect) {
         return madness.onBeforeDamageDeal(ctx, affect);
       },

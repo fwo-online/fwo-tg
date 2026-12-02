@@ -27,15 +27,15 @@ const params = Object.freeze<MagicArgs>({
 
 class Curse extends CommonMagic {
   run(ctx: BaseActionContext) {
-    const { initiator, target } = ctx;
+    const { initiator, target, proc } = ctx;
 
     target.affects.addLongEffect({
       action: this.name,
       duration: initiator.stats.val('spellLength'),
       initiator,
-      proc: initiator.proc,
-      onCast(game, affect) {
-        curseEffect.castLongEffect(initiator, target, game, affect);
+      proc,
+      onCast(game) {
+        curseEffect.cast(initiator, target, game, { duration: this.duration, proc: this.proc });
       },
     });
   }

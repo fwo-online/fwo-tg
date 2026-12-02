@@ -63,27 +63,25 @@ class DoubleShot extends Skill {
       return;
     }
 
-    const proc = ctx.initiator.proc;
     this.lock = true;
 
     try {
-      ctx.initiator.proc = ctx.initiator.proc * (value / 100);
+      const subCtx = ctx.action.cast(ctx.initiator, randomTarget, ctx.game, {
+        proc: ctx.proc * (value / 100),
+        isAffect: true,
+      });
 
-      const actionClone = ctx.action.cloneAction();
-      actionClone.isAffect = true;
-      const subCtx = actionClone.cast(ctx.initiator, randomTarget, ctx.game);
       subCtx.addAffect(this);
 
       ctx.initiator.affects.addEffect({
         action: this.name,
         initiator: ctx.initiator,
         onAfterCast() {
-          ctx.game.recordOrderResult(actionClone.getSuccessResult(subCtx));
+          ctx.game.recordOrderResult(ctx.action.getSuccessResult(subCtx));
           ctx.initiator.affects.removeEffectsByAction(this.action);
         },
       });
     } finally {
-      ctx.initiator.proc = proc;
       this.lock = false;
     }
   }

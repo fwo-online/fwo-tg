@@ -32,14 +32,12 @@ describe('rangeWeapon', () => {
   });
 
   it('should hit through dodge', () => {
-    game.players.players[0].proc = 1;
-    game.players.players[1].proc = 1;
     game.players.players[1].stats.set('attributes.dex', 20);
     game.players.players[1].stats.set('en', 100);
 
-    dodge.cast(game.players.players[1], game.players.players[1], game);
+    dodge.cast(game.players.players[1], game.players.players[1], game, { proc: 1 });
 
-    attack.cast(game.players.players[0], game.players.players[1], game);
+    attack.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });

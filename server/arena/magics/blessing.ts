@@ -38,14 +38,17 @@ class Blessing extends CommonMagic {
       target.affects.addLongEffect({
         action: this.name,
         duration: initiator.stats.val('spellLength'),
-        proc: initiator.proc,
+        proc: ctx.proc,
         initiator,
-        onCast(game, affect) {
-          blessingEffect.castLongEffect(initiator, target, game, affect);
+        onCast(game) {
+          blessingEffect.cast(initiator, target, game, {
+            duration: this.duration,
+            proc: this.proc,
+          });
         },
       });
     } else {
-      blessingEffect.cast(initiator, target, game);
+      blessingEffect.cast(initiator, target, game, { proc: ctx.proc });
     }
   }
 }

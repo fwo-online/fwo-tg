@@ -31,15 +31,12 @@ describe('lightShield', () => {
   });
 
   it('initiator should be hit by light shield', async () => {
-    game.players.players[0].proc = 1;
     game.players.players[0].stats.set('magic.attack', 100);
-    game.players.players[2].proc = 1;
 
-    lightShield.cast(game.players.players[0], game.players.players[1], game);
-    game.players.players[0].proc = 0.5;
+    lightShield.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
-    lightShield.cast(game.players.players[0], game.players.players[1], game);
-    attack.cast(game.players.players[2], game.players.players[1], game);
+    lightShield.cast(game.players.players[0], game.players.players[1], game, { proc: 0.5 });
+    attack.cast(game.players.players[2], game.players.players[1], game, { proc: 1 });
 
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });

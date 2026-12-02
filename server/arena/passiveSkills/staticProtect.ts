@@ -21,15 +21,15 @@ class StaticProtect extends PassiveSkillConstructor {
       action: this.name,
       initiator,
       value: 0,
+      proc: 1,
       onBeforeDamageRecieve(ctx) {
         staticProtect.onBeforeDamageRecieve(ctx);
       },
     });
   }
 
-  getChance({ initiator, target }: BaseActionContext) {
-    console.log(target.nick, initiator.nick);
-    const attack = target.stats.val('phys.attack') * target.proc;
+  getChance({ initiator, target, proc }: BaseActionContext) {
+    const attack = target.stats.val('phys.attack') * proc;
     const protect = initiator.stats.val('static.defence');
 
     const ratio = attack / protect;
@@ -49,7 +49,7 @@ class StaticProtect extends PassiveSkillConstructor {
     }
 
     const { initiator, target, game } = ctx;
-    const context = this.createContext(target, initiator, game);
+    const context = this.createContext(target, initiator, game, { proc: ctx.proc });
 
     if (this.canTrigger(context)) {
       throw new CastError(this.getSuccessResult(context));

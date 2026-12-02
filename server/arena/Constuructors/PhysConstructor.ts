@@ -1,5 +1,6 @@
 import { type ActionType, EffectType, values } from '@fwo/shared';
 import { BaseAction, type BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContextOptions } from '@/arena/Constuructors/BaseActionContext';
 import { floatNumber } from '@/utils/floatNumber';
 import CastError from '../errors/CastError';
 import type GameService from '../GameService';
@@ -36,8 +37,8 @@ export default abstract class PhysConstructor extends BaseAction {
    * @param target Объект цели
    * @param game Объект игры
    */
-  cast(initiator: Player, target: Player, game: GameService) {
-    const ctx = this.createContext(initiator, target, game);
+  cast(initiator: Player, target: Player, game: GameService, options: BaseActionContextOptions) {
+    const ctx = this.createContext(initiator, target, game, options);
 
     try {
       this.fitsCheck(ctx);
@@ -71,7 +72,7 @@ export default abstract class PhysConstructor extends BaseAction {
       const minMax = hit[effectType];
       if (minMax && (minMax.min > 0 || minMax.max > 0)) {
         const hit = MiscService.randFloat(minMax.min ?? 0, minMax.max ?? 0);
-        const effect = floatNumber(hit * ctx.initiator.proc);
+        const effect = floatNumber(hit * ctx.proc);
 
         ctx.status.setEffectPart(effectType, effect);
       }

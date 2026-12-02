@@ -30,12 +30,12 @@ class Regeneration extends BaseAction {
     return ctx;
   }
 
-  run({ initiator }: BaseActionContext) {
+  run({ initiator, proc }: BaseActionContext) {
     if (initiator.prof === 'l' || initiator.prof === 'w') {
-      const val = initiator.stats.val('regen.en') * initiator.proc; // размер восстан
+      const val = initiator.stats.val('regen.en') * proc; // размер восстан
       initiator.stats.up('en', Math.min(val, initiator.stats.val('base.en')));
     } else {
-      const val = initiator.stats.val('regen.mp') * initiator.proc; // размер восстан
+      const val = initiator.stats.val('regen.mp') * proc; // размер восстан
       initiator.stats.up('mp', Math.min(val, initiator.stats.val('base.mp')));
     }
   }

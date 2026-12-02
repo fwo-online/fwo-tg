@@ -30,11 +30,19 @@ Passive    = BaseAffect & { type: 'passive' }        // Перманент
 
 Файл: `server/arena/Constuructors/BaseActionContext.ts`
 
-Контекст создаётся на каждый каст в `cast()` через `createContext(initiator, target, game)` и далее передаётся явно: `fitsCheck(ctx)`, `calculateHit(ctx)`, `onBeforeRun(ctx)`, `run(ctx)`, `calculateExp(ctx)`, `next(ctx)`, `handleCastError(ctx, e)`. На инстансе действия контекст и статус не хранятся — прежние поля контекста/статуса на инстансе удалены, поэтому вложенный каст не перетирает контекст внешнего.
+Контекст создаётся на каждый каст в `cast()` через `createContext(initiator, target, game, options?)` и далее передаётся явно: `fitsCheck(ctx)`, `calculateHit(ctx)`, `onBeforeRun(ctx)`, `run(ctx)`, `calculateExp(ctx)`, `next(ctx)`, `handleCastError(ctx, e)`. На инстансе действия контекст и статус не хранятся — прежние поля контекста/статуса на инстансе удалены, поэтому вложенный каст не перетирает контекст внешнего.
+
+Все параметры конкретного каста хранятся в плоских `readonly`-полях контекста:
+
+- `ctx.proc` (по умолчанию `1`) — доля силы этого каста. Движок передаёт её явно: `action.cast(..., { proc: floatNumber(order.proc / 100) })`.
+- `ctx.isAffect` (по умолчанию `false`) — каст является вторичным результатом (аффектом) и не пишет отдельный результат в лог: `BaseAction.next()` пропускает `recordOrderResult`, если `ctx.isAffect`.
+- `ctx.duration` (по умолчанию `1`) — длительность длинного эффекта этого каста; `WithLongEffect.getSuccessResult(ctx)` читает её из контекста, а не из инстанса действия.
+
+Тип опций — `BaseActionContextOptions = { proc?: number; isAffect?: boolean; duration?: number }`. Это 4-й аргумент конструктора контекста; `cast(initiator, target, game, options?)` есть у всех конструкторов действий (`Skill`, `Magic`, `PhysConstructor`, `ProtectConstructor`, `HealMagic`) и пробрасывает опции в `createContext`.
 
 ```typescript
 // В cast() действия:
-const ctx = this.createContext(initiator, target, game);
+const ctx = this.createContext(initiator, target, game, options);
 
 try {
   this.fitsCheck(ctx);
@@ -50,17 +58,23 @@ return ctx; // контекст возвращают Skill.cast, Magic.cast и P
 
 - `ctx.params` — `{ initiator, target, game }`; `ctx.status` — `BaseActionStatus` текущего каста; `ctx.action` — выполняемое действие (`readonly`).
 - Геттеры `ctx.initiator`, `ctx.target`, `ctx.game`. `ctx.target` учитывает `overrideTarget()` — так работают перенаправления урона в `help` и `glitch`.
-- `ctx.rootCtx` поднимается по цепочке `parentCtx` до корневого контекста. `clone()`/`cloneWith(target)` создают дочерний контекст с тем же `action`, новым `BaseActionStatus` и `parentCtx = this`.
+- `ctx.rootCtx` поднимается по цепочке `parentCtx` до корневого контекста. `clone(options?)`/`cloneWith(target, options?)` создают дочерний контекст с тем же `action`, новым `BaseActionStatus` и `parentCtx = this`. Клон по умолчанию наследует `proc`/`isAffect`/`duration` родителя («тот же каст — другая цель/статус»); переданные `options` действуют как явные переопределения.
 - `ctx.addAffect(action, ctx = this)` вызывает `action.getSuccessResult(ctx)` и кладёт результат в `rootCtx.status.affects`.
 - `cast()` возвращает созданный контекст и на успехе, и на ошибке. Это нужно подкастам: `doubleShot` получает `subCtx` и фиксирует по нему результат второй стрелы.
 
 ```typescript
-// Подкаст в doubleShot:
-const subCtx = actionClone.cast(ctx.initiator, randomTarget, ctx.game);
+// Подкаст в doubleShot: вторичный каст с масштабированной силой
+const subCtx = ctx.action.cast(ctx.initiator, randomTarget, ctx.game, {
+  proc: ctx.proc * (value / 100),
+  isAffect: true,
+});
 subCtx.addAffect(this);
 
-ctx.game.recordOrderResult(actionClone.getSuccessResult(subCtx));
+// Результат второй стрелы пишется в onAfterCast, уже после основного результата:
+ctx.game.recordOrderResult(ctx.action.getSuccessResult(subCtx));
 ```
+
+**Разделение силы каста и бюджета заказа:** `ctx.proc` — единственный источник силы конкретного каста. `PlayerService.proc` (в процентах, стартует со 100) — это бюджет заказа: `takeProc()`/валидация/`ws power`. Движок делит остаток заказа на 100 и передаёт результат в `cast(..., { proc })`; сам `player.proc` на время каста не меняется.
 
 ## PlayerAffects
 
@@ -201,16 +215,20 @@ damage(ctx):
 
 ```typescript
 // В run() магии:
-game.players.alivePlayers.forEach((player) => {
-  player.affects.addEffect({
-    action: this.name,
-    initiator,
-    proc: initiator.proc,
-    onBeforeDamageDeal(ctx) {
-      magic.onBeforeDamageDeal(ctx);
-    },
+run(ctx: BaseActionContext) {
+  const { initiator, game, proc } = ctx;
+
+  game.players.alivePlayers.forEach((player) => {
+    player.affects.addEffect({
+      action: this.name,
+      initiator,
+      proc,
+      onBeforeDamageDeal(ctx) {
+        magic.onBeforeDamageDeal(ctx);
+      },
+    });
   });
-});
+}
 
 // В методе класса (контекст создаётся явно):
 onBeforeDamageDeal(ctx: BaseActionContext) {
@@ -281,6 +299,24 @@ onCast(target: Player, value: number) {
 
 Движок боя (`EngineService`) вызывает `player.affects.onCast(game, stage)` при прохождении каждой стадии умения.
 
+### Перекаст длительных эффектов (`onCast` + `cast(..., options)`)
+Длительные эффекты, которые каждый раунд повторяют своё действие (`burning`, `poison`, `bleeding`, `blessing`, `curse`, `blight`, `frostTouch`, `dustShield`, `aura`, `asleep`), перекастовывают его обычным `cast(..., { proc, duration })`. Удалённого `castLongEffect` больше нет, инстанс действия не хранит длительность. Аффект запоминает долю силы каста (`proc: ctx.proc`) и `duration`, а в `onCast` передаёт их обратно в контекст:
+
+```typescript
+target.affects.addLongEffect({
+  action: burning.name,
+  duration: 2,
+  proc: ctx.proc,
+  initiator,
+  onCast(game) {
+    // колбэк вызывается как метод аффекта, поэтому this === affect
+    burning.cast(initiator, target, game, { duration: this.duration, proc: this.proc });
+  },
+});
+```
+
+`WithLongEffect` подставляет `duration: initiator.stats.val('spellLength')` по умолчанию, если явная опция не передана. `getSuccessResult(ctx)` читает длительность из `ctx.duration`.
+
 ### Игнорирование защиты цели (`onCastFail`)
 Хук `onCastFail` позволяет атакующему или защитнику отменить срыв действия. Например, «Прицельный выстрел» (`aimedShot`) игнорирует уклонение цели:
 
@@ -300,16 +336,19 @@ onCastFail(ctx: BaseActionContext, reason: BreaksMessage | SuccessArgs | Success
 ```typescript
 context.initiator.affects.onAfterCast(context);
 ```
-Используется для безопасного логирования вторичных действий без взаимного повреждения контекстов. Например, в «Залпе стрел» (`doubleShot`) вторая стрела кастуется как дочернее действие (`isAffect = true`), `cast()` возвращает её контекст `subCtx`, а результат фиксируется в `roundResults` через `onAfterCast` сразу после записи основного выстрела:
+Используется для безопасного логирования вторичных действий без взаимного повреждения контекстов. Например, в «Залпе стрел» (`doubleShot`) вторая стрела кастуется как вторичный результат (`ctx.isAffect = true` через опции), `cast()` возвращает её контекст `subCtx`, а результат фиксируется в `roundResults` через `onAfterCast` сразу после записи основного выстрела:
 ```typescript
-const subCtx = actionClone.cast(ctx.initiator, randomTarget, ctx.game);
+const subCtx = ctx.action.cast(ctx.initiator, randomTarget, ctx.game, {
+  proc: ctx.proc * (value / 100),
+  isAffect: true,
+});
 subCtx.addAffect(this);
 
 ctx.initiator.affects.addEffect({
   action: this.name,
   initiator: ctx.initiator,
   onAfterCast() {
-    ctx.game.recordOrderResult(actionClone.getSuccessResult(subCtx));
+    ctx.game.recordOrderResult(ctx.action.getSuccessResult(subCtx));
     ctx.initiator.affects.removeEffectsByAction(this.action);
   },
 });
@@ -321,9 +360,10 @@ ctx.initiator.affects.addEffect({
 2. **Используй `affect.initiator`** для получения кастера (не глобальный флаг)
 3. **Для пассивок с `actionTypes` используй `canTrigger(ctx)`** — фильтр типов действий берётся из `ctx.action` внутри конструктора. Передавать действие отдельным аргументом не нужно: `checkAction(undefined)` вернул бы `true` и молча отключил фильтр (такая регрессия была в `lacerate`, `healBonk`, `sweepingBlow`).
 4. **Не храни контекст или статус на инстансе действия**: контекст создаётся в `cast()` через `createContext()` и передаётся явно (`run(ctx)`, `next(ctx)`, `handleCastError(ctx, e)`).
-5. **Для агрегации инициаторов** — `getEffectsByAction()` + обход `alivePlayers`
-6. **Не создавай глобальных флагов** без крайней необходимости
-7. **Тип эффекта**: `'effect'` (1 раунд), `'long-effect'` (N раундов), `'passive'` (перманент)
+5. **Параметры конкретного каста — только в контексте**: `proc`/`isAffect`/`duration` передавай через `cast(..., options)` или наследуй клоном. Не храни их на инстансе действия и не мутируй `player.proc` из хуков: `player.proc` — бюджет заказа, а не сила каста.
+6. **Для агрегации инициаторов** — `getEffectsByAction()` + обход `alivePlayers`
+7. **Не создавай глобальных флагов** без крайней необходимости
+8. **Тип эффекта**: `'effect'` (1 раунд), `'long-effect'` (N раундов), `'passive'` (перманент)
 
 ## Глобальные флаги
 

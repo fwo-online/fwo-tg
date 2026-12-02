@@ -12,6 +12,6 @@ export class HealMagic extends CommonMagic {
   }
 
   calculateExp(ctx: BaseActionContext): void {
-    ctx.status.exp = Math.round(ctx.status.effect * 10 * ctx.initiator.proc);
+    ctx.status.exp = Math.round(ctx.status.effect * 10 * ctx.proc);
   }
 }

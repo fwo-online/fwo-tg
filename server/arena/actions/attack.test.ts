@@ -32,30 +32,26 @@ describe('attack', () => {
   });
 
   it('should reduce damage by target resists', () => {
-    game.players.players[0].proc = 1;
-
     game.players.players[1].stats.set('resists.physical', 1);
-    attack.cast(game.players.players[0], game.players.players[1], game);
+    attack.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     game.players.players[1].stats.set('resists.physical', 0.5);
-    attack.cast(game.players.players[0], game.players.players[1], game);
+    attack.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });
 
   it('should deal elemental damage from weapon and apply element resists', async () => {
-    game.players.players[1].proc = 1;
     game.players.players[0].stats.set('resists.fire', 0.5);
-    attack.cast(game.players.players[1], game.players.players[0], game);
+    attack.cast(game.players.players[1], game.players.players[0], game, { proc: 1 });
 
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });
 
   it('should only double physical damage on critical strike', async () => {
     TestUtils.mockRandom(0.05); // Ensure critical strike triggers (35% chance)
-    game.players.players[1].proc = 1;
 
-    attack.cast(game.players.players[1], game.players.players[0], game);
+    attack.cast(game.players.players[1], game.players.players[0], game, { proc: 1 });
 
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });

@@ -39,9 +39,7 @@ describe('fireBall', () => {
   });
 
   it('should hit 6 targets', () => {
-    game.players.players[0].proc = 1;
-
-    fireBall.cast(game.players.players[0], game.players.players[1], game);
+    fireBall.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     expect(game.players.players.map((player) => player.stats.val('hp'))).toMatchSnapshot();
     expect(game.players.players[0].stats.val('exp')).toMatchSnapshot();
@@ -49,9 +47,7 @@ describe('fireBall', () => {
   });
 
   it('should hit 1 target', () => {
-    game.players.players[0].proc = 1;
-
-    fireBall.cast(game.players.players[0], game.players.players[8], game);
+    fireBall.cast(game.players.players[0], game.players.players[8], game, { proc: 1 });
 
     expect(game.players.players.map((player) => player.stats.val('hp'))).toMatchSnapshot();
     expect(game.players.players[0].stats.val('exp')).toMatchSnapshot();

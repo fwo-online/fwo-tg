@@ -37,7 +37,7 @@ class Help extends Skill {
 
     target.affects.addEffect({
       action: this.name,
-      proc: initiator.proc,
+      proc: ctx.proc,
       initiator,
       onBeforeDamageRecieve(ctx, affect) {
         help.onBeforeDamageRecieve(ctx, affect);

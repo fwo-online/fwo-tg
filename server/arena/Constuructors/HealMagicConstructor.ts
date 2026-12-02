@@ -1,6 +1,7 @@
 import type { OrderType } from '@fwo/shared';
 import type { ActionKey } from '@/arena/ActionService';
 import { BaseAction, type BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContextOptions } from '@/arena/Constuructors/BaseActionContext';
 import { floatNumber } from '../../utils/floatNumber';
 import type Game from '../GameService';
 import MiscService from '../MiscService';
@@ -35,8 +36,8 @@ export abstract class Heal extends BaseAction {
    * @param target Объект цели
    * @param game Объект игры (не обязателен)
    */
-  cast(initiator: Player, target: Player, game: Game) {
-    const ctx = this.createContext(initiator, target, game);
+  cast(initiator: Player, target: Player, game: Game, options: BaseActionContextOptions) {
+    const ctx = this.createContext(initiator, target, game, options);
 
     try {
       this.onBeforeRun(ctx);
@@ -66,7 +67,7 @@ export abstract class Heal extends BaseAction {
    * @return размер хила
    */
   effectVal(ctx: BaseActionContext): number {
-    const proc = ctx.initiator.proc ?? 0;
+    const proc = ctx.proc ?? 0;
     const { min, max } = ctx.initiator.stats.val('heal');
 
     const allHeal = MiscService.randFloat(min, max) * proc;

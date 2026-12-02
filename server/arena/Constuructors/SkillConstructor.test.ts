@@ -65,7 +65,7 @@ describe('SkillConstructor', () => {
     const skill = new TestRangedSkill();
     const player = game.players.players[0];
 
-    skill.cast(player, player, game);
+    skill.cast(player, player, game, { proc: 1 });
 
     const roundResults = game.getRoundResults();
     const lastResult = roundResults[roundResults.length - 1];

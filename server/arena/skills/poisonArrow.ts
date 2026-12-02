@@ -72,11 +72,11 @@ class PoisonArrow extends Skill {
       target.affects.addLongEffect({
         action: poison.name,
         duration: 2,
-        proc: initiator.proc,
+        proc: ctx.proc,
         initiator,
         value: affect.value,
-        onCast(game, affect) {
-          poison.castLongEffect(initiator, target, game, affect);
+        onCast(game) {
+          poison.cast(initiator, target, game, { duration: this.duration, proc: this.proc });
         },
       });
 

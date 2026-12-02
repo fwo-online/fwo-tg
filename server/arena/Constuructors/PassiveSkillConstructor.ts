@@ -109,7 +109,7 @@ export abstract class PassiveSkillConstructor extends BaseAction {
     }
 
     const { initiator, target, game } = ctx;
-    const context = this.createContext(initiator, target, game);
+    const context = this.createContext(initiator, target, game, { proc: ctx.proc });
 
     if (!this.checkWeapon(initiator)) {
       return false;

@@ -31,15 +31,15 @@ const params = Object.freeze<DmgMagicArgs>({
 
 class Blight extends CommonMagic {
   run(ctx: BaseActionContext) {
-    const { initiator, target } = ctx;
+    const { initiator, target, proc } = ctx;
 
     target.affects.addLongEffect({
       action: this.name,
       duration: initiator.stats.val('spellLength'),
-      proc: initiator.proc,
+      proc,
       initiator,
-      onCast(game, affect) {
-        blightEffect.castLongEffect(initiator, target, game, affect);
+      onCast(game) {
+        blightEffect.cast(initiator, target, game, { proc: this.proc, duration: this.duration });
       },
     });
   }

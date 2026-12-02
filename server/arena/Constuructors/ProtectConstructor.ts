@@ -1,3 +1,4 @@
+import type { BaseActionContextOptions } from '@/arena/Constuructors/BaseActionContext';
 import type { ActionType } from '@/arena/Constuructors/types';
 import type Game from '@/arena/GameService';
 import MiscService from '@/arena/MiscService';
@@ -17,8 +18,8 @@ export abstract class ProtectConstructor extends BaseAction {
    * @param target Объект цели
    * @param game Объект игры
    */
-  cast(initiator: Player, target: Player, game: Game) {
-    const ctx = this.createContext(initiator, target, game);
+  cast(initiator: Player, target: Player, game: Game, options: BaseActionContextOptions) {
+    const ctx = this.createContext(initiator, target, game, options);
     try {
       this.onBeforeRun(ctx);
       this.run(ctx);
@@ -44,14 +45,14 @@ export abstract class ProtectConstructor extends BaseAction {
     });
   }
 
-  getProtectChance({ initiator, target }: BaseActionContext, protect = 0) {
-    const attack = initiator.stats.val('phys.attack') * initiator.proc;
+  getProtectChance(ctx: BaseActionContext, protect = 0) {
+    const attack = ctx.initiator.stats.val('phys.attack') * ctx.proc;
     const ratio = attack / protect;
 
     const chance = Math.round(Math.exp(-0.33 * ratio) * 100);
 
     console.log(
-      `protect chance:: ${chance}, ratio:: ${ratio}, attack:: ${attack}, protect:: ${protect}, initiator:: ${initiator.nick}, target:: ${target.nick}`,
+      `protect chance:: ${chance}, ratio:: ${ratio}, attack:: ${attack}, protect:: ${protect}, initiator:: ${ctx.initiator.nick}, target:: ${ctx.target.nick}`,
     );
     return chance;
   }
@@ -80,8 +81,10 @@ export abstract class ProtectConstructor extends BaseAction {
       return;
     }
 
-    const { initiator, target, game } = ctx;
-    const context = this.createContext(initiator, target, game);
+    const { initiator, target, game, proc } = ctx;
+    const context = this.createContext(initiator, target, game, {
+      proc,
+    });
 
     const protectors = this.getTargetProtectors(ctx);
     if (!protectors.length) {

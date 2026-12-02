@@ -27,7 +27,7 @@ class SecondLife extends CommonMagic {
   }
 
   getEffectExp(ctx: BaseActionContext, effect: number, baseExp = 0) {
-    return Math.round(effect * baseExp * ctx.initiator.proc);
+    return Math.round(effect * baseExp * ctx.proc);
   }
 
   run(ctx: BaseActionContext) {

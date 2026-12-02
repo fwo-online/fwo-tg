@@ -27,13 +27,13 @@ const params = Object.freeze<MagicArgs>({
 
 class Eclipse extends CommonMagic {
   run(ctx: BaseActionContext) {
-    const { initiator, game } = ctx;
+    const { initiator, game, proc } = ctx;
 
     game.players.alivePlayers.forEach((player) => {
       player.affects.addEffect({
         action: this.name,
         initiator,
-        proc: initiator.proc,
+        proc,
         onBeforeDamageDeal(ctx) {
           eclipse.onBeforeDamageDeal(ctx);
         },

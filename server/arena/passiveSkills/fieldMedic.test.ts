@@ -27,17 +27,15 @@ describe('fieldMedic', () => {
     ]);
 
     const [warrior, scout] = game.players.players;
-    warrior.proc = 1;
-    scout.proc = 1;
     scout.stats.set('hp', 5);
 
     // Warrior attacks scout (would normally interrupt handsHeal)
-    attack.cast(warrior, scout, game);
+    attack.cast(warrior, scout, game, { proc: 1 });
 
     const hpAfterAttack = scout.stats.val('hp');
 
     // Scout casts handsHeal - with fieldMedic, it should NOT be interrupted!
-    handsHeal.cast(scout, scout, game);
+    handsHeal.cast(scout, scout, game, { proc: 1 });
 
     // Scout's HP should be restored higher than hpAfterAttack
     expect(scout.stats.val('hp')).toBeGreaterThan(hpAfterAttack);
@@ -45,14 +43,10 @@ describe('fieldMedic', () => {
   });
 
   it('should increase handsHeal effect value', async () => {
-    const gameNormal = await TestUtils.createGame([
-      { prof: CharacterClass.Archer },
-      {},
-    ]);
+    const gameNormal = await TestUtils.createGame([{ prof: CharacterClass.Archer }, {}]);
     const pNormal = gameNormal.players.players[0];
-    pNormal.proc = 1;
     pNormal.stats.set('hp', 1);
-    handsHeal.cast(pNormal, pNormal, gameNormal);
+    handsHeal.cast(pNormal, pNormal, gameNormal, { proc: 1 });
     const healNormal = pNormal.stats.val('hp') - 1;
 
     const gameMedic = await TestUtils.createGame([
@@ -60,9 +54,8 @@ describe('fieldMedic', () => {
       {},
     ]);
     const pMedic = gameMedic.players.players[0];
-    pMedic.proc = 1;
     pMedic.stats.set('hp', 1);
-    handsHeal.cast(pMedic, pMedic, gameMedic);
+    handsHeal.cast(pMedic, pMedic, gameMedic, { proc: 1 });
     const healMedic = pMedic.stats.val('hp') - 1;
 
     expect(healMedic).toBeGreaterThan(healNormal);

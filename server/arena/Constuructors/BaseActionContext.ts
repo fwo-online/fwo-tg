@@ -5,17 +5,28 @@ import {
 } from '@/arena/Constuructors/BaseAction';
 import type PlayerService from '@/arena/PlayersService/PlayerService';
 
+export type BaseActionContextOptions = {
+  proc?: number;
+  isAffect?: boolean;
+  duration?: number;
+};
+
 export class BaseActionContext {
   parentCtx?: BaseActionContext;
   private overridedTarget?: PlayerService;
+  readonly proc: number;
+  readonly isAffect: boolean;
+  readonly duration: number;
 
   constructor(
     public params: BaseActionParams,
     public status: BaseActionStatus,
     readonly action: BaseAction,
+    options?: BaseActionContextOptions,
   ) {
-    this.params = params;
-    this.status = status;
+    this.isAffect = options?.isAffect ?? false;
+    this.proc = options?.proc ?? 1;
+    this.duration = options?.duration ?? 1;
   }
 
   get target() {
@@ -45,11 +56,11 @@ export class BaseActionContext {
     return result;
   }
 
-  clone() {
-    return this.cloneWith(this.target);
+  clone(options?: BaseActionContextOptions) {
+    return this.cloneWith(this.target, options);
   }
 
-  cloneWith(target: PlayerService) {
+  cloneWith(target: PlayerService, options?: BaseActionContextOptions) {
     const clone = new BaseActionContext(
       {
         initiator: this.initiator,
@@ -58,6 +69,7 @@ export class BaseActionContext {
       },
       new BaseActionStatus(),
       this.action,
+      { proc: this.proc, isAffect: this.isAffect, duration: this.duration, ...options },
     );
 
     clone.parentCtx = this;

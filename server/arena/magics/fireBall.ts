@@ -71,7 +71,7 @@ class FireBall extends AoeDmgMagic {
   }
 
   aoeEffectVal(ctx: BaseActionContext): number {
-    const effect = MiscService.dice(this.aoeEffect) * ctx.initiator.proc;
+    const effect = MiscService.dice(this.aoeEffect) * ctx.proc;
     return this.modifyEffect(effect, ctx);
   }
 }

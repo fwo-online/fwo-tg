@@ -28,12 +28,14 @@ const params = Object.freeze<MagicArgs>({
 });
 
 class Asleep extends LongMagic {
-  isAffect = true;
-
   onBeforeAction(ctx: BaseActionContext, affect: Affect) {
     if (ctx.action.isOfType(...actionTypes)) {
       const { initiator, game } = ctx;
-      this.castLongEffect(affect.initiator, initiator, game, affect);
+      this.cast(affect.initiator, initiator, game, {
+        isAffect: true,
+        proc: affect.proc,
+        duration: affect.type === 'long-effect' ? affect.duration : undefined,
+      });
     }
   }
 

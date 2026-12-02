@@ -9,10 +9,7 @@ describe('burning', () => {
   let game: GameService;
 
   beforeEach(async () => {
-    game = await TestUtils.createGame([
-      {},
-      {},
-    ]);
+    game = await TestUtils.createGame([{}, {}]);
 
     TestUtils.mockRandom();
     burning.chance[0] = 100;
@@ -24,10 +21,8 @@ describe('burning', () => {
 
   it('should deal fire damage when ticking', () => {
     const [p1, p2] = game.players.players;
-    p1.proc = 1;
     const initialHp = p2.stats.val('hp');
-    burning.duration = 2;
-    burning.cast(p1, p2, game);
+    burning.cast(p1, p2, game, { duration: 2, proc: 1 });
 
     expect(p2.stats.val('hp')).toBeLessThan(initialHp);
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();

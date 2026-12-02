@@ -34,16 +34,16 @@ class Lacerate extends PassiveSkillConstructor {
       return;
     }
 
-    const { initiator, target, game } = ctx;
+    const { initiator, target, game, proc } = ctx;
     const context = this.createContext(initiator, target, game);
 
     target.affects.addLongEffect({
       action: bleeding.name,
       duration: initiator.stats.val('spellLength'),
-      proc: initiator.proc,
+      proc,
       initiator,
-      onCast(game, affect) {
-        bleeding.castLongEffect(initiator, target, game, affect);
+      onCast(game) {
+        bleeding.cast(initiator, target, game, { duration: this.duration, proc: this.proc });
       },
     });
 

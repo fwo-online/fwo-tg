@@ -30,13 +30,13 @@ const params = Object.freeze<DmgMagicArgs>({
 
 class LightShield extends CommonMagic {
   run(ctx: BaseActionContext) {
-    const { initiator, target } = ctx;
+    const { initiator, target, proc } = ctx;
 
     target.affects.addLongEffect({
       action: this.name,
       duration: initiator.stats.val('spellLength'),
       initiator,
-      proc: initiator.proc,
+      proc,
       onDamageReceived(ctx, affect) {
         return lightShieldEffect.onDamageReceived(ctx, affect);
       },
@@ -45,16 +45,17 @@ class LightShield extends CommonMagic {
 }
 
 class LightShieldEffect extends LongDmgMagic {
-  isAffect = true;
-
   onDamageReceived(ctx: BaseActionContext, affect: Affect) {
     if (ctx.action.effectType !== EffectType.Physical) {
       return;
     }
 
-    affect.initiator.setProc(ctx.status.effect * (affect.proc ?? 1) * 0.01);
+    const proc = ctx.status.effect * (affect.proc ?? 1) * 0.01;
+    const context = this.createContext(affect.initiator, ctx.initiator, ctx.game, {
+      proc,
+      isAffect: true,
+    });
 
-    const context = this.createContext(affect.initiator, ctx.initiator, ctx.game);
     this.run(context);
     this.calculateExp(context);
     this.next(context);

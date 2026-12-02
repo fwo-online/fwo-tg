@@ -28,11 +28,11 @@ const params = Object.freeze<MagicArgs>({
 
 class Silence extends CommonMagic {
   run(ctx: BaseActionContext) {
-    const { initiator, target } = ctx;
+    const { initiator, target, proc } = ctx;
 
     target.affects.addEffect({
       action: this.name,
-      proc: initiator.proc,
+      proc,
       initiator,
       onBeforeAction(ctx) {
         silence.onBeforeAction(ctx);

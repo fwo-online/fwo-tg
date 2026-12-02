@@ -29,9 +29,7 @@ describe('lacerate', () => {
   });
 
   it('should apply bleeding', () => {
-    game.players.players[0].proc = 1;
-
-    attack.cast(game.players.players[0], game.players.players[1], game);
+    attack.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     const effects = game.players.players[1].affects.getEffectsByAction('bleeding');
     expect(effects).toHaveLength(1);

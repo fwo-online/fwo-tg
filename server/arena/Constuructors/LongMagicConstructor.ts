@@ -1,7 +1,7 @@
 import type { ActionType } from '@fwo/shared';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import { WithLongEffect } from '@/arena/Constuructors/mixins/WithLongEffect';
 import { CommonMagic } from './CommonMagicConstructor';
-import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 
 /**
  * Общий конструктор не длительных магий
@@ -13,7 +13,7 @@ export abstract class LongMagic extends WithLongEffect(CommonMagic) {
    * Для длителных бафов exp считаем по BaseExp*effect
    */
   override getEffectExp(ctx: BaseActionContext, effect: number, baseExp = 0) {
-    return Math.round((baseExp * ctx.initiator.proc * effect) / 4);
+    return Math.round((baseExp * ctx.proc * effect) / 4);
   }
 }
 
