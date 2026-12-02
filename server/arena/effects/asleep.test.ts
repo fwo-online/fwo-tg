@@ -30,8 +30,8 @@ describe('sleep', () => {
     game.players.players[0].affects.addEffect({
       action: asleep.name,
       initiator: game.players.players[2],
-      onBeforeAction(ctx, action, affect) {
-        asleep.onBeforeAction(ctx, action, affect);
+      onBeforeAction(ctx, affect) {
+        asleep.onBeforeAction(ctx, affect);
       },
     });
 

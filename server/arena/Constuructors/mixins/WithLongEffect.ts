@@ -12,21 +12,22 @@ export function WithLongEffect<TBase extends AbstractConstructor<BaseAction>>(Ba
     duration = 0;
 
     castLongEffect(initiator: Player, target: Player, game: Game, affect: Affect) {
-      const clone = this.cloneAction();
       const oldProc = initiator.proc;
+      const oldDuration = this.duration;
 
       try {
         initiator.proc = affect.proc ?? 1;
         if (affect.type === 'long-effect') {
-          clone.duration = affect.duration;
+          this.duration = affect.duration;
         }
-        clone.cast(initiator, target, game);
+        this.cast(initiator, target, game);
       } finally {
         initiator.proc = oldProc;
+        this.duration = oldDuration;
       }
     }
 
-    override getSuccessResult(ctx?: BaseActionContext): SuccessArgs {
+    override getSuccessResult(ctx: BaseActionContext): SuccessArgs {
       return {
         ...super.getSuccessResult(ctx),
         duration: this.duration,

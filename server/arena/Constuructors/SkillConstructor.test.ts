@@ -1,6 +1,7 @@
-import { OrderType } from '@fwo/shared';
 import { beforeEach, describe, expect, it } from 'bun:test';
-import type { GameService } from '@/arena';
+import { OrderType } from '@fwo/shared';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type GameService from '@/arena/GameService';
 import TestUtils from '@/utils/testUtils';
 import { Skill } from './SkillConstructor';
 
@@ -24,8 +25,8 @@ class TestRangedSkill extends Skill {
     });
   }
 
-  run() {
-    this.status.effect = this.getEffect();
+  run(ctx: BaseActionContext) {
+    ctx.status.effect = this.getEffect(ctx.initiator);
   }
 }
 

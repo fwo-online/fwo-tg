@@ -55,7 +55,7 @@ describe('ricochet', () => {
       const rndm = spyOn(MiscService, 'rndm').mockImplementation(() => rolls[rollIndex++] ?? 100);
 
       try {
-        ricochet.onDamageDealt(ctx, attack);
+        ricochet.onDamageDealt(ctx);
 
         expect(ctx.status.expArr.map(({ val }) => val)).toEqual([...damage]);
         const targets = ctx.status.expArr.map(({ target }) => target);

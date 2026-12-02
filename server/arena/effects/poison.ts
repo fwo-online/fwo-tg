@@ -5,6 +5,7 @@ import type { SuccessArgs } from '@/arena/Constuructors/types';
 import { effectService } from '@/arena/EffectService';
 import MiscService from '@/arena/MiscService';
 import { bold, italic } from '@/utils/formatString';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 
 /**
  * ☠️ Отравление
@@ -28,14 +29,14 @@ const params: DmgMagicArgs = Object.freeze({
 });
 
 class Poison extends LongDmgMagic {
-  override getEffectVal({ initiator } = this.params): number {
+  override getEffectVal({ initiator }: BaseActionContext): number {
     const formula = this.effect[0];
     return MiscService.dice(formula) * (initiator.proc || 1);
   }
 
-  run() {
-    this.status.effect = this.effectVal();
-    effectService.damage(this.context, this);
+  run(ctx: BaseActionContext) {
+    ctx.status.effect = this.effectVal(ctx);
+    effectService.damage(ctx);
   }
 
   customMessage(args: SuccessArgs): string {

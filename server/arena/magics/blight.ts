@@ -1,4 +1,5 @@
 import { EffectType, OrderType } from '@fwo/shared';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import { CommonMagic } from '@/arena/Constuructors/CommonMagicConstructor';
 import type { DmgMagicArgs } from '@/arena/Constuructors/DmgMagicConstructor';
 import type { SuccessArgs } from '@/arena/Constuructors/types';
@@ -29,8 +30,8 @@ const params = Object.freeze<DmgMagicArgs>({
 });
 
 class Blight extends CommonMagic {
-  run() {
-    const { initiator, target } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator, target } = ctx;
 
     target.affects.addLongEffect({
       action: this.name,
@@ -45,12 +46,12 @@ class Blight extends CommonMagic {
 }
 
 class BlightEffect extends LongDmgMagic {
-  run() {
-    const { target } = this.params;
+  run(ctx: BaseActionContext) {
+    const { target } = ctx;
     const hp = target.stats.val('hp');
-    const effectVal = this.effectVal();
-    this.status.effect = hp * (effectVal / 100);
-    effectService.damage(this.context, this);
+    const effectVal = this.effectVal(ctx);
+    ctx.status.effect = hp * (effectVal / 100);
+    effectService.damage(ctx);
   }
 
   customMessage(args: SuccessArgs): string {

@@ -1,4 +1,5 @@
 import { OrderType } from '@fwo/shared';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import { LongMagic } from '@/arena/Constuructors/LongMagicConstructor';
 import type { MagicArgs } from '@/arena/Constuructors/MagicConstructor';
 import { bold } from '@/utils/formatString';
@@ -29,8 +30,8 @@ const params = Object.freeze<MagicArgs>({
 });
 
 class Blessing extends CommonMagic {
-  run() {
-    const { initiator, target, game } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator, target, game } = ctx;
     const magicLvl = initiator.getMagicLevel(this.name);
 
     if (magicLvl >= longLevel) {
@@ -50,9 +51,9 @@ class Blessing extends CommonMagic {
 }
 
 class BlessingEffect extends LongMagic {
-  run() {
-    const { target } = this.params;
-    const value = this.effectVal();
+  run(ctx: BaseActionContext) {
+    const { target } = ctx;
+    const value = this.effectVal(ctx);
     target.stats.up('phys.attack', value);
     target.stats.up('phys.defence', value);
   }

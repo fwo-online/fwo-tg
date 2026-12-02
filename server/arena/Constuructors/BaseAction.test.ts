@@ -1,5 +1,5 @@
-import { EffectType } from '@fwo/shared';
 import { describe, expect, it } from 'bun:test';
+import { EffectType } from '@fwo/shared';
 import { BaseActionStatus } from './BaseAction';
 
 describe('BaseActionStatus', () => {
@@ -61,16 +61,5 @@ describe('BaseActionStatus', () => {
     status.mulEffect(1.5);
 
     expect(status.effect).toBe(15);
-  });
-
-  it('should reset properly', () => {
-    const status = new BaseActionStatus();
-    status.setEffectPart(EffectType.Physical, 10);
-    status.exp = 50;
-    status.reset();
-
-    expect(status.effect).toBe(0);
-    expect(status.exp).toBe(0);
-    expect(status.effectParts).toEqual({});
   });
 });

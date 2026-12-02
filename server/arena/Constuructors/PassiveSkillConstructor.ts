@@ -1,6 +1,6 @@
 import type { BranchKey } from '@fwo/shared';
 import type { ActionKey } from '@/arena/ActionService';
-import { BaseAction, type BaseActionParams } from '@/arena/Constuructors/BaseAction';
+import { BaseAction, type BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import type { ProfsLvl } from '@/data/profs';
 import MiscService from '../MiscService';
 import type { Player } from '../PlayersService';
@@ -62,33 +62,31 @@ export abstract class PassiveSkillConstructor extends BaseAction {
   }
 
   override cast(initiator: Player) {
-    this.reset();
     // @ts-expect-error
-    this.createContext(initiator);
-    // @ts-expect-error
-    this.run();
-    this.reset();
+    const context = this.createContext(initiator);
+    this.run(context);
+    return context;
   }
 
-  isActive(initiator = this.context.initiator) {
+  isActive(initiator: Player) {
     return Boolean(initiator.getPassiveSkillLevel(this.name));
   }
 
-  checkChance(ctx = this.context) {
+  checkChance(ctx: BaseActionContext) {
     return MiscService.rndm('1d100') <= this.getChance(ctx);
   }
 
-  getChance({ initiator } = this.context) {
+  getChance({ initiator }: BaseActionContext) {
     const initiatorSkillLvl = initiator.getPassiveSkillLevel(this.name);
     return this.chance[initiatorSkillLvl - 1];
   }
 
-  getEffect({ initiator } = this.context) {
+  getEffect({ initiator }: BaseActionContext) {
     const initiatorSkillLvl = initiator.getPassiveSkillLevel(this.name);
     return this.effect[initiatorSkillLvl - 1];
   }
 
-  checkWeapon(initiator = this.context.initiator): boolean {
+  checkWeapon(initiator: Player): boolean {
     if (!this.weaponTypes?.length) {
       return true;
     }
@@ -105,13 +103,13 @@ export abstract class PassiveSkillConstructor extends BaseAction {
   /**
    * @description применяет контекст, проверяет actionType, weaponType, активно ли умение и шанс
    */
-  canTrigger(ctx: BaseActionParams, action?: BaseAction): boolean {
-    if (!this.checkAction(action)) {
+  canTrigger(ctx: BaseActionContext): boolean {
+    if (!this.checkAction(ctx.action)) {
       return false;
     }
 
     const { initiator, target, game } = ctx;
-    this.createContext(initiator, target, game);
+    const context = this.createContext(initiator, target, game);
 
     if (!this.checkWeapon(initiator)) {
       return false;
@@ -121,6 +119,6 @@ export abstract class PassiveSkillConstructor extends BaseAction {
       return false;
     }
 
-    return this.checkChance(this.context);
+    return this.checkChance(context);
   }
 }

@@ -6,12 +6,14 @@ import {
 import type PlayerService from '@/arena/PlayersService/PlayerService';
 
 export class BaseActionContext {
-  params: BaseActionParams;
-  status: BaseActionStatus;
   parentCtx?: BaseActionContext;
   private overridedTarget?: PlayerService;
 
-  constructor(params: BaseActionParams, status: BaseActionStatus) {
+  constructor(
+    public params: BaseActionParams,
+    public status: BaseActionStatus,
+    readonly action: BaseAction,
+  ) {
     this.params = params;
     this.status = status;
   }
@@ -43,10 +45,6 @@ export class BaseActionContext {
     return result;
   }
 
-  reset() {
-    this.status.reset();
-  }
-
   clone() {
     return this.cloneWith(this.target);
   }
@@ -59,6 +57,7 @@ export class BaseActionContext {
         game: this.game,
       },
       new BaseActionStatus(),
+      this.action,
     );
 
     clone.parentCtx = this;

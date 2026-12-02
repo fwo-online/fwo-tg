@@ -1,4 +1,5 @@
 import { EffectType, OrderType } from '@fwo/shared';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import { CommonMagic } from '@/arena/Constuructors/CommonMagicConstructor';
 import type { DmgMagicArgs } from '@/arena/Constuructors/DmgMagicConstructor';
 import { effectService } from '@/arena/EffectService';
@@ -31,8 +32,8 @@ const params = Object.freeze<DmgMagicArgs>({
 class FrostTouch extends CommonMagic {
   private case = 'Ледяным прикосновением';
 
-  run() {
-    const { initiator, target } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator, target } = ctx;
     target.affects.addLongEffect({
       action: this.name,
       initiator,
@@ -51,9 +52,9 @@ class FrostTouch extends CommonMagic {
 }
 
 class FrostTouchEffect extends LongDmgMagic {
-  run() {
-    this.status.effect = this.effectVal();
-    effectService.damage(this.context, this);
+  run(ctx: BaseActionContext) {
+    ctx.status.effect = this.effectVal(ctx);
+    effectService.damage(ctx);
   }
 
   customMessage(args: SuccessArgs): string {

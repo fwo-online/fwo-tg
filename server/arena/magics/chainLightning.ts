@@ -2,6 +2,7 @@ import { EffectType, OrderType } from '@fwo/shared';
 import { shuffle } from 'es-toolkit';
 import { effectService } from '@/arena/EffectService';
 import { AoeDmgMagic } from '../Constuructors/AoeDmgMagicConstructor';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 
 /**
  * Цепь молний
@@ -30,8 +31,8 @@ class ChainLightning extends AoeDmgMagic {
 
   maxTargets = [3, 4, 5];
 
-  getTargets() {
-    const { initiator, target, game } = this.params;
+  getTargets(ctx: BaseActionContext) {
+    const { initiator, target, game } = ctx;
     const magicLevel = initiator.getMagicLevel(this.name);
     const maxTargets = this.maxTargets[magicLevel - 1];
 
@@ -46,20 +47,20 @@ class ChainLightning extends AoeDmgMagic {
   /**
    * Основная функция запуска магии
    */
-  run(): void {
-    const { initiator, game } = this.context;
-    this.status.effect = this.effectVal();
-    effectService.damage(this.context, this);
+  run(ctx: BaseActionContext): void {
+    const { initiator } = ctx;
+    ctx.status.effect = this.effectVal(ctx);
+    effectService.damage(ctx);
 
-    const targets = this.getTargets();
+    const targets = this.getTargets(ctx);
     targets.forEach((target, index) => {
       const multiplier = 1 - (index + 1) * 0.1; // -10% каждой следующей цели
-      const context = this.context.cloneWith(target);
+      const context = ctx.cloneWith(target);
 
-      context.status.effect = this.effectVal({ initiator, target, game }) * multiplier;
-      const val = effectService.rawDamage(context, this);
+      context.status.effect = this.effectVal(context) * multiplier;
+      const val = effectService.rawDamage(context);
 
-      this.status.expArr.push({
+      ctx.status.expArr.push({
         initiator,
         target,
         val,
@@ -68,9 +69,9 @@ class ChainLightning extends AoeDmgMagic {
     });
   }
 
-  aoeEffectVal({ initiator, target, game } = this.params): number {
-    const effect = this.getEffectVal({ initiator, target, game });
-    return this.modifyEffect(effect, { initiator, target, game });
+  aoeEffectVal(ctx: BaseActionContext): number {
+    const effect = this.getEffectVal(ctx);
+    return this.modifyEffect(effect, ctx);
   }
 }
 

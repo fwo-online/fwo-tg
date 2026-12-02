@@ -1,4 +1,5 @@
 import { EffectType, OrderType } from '@fwo/shared';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import { LongDmgMagic } from '@/arena/Constuructors/LongDmgMagicConstructor';
 import type { SuccessArgs } from '@/arena/Constuructors/types';
 import { effectService } from '@/arena/EffectService';
@@ -29,9 +30,9 @@ class Bleeding extends LongDmgMagic {
     return floatNumber(effect);
   }
 
-  run() {
-    this.status.effect = this.effectVal();
-    effectService.damage(this.context, this);
+  run(ctx: BaseActionContext) {
+    ctx.status.effect = this.effectVal(ctx);
+    effectService.damage(ctx);
   }
 
   customMessage(args: SuccessArgs): string {

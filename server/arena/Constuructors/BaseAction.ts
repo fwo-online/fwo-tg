@@ -24,10 +24,6 @@ export class BaseActionStatus {
   affects: SuccessArgs[] = [];
   #effectParts: Partial<Record<EffectType, number>> = {};
 
-  constructor() {
-    this.reset();
-  }
-
   setEffectPart(effectType: EffectType, value: number) {
     this.#effectParts = {
       ...this.#effectParts,
@@ -62,14 +58,6 @@ export class BaseActionStatus {
   get effectParts() {
     return this.#effectParts;
   }
-
-  reset() {
-    this.effect = 0;
-    this.exp = 0;
-    this.expArr = [];
-    this.affects = [];
-    this.#effectParts = {};
-  }
 }
 
 export abstract class BaseAction {
@@ -79,49 +67,35 @@ export abstract class BaseAction {
   actionType!: ActionType;
   effectType?: EffectType;
 
-  context!: BaseActionContext = {};
   isAffect = false;
 
-  abstract cast(initiator: Player, target: Player, game: GameService): void;
+  abstract cast(initiator: Player, target: Player, game: GameService): BaseActionContext;
 
-  abstract run(initiator: Player, target: Player, game: GameService): void;
+  abstract run(context: BaseActionContext): void;
+
+  createContext(initiator: Player, target: Player, game: GameService) {
+    return new BaseActionContext({ initiator, target, game }, new BaseActionStatus(), this);
+  }
 
   cloneAction(): this {
     return Object.assign(Object.create(Object.getPrototypeOf(this)), this);
   }
 
-  createContext(initiator: Player, target: Player, game: GameService) {
-    this.context = new BaseActionContext({ initiator, target, game }, new BaseActionStatus());
-    return this.context;
-  }
-
-  get params() {
-    return this.context.params;
-  }
-
-  get status() {
-    return this.context.status;
-  }
-
-  reset() {
-    this.context.reset?.();
-  }
-
   getFailResult(
     reason: BreaksMessage | SuccessArgs | SuccessArgs[],
-    params: BaseActionParams = this.context,
+    ctx: BaseActionContext,
   ): FailArgs {
     return {
       actionType: this.actionType,
       reason,
       action: this.displayName,
-      initiator: params.initiator,
-      target: params.target,
-      affects: [...this.context.rootCtx.status.affects],
+      initiator: ctx.initiator,
+      target: ctx.target,
+      affects: [...ctx.rootCtx.status.affects],
     };
   }
 
-  getSuccessResult({ initiator, target, status } = this.context): SuccessArgs {
+  getSuccessResult({ initiator, target, status }: BaseActionContext): SuccessArgs {
     return {
       exp: status.exp,
       action: this.displayName,
@@ -154,18 +128,18 @@ export abstract class BaseAction {
     });
   }
 
-  handleCastError(error: unknown) {
+  handleCastError(ctx: BaseActionContext, error: unknown) {
     if (error instanceof CastError) {
-      const result = this.getFailResult(error.reason);
+      const result = this.getFailResult(error.reason, ctx);
       this.giveExp(result.reason);
 
-      this.params.game.recordOrderResult(result);
+      ctx.game.recordOrderResult(result);
     } else {
       console.error(error);
     }
   }
 
-  next(context = this.context): void {
+  next(context: BaseActionContext): void {
     const result = this.getSuccessResult(context);
     this.giveExp(result);
 
@@ -173,13 +147,11 @@ export abstract class BaseAction {
       context.game.recordOrderResult(result);
     }
 
-    context.initiator.affects.onAfterCast(context, this);
+    context.initiator.affects.onAfterCast(context);
   }
 
-  onBeforeRun() {
-    const { initiator } = this.context.params;
-
-    initiator.affects.onBeforeAction(this.context, this);
+  onBeforeRun(ctx: BaseActionContext) {
+    ctx.initiator.affects.onBeforeAction(ctx);
   }
 
   isOfType(...args: ActionType[]) {

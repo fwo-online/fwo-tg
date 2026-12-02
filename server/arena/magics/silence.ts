@@ -1,14 +1,13 @@
 import { OrderType } from '@fwo/shared';
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
-import { Magic, type MagicArgs } from '@/arena/Constuructors/MagicConstructor';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { MagicArgs } from '@/arena/Constuructors/MagicConstructor';
 import { CommonMagic } from '../Constuructors/CommonMagicConstructor';
-import CastError from '../errors/CastError';
 
 /**
  * Безмолвие
  * Основное описание магии общее требовани есть в конструкторе
  */
-const params: MagicArgs = Object.freeze({
+const params = Object.freeze<MagicArgs>({
   name: 'silence',
   displayName: 'Безмолвие',
   desc: '',
@@ -26,34 +25,17 @@ const params: MagicArgs = Object.freeze({
 });
 
 class Silence extends CommonMagic {
-  run() {
-    const { initiator, target } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator, target } = ctx;
 
     target.affects.addEffect({
       action: this.name,
       proc: initiator.proc,
       initiator,
-      onBeforeAction({ params: { initiator, target, game } }) {
-        return silence.cast(initiator, target, game);
+      onBeforeAction(ctx) {
+        silence.cast(ctx.initiator, ctx.target, ctx.game);
       },
     });
-  }
-
-  onBeforeAction(ctx: BaseActionContext, action: BaseAction) {
-    if (!(action instanceof Magic)) {
-      return;
-    }
-
-    const { initiator: target, game } = ctx.params;
-    const effects = target.affects.getEffectsByAction(this.name);
-
-    if (!effects.length) {
-      return;
-    }
-
-    throw new CastError(
-      effects.map(({ initiator }) => this.getSuccessResult({ initiator, target, game })),
-    );
   }
 }
 

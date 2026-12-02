@@ -1,4 +1,4 @@
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import { PassiveSkillConstructor } from '@/arena/Constuructors/PassiveSkillConstructor';
 import CastError from '@/arena/errors/CastError';
 
@@ -14,20 +14,20 @@ class StaticProtect extends PassiveSkillConstructor {
     });
   }
 
-  run() {
-    const { initiator } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator } = ctx;
 
     initiator.affects.addPassive({
       action: this.name,
       initiator,
       value: 0,
-      onBeforeDamageRecieve(ctx, action) {
-        staticProtect.onBeforeDamageRecieve(ctx, action);
+      onBeforeDamageRecieve(ctx) {
+        staticProtect.onBeforeDamageRecieve(ctx);
       },
     });
   }
 
-  getChance({ initiator, target } = this.context) {
+  getChance({ initiator, target }: BaseActionContext) {
     console.log(target.nick, initiator.nick);
     const attack = target.stats.val('phys.attack') * target.proc;
     const protect = initiator.stats.val('static.defence');
@@ -43,10 +43,11 @@ class StaticProtect extends PassiveSkillConstructor {
     return chance;
   }
 
-  onBeforeDamageRecieve(ctx: BaseActionContext, action: BaseAction) {
-    if (action.actionType !== 'phys') {
+  onBeforeDamageRecieve(ctx: BaseActionContext) {
+    if (!ctx.action.isOfType('phys')) {
       return;
     }
+
     const { initiator, target, game } = ctx;
     const context = this.createContext(target, initiator, game);
 

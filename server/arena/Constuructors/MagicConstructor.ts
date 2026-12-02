@@ -9,7 +9,7 @@ import {
   type OrderType,
 } from '@fwo/shared';
 import type { ActionKey } from '@/arena/ActionService';
-import { BaseAction } from '@/arena/Constuructors/BaseAction';
+import { BaseAction, type BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import MiscService from '@/arena/MiscService';
 import { floatNumber } from '../../utils/floatNumber';
 import CastError from '../errors/CastError';
@@ -55,7 +55,6 @@ export abstract class Magic extends BaseAction {
 
     Object.assign(this, magObj);
     this.branches = magObj.branches ?? [];
-    this.reset();
   }
 
   // Дальше идут общие методы для всех магий
@@ -66,31 +65,30 @@ export abstract class Magic extends BaseAction {
    * @param target Объект цели
    * @param game Объект игры
    */
-  cast(initiator: Player, target: Player, game: Game): void {
-    this.createContext(initiator, target, game);
+  cast(initiator: Player, target: Player, game: Game) {
+    const ctx = this.createContext(initiator, target, game);
 
     try {
       this.getCost(initiator);
-      this.onBeforeRun();
-      this.run(initiator, target, game); // вызов кастомного обработчика
-      this.calculateExp();
+      this.onBeforeRun(ctx);
+      this.run(ctx); // вызов кастомного обработчика
+      this.calculateExp(ctx);
 
-      this.next();
+      this.next(ctx);
     } catch (e) {
       if (this.isAffect) {
         throw e;
       }
 
-      this.handleCastError(e);
-    } finally {
-      this.reset();
+      this.handleCastError(ctx, e);
     }
+
+    return ctx;
   }
 
-  override onBeforeRun(): void {
-    const { initiator } = this.params;
-    initiator.affects.withOnCastFail(() => this.checkChance(), this.context, this);
-    super.onBeforeRun();
+  override onBeforeRun(ctx: BaseActionContext): void {
+    ctx.initiator.affects.withOnCastFail(() => this.checkChance(ctx), ctx);
+    super.onBeforeRun(ctx);
   }
 
   /**
@@ -115,31 +113,31 @@ export abstract class Magic extends BaseAction {
   /**
    * Функция расчитывает эксп за использование магии
    */
-  calculateExp(): void {
-    this.status.exp = this.getEffectExp(this.status.effect || 0, this.baseExp);
+  calculateExp(ctx: BaseActionContext): void {
+    ctx.status.exp = this.getEffectExp(ctx, ctx.status.effect || 0, this.baseExp);
   }
 
-  getEffectExp(_effect: number, baseExp = 0) {
-    return Math.round(baseExp * this.params.initiator.proc);
+  getEffectExp(ctx: BaseActionContext, _effect: number, baseExp = 0) {
+    return Math.round(baseExp * ctx.initiator.proc);
   }
 
   /**
    * Функция рассчитывает размер эффект от магии по стандартным дайсам
    * @return dice число эффекта
    */
-  effectVal({ initiator, target, game } = this.params): number {
-    const effect = this.getEffectVal({ initiator, target, game });
-    const modifiedEffect = this.modifyEffect(effect, { initiator, target, game });
-    this.status.effect = modifiedEffect;
+  effectVal(ctx: BaseActionContext): number {
+    const effect = this.getEffectVal(ctx);
+    const modifiedEffect = this.modifyEffect(effect, ctx);
+    ctx.status.effect = modifiedEffect;
     return modifiedEffect;
   }
 
-  getEffectVal({ initiator } = this.params): number {
+  getEffectVal({ initiator }: BaseActionContext): number {
     const initiatorMagicLvl = initiator.getMagicLevel(this.name);
     return MiscService.dice(this.effect[initiatorMagicLvl - 1]) * initiator.proc;
   }
 
-  modifyEffect(effect: number, { initiator } = this.params) {
+  modifyEffect(effect: number, { initiator }: BaseActionContext) {
     effect = this.applyCasterModifiers(effect, initiator);
 
     return floatNumber(effect);
@@ -152,30 +150,30 @@ export abstract class Magic extends BaseAction {
   /**
    * Проверка прошла ли магия
    */
-  checkChance(): undefined {
-    const chance = this.getChance();
-    const failStreak = this.params.initiator.failStreak.get(this.name);
+  checkChance(ctx: BaseActionContext): undefined {
+    const chance = this.getChance(ctx);
+    const failStreak = ctx.initiator.failStreak.get(this.name);
     const success = MiscService.pseudoRandomChance(chance, failStreak);
 
     console.debug(
       `${this.name} check chance:: ${chance}, streak: ${failStreak}, success: ${success}`,
     );
     if (!success) {
-      this.params.initiator.failStreak.add(this.name);
+      ctx.initiator.failStreak.add(this.name);
       throw new CastError('CHANCE_FAIL');
     }
 
-    this.params.initiator.failStreak.delete(this.name);
+    ctx.initiator.failStreak.delete(this.name);
   }
 
   /**
    * Возвращает шанс прохождения магии
    * @return result шанс прохождения
    */
-  getChance(): number {
-    const { initiator, target } = this.params;
+  getChance(ctx: BaseActionContext): number {
+    const { initiator, target } = ctx;
     // FIXME временно fallback на 1 уровень для эффектов
-    const initiatorMagicLvl = initiator.magics[this.name] ?? 1;
+    const initiatorMagicLvl = ctx.initiator.magics[this.name] ?? 1;
     const imc = initiator.modifiers.castChance; // мод шанс прохождения
     const castChance = initiator.getCastChance(this.name); // мод action'а
     const failChance = target.getFailChance(this.name);

@@ -1,5 +1,5 @@
 import { OrderType } from '@fwo/shared';
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import { bold, italic } from '@/utils/formatString';
 import { Skill } from '../Constuructors/SkillConstructor';
 import type { ActionType, SuccessArgs } from '../Constuructors/types';
@@ -40,8 +40,8 @@ class Dodge extends Skill {
     });
   }
 
-  run() {
-    const { initiator } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator } = ctx;
     const initiatorSkillLvl = initiator.skills[this.name];
     const value = this.effect[initiatorSkillLvl - 1] * initiator.stats.val('attributes.dex');
 
@@ -49,19 +49,19 @@ class Dodge extends Skill {
       action: this.name,
       initiator,
       value,
-      onBeforeDamageRecieve(ctx, action) {
-        dodge.onBeforeDamageRecieve(ctx, action, value);
+      onBeforeDamageRecieve(ctx) {
+        dodge.onBeforeDamageRecieve(ctx, value);
       },
     });
   }
 
-  onBeforeDamageRecieve(ctx: BaseActionContext, action: BaseAction, value: number) {
-    if (!action.isOfType('phys')) {
+  onBeforeDamageRecieve(ctx: BaseActionContext, value: number) {
+    if (!ctx.action.isOfType('phys')) {
       return;
     }
 
     const { initiator, target, game } = ctx;
-    this.createContext(target, initiator, game);
+    const context = this.createContext(target, initiator, game);
     const isDodgeable = initiator.weapon.isOfType(dodgeableWeaponTypes);
 
     if (isDodgeable) {
@@ -70,9 +70,9 @@ class Dodge extends Skill {
       const chance = Math.round(Math.sqrt(dodgeFactor) + 10 * dodgeFactor + 5);
 
       if (chance > MiscService.rndm('1d100')) {
-        this.calculateExp();
+        this.calculateExp(context);
 
-        throw new CastError(this.getSuccessResult(this.context));
+        throw new CastError(this.getSuccessResult(context));
       }
     }
   }

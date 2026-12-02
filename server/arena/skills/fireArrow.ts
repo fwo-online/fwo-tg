@@ -1,5 +1,5 @@
 import { EffectType, OrderType } from '@fwo/shared';
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import type { Affect } from '@/arena/Constuructors/interfaces/Affect';
 import { burning } from '@/arena/effects';
 import { floatNumber } from '@/utils/floatNumber';
@@ -33,31 +33,31 @@ class FireArrow extends Skill {
     });
   }
 
-  run() {
-    const { initiator } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator } = ctx;
     const effect = this.getEffect(initiator);
 
     initiator.affects.addEffect({
       action: this.name,
       initiator,
       value: effect,
-      onBeforeDamageDeal(ctx, action) {
-        fireArrow.onBeforeDamageDeal(ctx, action, this.value);
+      onBeforeDamageDeal(ctx) {
+        fireArrow.onBeforeDamageDeal(ctx, this.value);
       },
-      onDamageDealt(ctx, action, affect) {
-        fireArrow.onDamageDealt(ctx, action, affect);
+      onDamageDealt(ctx, affect) {
+        fireArrow.onDamageDealt(ctx, affect);
       },
     });
 
-    this.status.effect = effect;
-    this.calculateExp();
+    ctx.status.effect = effect;
+    this.calculateExp(ctx);
   }
 
   /**
    * Добавляем огненный урон
    */
-  onBeforeDamageDeal(ctx: BaseActionContext, action: BaseAction, value: number) {
-    if (action.isOfType('phys') && fireArrow.checkWeapon(ctx.initiator)) {
+  onBeforeDamageDeal(ctx: BaseActionContext, value: number) {
+    if (ctx.action.isOfType('phys') && fireArrow.checkWeapon(ctx.initiator)) {
       ctx.status.addEffectPart(EffectType.Fire, floatNumber(value));
     }
   }
@@ -65,8 +65,8 @@ class FireArrow extends Skill {
   /**
    * Добавляем горение
    */
-  onDamageDealt(ctx: BaseActionContext, action: BaseAction, affect: Affect) {
-    if (action.isOfType('phys') && fireArrow.checkWeapon(ctx.initiator)) {
+  onDamageDealt(ctx: BaseActionContext, affect: Affect) {
+    if (ctx.action.isOfType('phys') && fireArrow.checkWeapon(ctx.initiator)) {
       const { initiator, target } = ctx;
 
       target.affects.addLongEffect({

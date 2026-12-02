@@ -1,6 +1,6 @@
 import type { OrderType } from '@fwo/shared';
 import type { ActionKey } from '@/arena/ActionService';
-import { BaseAction } from '@/arena/Constuructors/BaseAction';
+import { BaseAction, type BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import { floatNumber } from '../../utils/floatNumber';
 import type Game from '../GameService';
 import MiscService from '../MiscService';
@@ -35,21 +35,23 @@ export abstract class Heal extends BaseAction {
    * @param target Объект цели
    * @param game Объект игры (не обязателен)
    */
-  cast(initiator: Player, target: Player, game: Game): void {
-    this.createContext(initiator, target, game);
+  cast(initiator: Player, target: Player, game: Game) {
+    const ctx = this.createContext(initiator, target, game);
 
     try {
-      this.onBeforeRun();
-      this.run(initiator, target, game);
+      this.onBeforeRun(ctx);
+      this.run(ctx);
       // Получение экспы за хил следует вынести в отдельный action следующий
       // за самим хилом, дабы выдать exp всем хиллерам после формирования
       // общего массива хила
-      this.calculateExp(initiator, target);
+      this.calculateExp(ctx);
       // this.backToLife();
-      this.next();
+      this.next(ctx);
     } catch (e) {
-      this.handleCastError(e);
+      this.handleCastError(ctx, e);
     }
+
+    return ctx;
   }
 
   /**
@@ -63,33 +65,32 @@ export abstract class Heal extends BaseAction {
    * Функция вычисления размера хила
    * @return размер хила
    */
-  effectVal(): number {
-    const { initiator } = this.params;
-    const proc = initiator.proc ?? 0;
-    const { min, max } = initiator.stats.val('heal');
+  effectVal(ctx: BaseActionContext): number {
+    const proc = ctx.initiator.proc ?? 0;
+    const { min, max } = ctx.initiator.stats.val('heal');
 
     const allHeal = MiscService.randFloat(min, max) * proc;
 
-    this.status.effect = floatNumber(allHeal);
+    ctx.status.effect = floatNumber(allHeal);
 
-    return this.status.effect;
+    return ctx.status.effect;
   }
 
-  calculateExp(initiator: Player, target: Player): void {
-    if (initiator.isAlly(target)) {
-      const healEffect = this.status.effect;
+  calculateExp(ctx: BaseActionContext): void {
+    if (ctx.initiator.isAlly(ctx.target)) {
+      const healEffect = ctx.status.effect;
 
-      this.status.exp = Math.round(healEffect * 10);
+      ctx.status.exp = Math.round(healEffect * 10);
     } else {
-      this.status.exp = 0;
+      ctx.status.exp = 0;
     }
 
-    this.status.expArr = [
+    ctx.status.expArr = [
       {
-        initiator,
-        target,
-        exp: this.status.exp,
-        val: this.status.effect,
+        initiator: ctx.initiator,
+        target: ctx.target,
+        exp: ctx.status.exp,
+        val: ctx.status.effect,
       },
     ];
   }

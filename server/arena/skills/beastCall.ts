@@ -1,6 +1,7 @@
 import { OrderType } from '@fwo/shared';
 import { times } from 'es-toolkit/compat';
 import arena from '@/arena';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import MiscService from '@/arena/MiscService';
 import { createWolf } from '@/arena/MonsterService/monsters/wolf';
 import { bold, italic } from '@/utils/formatString';
@@ -29,8 +30,8 @@ class BeastCall extends Skill {
     });
   }
 
-  run() {
-    const { initiator, game } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator, game } = ctx;
     const initiatorMagicLvl = initiator.skills[this.name];
     const effect = this.effect[initiatorMagicLvl - 1] || 1;
 
@@ -47,7 +48,7 @@ class BeastCall extends Skill {
     });
     game.addPlayers(wolfs);
 
-    this.calculateExp();
+    this.calculateExp(ctx);
   }
 
   customMessage(args: SuccessArgs) {

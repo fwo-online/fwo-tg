@@ -1,5 +1,6 @@
 import { CommonMagic } from '@/arena/Constuructors/CommonMagicConstructor';
 import { LongMagic } from '../Constuructors/LongMagicConstructor';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 
 /**
  * Малая аура
@@ -9,8 +10,8 @@ import { LongMagic } from '../Constuructors/LongMagicConstructor';
 export abstract class Aura extends CommonMagic {
   abstract effectInstanse: AuraEffect;
 
-  run(): void {
-    const { initiator, target } = this.params;
+  run(ctx: BaseActionContext): void {
+    const { initiator, target } = ctx;
     target.affects.addLongEffect({
       action: this.name,
       initiator,
@@ -24,8 +25,8 @@ export abstract class Aura extends CommonMagic {
 }
 
 export class AuraEffect extends LongMagic {
-  run(): void {
-    const { target } = this.params;
-    target.stats.up('phys.defence', this.effectVal());
+  run(ctx: BaseActionContext): void {
+    const { target } = ctx;
+    target.stats.up('phys.defence', this.effectVal(ctx));
   }
 }

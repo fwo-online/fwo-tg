@@ -1,4 +1,4 @@
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import { PassiveSkillConstructor } from '@/arena/Constuructors/PassiveSkillConstructor';
 import { bleeding } from '@/arena/effects';
 
@@ -16,25 +16,26 @@ class Lacerate extends PassiveSkillConstructor {
     });
   }
 
-  run() {
-    const { initiator } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator } = ctx;
 
     initiator.affects.addPassive({
       action: lacerate.name,
       initiator,
       value: 0,
-      onDamageDealt(ctx, action) {
-        lacerate.onDamageDealt(ctx, action);
+      onDamageDealt(ctx) {
+        lacerate.onDamageDealt(ctx);
       },
     });
   }
 
-  onDamageDealt(ctx: BaseActionContext, action: BaseAction) {
-    if (!this.canTrigger(ctx, action)) {
+  onDamageDealt(ctx: BaseActionContext) {
+    if (!this.canTrigger(ctx)) {
       return;
     }
 
-    const { initiator, target } = ctx;
+    const { initiator, target, game } = ctx;
+    const context = this.createContext(initiator, target, game);
 
     target.affects.addLongEffect({
       action: bleeding.name,
@@ -46,7 +47,7 @@ class Lacerate extends PassiveSkillConstructor {
       },
     });
 
-    ctx.addAffect(this, this.context);
+    ctx.addAffect(this, context);
   }
 }
 

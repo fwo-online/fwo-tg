@@ -30,8 +30,8 @@ describe('stun', () => {
     game.players.players[0].affects.addEffect({
       action: stun.name,
       initiator: game.players.players[2],
-      onBeforeAction(ctx, action, affect) {
-        stun.onBeforeAction(ctx, action, affect);
+      onBeforeAction(ctx, affect) {
+        stun.onBeforeAction(ctx, affect);
       },
     });
 

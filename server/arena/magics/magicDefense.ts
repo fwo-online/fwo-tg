@@ -1,4 +1,5 @@
 import { OrderType } from '@fwo/shared';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import { bold } from '../../utils/formatString';
 import { CommonMagic } from '../Constuructors/CommonMagicConstructor';
 import type { SuccessArgs } from '../Constuructors/types';
@@ -27,9 +28,9 @@ class MagicDefense extends CommonMagic {
     });
   }
 
-  run() {
-    const { target } = this.params;
-    target.stats.mode('up', 'magic.defence', this.effectVal());
+  run(ctx: BaseActionContext) {
+    const { target } = ctx;
+    target.stats.up('magic.defence', this.effectVal(ctx));
   }
 
   // eslint-disable-next-line class-methods-use-this

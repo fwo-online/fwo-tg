@@ -1,4 +1,5 @@
 import { OrderType } from '@fwo/shared';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import { CommonMagic } from '../Constuructors/CommonMagicConstructor';
 
 /**
@@ -25,18 +26,18 @@ class SecondLife extends CommonMagic {
     });
   }
 
-  getEffectExp(effect: number, baseExp = 0) {
-    return Math.round(effect * baseExp * this.params.initiator.proc);
+  getEffectExp(ctx: BaseActionContext, effect: number, baseExp = 0) {
+    return Math.round(effect * baseExp * ctx.initiator.proc);
   }
 
-  run() {
-    const { target } = this.params;
+  run(ctx: BaseActionContext) {
+    const { target } = ctx;
     const hp = target.stats.val('hp');
 
     if (hp <= 0) {
       target.stats.set('hp', 0.05);
       target.resetKiller();
-      this.status.effect = Math.abs(hp);
+      ctx.status.effect = Math.abs(hp);
     }
   }
 }

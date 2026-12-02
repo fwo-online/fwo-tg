@@ -1,5 +1,5 @@
 import { OrderType } from '@fwo/shared';
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import type { Affect } from '@/arena/Constuructors/interfaces/Affect';
 import { LongMagic } from '@/arena/Constuructors/LongMagicConstructor';
 import type { MagicArgs } from '@/arena/Constuructors/MagicConstructor';
@@ -28,7 +28,7 @@ const params: MagicArgs = Object.freeze({
 class Stun extends LongMagic {
   isAffect = true;
 
-  onBeforeAction(ctx: BaseActionContext, _action: BaseAction, affect: Affect) {
+  onBeforeAction(ctx: BaseActionContext, affect: Affect) {
     const { initiator, game } = ctx;
     this.createContext(affect.initiator, initiator, game);
 

@@ -1,4 +1,5 @@
 import { OrderType } from '@fwo/shared';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import { floatNumber } from '@/utils/floatNumber';
 import { bold, brackets, italic } from '@/utils/formatString';
 import { Skill } from '../Constuructors/SkillConstructor';
@@ -29,15 +30,15 @@ class Step extends Skill {
     });
   }
 
-  run() {
-    const { initiator, target } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator, target } = ctx;
     const level = this.getEffect(initiator);
 
     target.stats.mul('phys.defence', level);
     target.stats.mul('phys.attack', floatNumber(level + 0.2));
 
-    this.status.effect = level;
-    this.calculateExp();
+    ctx.status.effect = level;
+    this.calculateExp(ctx);
   }
 
   customMessage(args: SuccessArgs) {

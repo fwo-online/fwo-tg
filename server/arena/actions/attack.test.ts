@@ -15,6 +15,7 @@ describe('attack', () => {
         passiveSkills: { criticalStrike: 6 },
         weapon: {
           type: 'range',
+          // @ts-expect-error
           hit: {
             physical: { min: 10, max: 10 },
             fire: { min: 2, max: 3 },

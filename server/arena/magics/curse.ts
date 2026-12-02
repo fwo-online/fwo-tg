@@ -1,4 +1,5 @@
 import { OrderType } from '@fwo/shared';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import { CommonMagic } from '@/arena/Constuructors/CommonMagicConstructor';
 import type { MagicArgs } from '@/arena/Constuructors/MagicConstructor';
 import { LongMagic } from '../Constuructors/LongMagicConstructor';
@@ -25,8 +26,8 @@ const params = Object.freeze<MagicArgs>({
 });
 
 class Curse extends CommonMagic {
-  run() {
-    const { initiator, target } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator, target } = ctx;
 
     target.affects.addLongEffect({
       action: this.name,
@@ -41,10 +42,10 @@ class Curse extends CommonMagic {
 }
 
 export class CurseEffect extends LongMagic {
-  run() {
-    const { target } = this.params;
+  run(ctx: BaseActionContext) {
+    const { target } = ctx;
 
-    const effect = this.effectVal();
+    const effect = this.effectVal(ctx);
     target.stats.down('phys.attack', effect);
     target.stats.down('phys.defence', effect);
   }

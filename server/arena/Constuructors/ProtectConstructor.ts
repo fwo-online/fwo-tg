@@ -18,25 +18,25 @@ export abstract class ProtectConstructor extends BaseAction {
    * @param game Объект игры
    */
   cast(initiator: Player, target: Player, game: Game) {
-    this.createContext(initiator, target, game);
+    const ctx = this.createContext(initiator, target, game);
     try {
-      this.onBeforeRun();
-      this.run(initiator, target, game);
+      this.onBeforeRun(ctx);
+      this.run(ctx);
     } catch (e) {
-      this.handleCastError(e);
-    } finally {
-      this.reset();
+      this.handleCastError(ctx, e);
     }
+
+    return ctx;
   }
 
-  abstract run(initiator: Player, target: Player, game: Game): void;
+  abstract run(context: BaseActionContext): void;
 
-  getTargetProtectors({ target } = this.params) {
+  getTargetProtectors({ target }: BaseActionContext) {
     return target.affects.getEffectsByAction(this.name);
   }
 
-  reduceProtection(ratio: number) {
-    const effects = this.getTargetProtectors(this.params);
+  reduceProtection(ctx: BaseActionContext, ratio: number) {
+    const effects = this.getTargetProtectors(ctx);
 
     effects.forEach((effect) => {
       effect.value ??= 0;
@@ -44,7 +44,7 @@ export abstract class ProtectConstructor extends BaseAction {
     });
   }
 
-  getProtectChance({ initiator, target } = this.params, protect = 0) {
+  getProtectChance({ initiator, target }: BaseActionContext, protect = 0) {
     const attack = initiator.stats.val('phys.attack') * initiator.proc;
     const ratio = attack / protect;
 
@@ -56,33 +56,32 @@ export abstract class ProtectConstructor extends BaseAction {
     return chance;
   }
 
-  calculateExp({ initiator, target, game } = this.params, hit = 1) {
-    const defence = target.stats.val('phys.defence'); // общий показатель защиты цели
-    const effects = this.getTargetProtectors({ initiator, target, game });
+  calculateExp(ctx: BaseActionContext, hit = 1) {
+    const defence = ctx.target.stats.val('phys.defence'); // общий показатель защиты цели
+    const effects = this.getTargetProtectors(ctx);
 
     effects.forEach(({ initiator: defender, value = 0 }) => {
       const protect = Math.floor(value * 100) / defence;
       const exp =
-        defender.isAlly(target) && !defender.isAlly(initiator)
+        defender.isAlly(ctx.target) && !defender.isAlly(ctx.initiator)
           ? Math.round(hit * 0.2 * protect)
           : 0;
 
-      this.status.expArr.push({
+      ctx.status.expArr.push({
         initiator: defender,
-        target,
+        target: ctx.target,
         exp,
       });
     });
   }
 
-  onBeforeDamageRecieve(ctx: BaseActionContext, action: BaseAction) {
-    if (action.actionType !== 'phys') {
+  onBeforeDamageRecieve(ctx: BaseActionContext) {
+    if (ctx.action.actionType !== 'phys') {
       return;
     }
 
-    this.reset();
     const { initiator, target, game } = ctx;
-    this.createContext(initiator, target, game);
+    const context = this.createContext(initiator, target, game);
 
     const protectors = this.getTargetProtectors(ctx);
     if (!protectors.length) {
@@ -95,12 +94,12 @@ export abstract class ProtectConstructor extends BaseAction {
     const ratio = Math.min(chance / 100, 0.5);
 
     if (MiscService.chance(chance)) {
-      this.calculateExp({ initiator, target, game }, ctx.status.effect);
-      this.reduceProtection(ratio);
+      this.calculateExp(context, ctx.status.effect);
+      this.reduceProtection(context, ratio);
 
-      throw new CastError(this.getSuccessResult(this.context));
+      throw new CastError(this.getSuccessResult(context));
     } else {
-      this.reduceProtection(ratio);
+      this.reduceProtection(context, ratio);
     }
   }
 }

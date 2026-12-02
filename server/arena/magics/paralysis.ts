@@ -1,5 +1,5 @@
 import { OrderType } from '@fwo/shared';
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import type { Affect } from '@/arena/Constuructors/interfaces/Affect';
 import type { MagicArgs } from '@/arena/Constuructors/MagicConstructor';
 import { CommonMagic } from '../Constuructors/CommonMagicConstructor';
@@ -9,7 +9,7 @@ import CastError from '../errors/CastError';
  * Паралич
  * Основное описание магии общее требовани есть в конструкторе
  */
-const params: MagicArgs = Object.freeze({
+const params = Object.freeze<MagicArgs>({
   name: 'paralysis',
   displayName: 'Паралич',
   desc: 'Парализует цель',
@@ -27,19 +27,19 @@ const params: MagicArgs = Object.freeze({
 });
 
 class Paralysis extends CommonMagic {
-  run() {
-    const { initiator, target } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator, target } = ctx;
     target.affects.addEffect({
       action: this.name,
       initiator,
-      onBeforeAction(ctx, action, affect) {
-        paralysis.onBeforeAction(ctx, action, affect);
+      onBeforeAction(ctx, affect) {
+        paralysis.onBeforeAction(ctx, affect);
       },
     });
   }
 
-  onBeforeAction(ctx: BaseActionContext, _action: BaseAction, affect: Affect) {
-    const { initiator: target, game } = ctx.params;
+  onBeforeAction(ctx: BaseActionContext, affect: Affect) {
+    const { initiator: target, game } = ctx;
     this.createContext(affect.initiator, target, game);
 
     const effects = target.affects.getEffectsByAction(this.name);

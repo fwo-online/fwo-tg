@@ -1,4 +1,5 @@
-import { OrderType } from '@fwo/shared';
+import { EffectType, OrderType } from '@fwo/shared';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import { effectService } from '@/arena/EffectService';
 import { DmgMagic } from '../Constuructors/DmgMagicConstructor';
 import { isPhysicalDamageResult } from '../Constuructors/utils';
@@ -18,14 +19,14 @@ class PhysicalSadness extends DmgMagic {
       magType: 'bad',
       chance: [95, 95, 95],
       effect: ['1d1', '1d2', '1d1+1'],
-      dmgType: 'physical',
+      dmgType: EffectType.Physical,
       profList: ['p'],
       branches: ['inquisition'],
     });
   }
 
-  run(): void {
-    const { game } = this.params;
+  run(ctx: BaseActionContext): void {
+    const { game } = ctx;
     const results = game.getRoundResults();
     const physicalDamageResults = results.filter(isPhysicalDamageResult);
 
@@ -33,12 +34,12 @@ class PhysicalSadness extends DmgMagic {
       return;
     }
 
-    const effect = this.effectVal();
+    const effect = this.effectVal(ctx);
 
     const totalHit = physicalDamageResults.reduce((sum, result) => sum + result.effect, 0);
-    this.status.effect = effect + (totalHit / physicalDamageResults.length + 1);
+    ctx.status.effect = effect + (totalHit / physicalDamageResults.length + 1);
 
-    effectService.damage(this.context, this);
+    effectService.damage(ctx);
   }
 }
 

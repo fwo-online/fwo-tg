@@ -1,5 +1,5 @@
 import { OrderType } from '@fwo/shared';
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import type { Affect } from '@/arena/Constuructors/interfaces/Affect';
 import CastError from '@/arena/errors/CastError';
 import type { Player } from '@/arena/PlayersService';
@@ -35,35 +35,35 @@ export class CripplingShot extends Skill {
     });
   }
 
-  run() {
-    const { initiator } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator } = ctx;
     const debuffPercent = this.getEffect(initiator);
 
     initiator.affects.addEffect({
       action: this.name,
       initiator,
       value: debuffPercent,
-      onBeforeDamageDeal(ctx, action) {
-        cripplingShot.onBeforeDamageDeal(ctx, action);
+      onBeforeDamageDeal(ctx) {
+        cripplingShot.onBeforeDamageDeal(ctx);
       },
-      onDamageDealt(ctx, action) {
-        cripplingShot.onDamageDealt(ctx, action, this.value);
+      onDamageDealt(ctx) {
+        cripplingShot.onDamageDealt(ctx, this.value);
       },
     });
 
-    this.status.effect = debuffPercent;
-    this.calculateExp();
+    ctx.status.effect = debuffPercent;
+    this.calculateExp(ctx);
   }
 
-  onBeforeDamageDeal(ctx: BaseActionContext, action: BaseAction) {
+  onBeforeDamageDeal(ctx: BaseActionContext) {
     // Сбивает текущую увёртку цели
-    if (action.isOfType('phys') && this.checkWeapon(ctx.initiator)) {
+    if (ctx.action.isOfType('phys') && this.checkWeapon(ctx.initiator)) {
       ctx.target.affects.removeEffectsByAction('dodge');
     }
   }
 
-  onDamageDealt(ctx: BaseActionContext, action: BaseAction, value: number) {
-    if (action.isOfType('phys') && this.checkWeapon(ctx.initiator)) {
+  onDamageDealt(ctx: BaseActionContext, value: number) {
+    if (ctx.action.isOfType('phys') && this.checkWeapon(ctx.initiator)) {
       const { initiator, target } = ctx;
       this.onCast(target, value);
 
@@ -75,8 +75,8 @@ export class CripplingShot extends Skill {
         onCast() {
           cripplingShot.onCast(target, this.value);
         },
-        onBeforeAction(ctx, action, affect) {
-          cripplingShot.onBeforeAction(ctx, action, affect);
+        onBeforeAction(ctx, affect) {
+          cripplingShot.onBeforeAction(ctx, affect);
         },
       });
 
@@ -92,13 +92,13 @@ export class CripplingShot extends Skill {
     target.stats.down('attributes.dex', floatNumber(dex * (value / 100)));
   }
 
-  onBeforeAction(actionCtx: BaseActionContext, action: BaseAction, affect: Affect) {
-    if (action.name === 'dodge') {
-      const { initiator: target, game } = actionCtx;
+  onBeforeAction(ctx: BaseActionContext, affect: Affect) {
+    if (ctx.action.name === 'dodge') {
+      const { initiator: target, game } = ctx;
       const initiator = affect?.initiator;
-      this.createContext(initiator, target, game);
+      const context = this.createContext(initiator, target, game);
 
-      throw new CastError(this.getSuccessResult(this.context));
+      throw new CastError(this.getSuccessResult(context));
     }
   }
 
