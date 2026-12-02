@@ -1,5 +1,5 @@
 import { OrderType } from '@fwo/shared';
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import { floatNumber } from '@/utils/floatNumber';
 import { bold, italic } from '@/utils/formatString';
 import { Skill } from '../Constuructors/SkillConstructor';
@@ -31,25 +31,25 @@ class PiercingShot extends Skill {
     });
   }
 
-  run() {
-    const { initiator } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator } = ctx;
     const penPercent = this.getEffect(initiator);
 
     initiator.affects.addEffect({
       action: this.name,
       initiator,
       value: penPercent,
-      onBeforeDamageDeal(ctx, action) {
-        piercingShot.onBeforeDamageDeal(ctx, action, this.value);
+      onBeforeDamageDeal(ctx) {
+        piercingShot.onBeforeDamageDeal(ctx, this.value);
       },
     });
 
-    this.status.effect = penPercent;
-    this.calculateExp();
+    ctx.status.effect = penPercent;
+    this.calculateExp(ctx);
   }
 
-  onBeforeDamageDeal(ctx: BaseActionContext, action: BaseAction, value: number) {
-    if (action.actionType !== 'phys' || !this.checkWeapon(ctx.initiator)) {
+  onBeforeDamageDeal(ctx: BaseActionContext, value: number) {
+    if (!ctx.action.isOfType('phys') || !this.checkWeapon(ctx.initiator)) {
       return;
     }
 

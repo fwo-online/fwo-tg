@@ -23,10 +23,9 @@ describe('frostTouch', () => {
   });
 
   it('initiator should be hitted by frostTouch', async () => {
-    game.players.players[0].proc = 1;
     game.players.players[0].stats.set('mp', 99);
 
-    frostTouch.cast(game.players.players[0], game.players.players[1], game);
+    frostTouch.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     game.players.players[1].affects.onCast?.(game, frostTouch.name);
 

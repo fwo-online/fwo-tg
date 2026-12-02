@@ -1,8 +1,6 @@
 import { OrderType } from '@fwo/shared';
-import type { BaseAction } from '@/arena/Constuructors/BaseAction';
 import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import type { Affect } from '@/arena/Constuructors/interfaces/Affect';
-import type { ActionType } from '@/arena/Constuructors/types';
 import { bold, italic } from '@/utils/formatString';
 import { Skill } from '../Constuructors/SkillConstructor';
 import type { SuccessArgs } from '../Constuructors/types';
@@ -12,8 +10,6 @@ import type { SuccessArgs } from '../Constuructors/types';
  * Принимает ограниченное число физических атак по союзнику до конца раунда.
  */
 class Help extends Skill {
-  actionType: ActionType = 'skill';
-
   constructor() {
     super({
       name: 'help',
@@ -34,25 +30,25 @@ class Help extends Skill {
     });
   }
 
-  run() {
-    const { initiator, target } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator, target } = ctx;
 
     target.affects.removeEffectsByAction(this.name);
 
     target.affects.addEffect({
       action: this.name,
-      proc: initiator.proc,
+      proc: ctx.proc,
       initiator,
-      onBeforeDamageRecieve(ctx, action, affect) {
-        help.onBeforeDamageRecieve(ctx, action, affect);
+      onBeforeDamageRecieve(ctx, affect) {
+        help.onBeforeDamageRecieve(ctx, affect);
       },
     });
 
-    this.calculateExp();
+    this.calculateExp(ctx);
   }
 
-  onBeforeDamageRecieve(ctx: BaseActionContext, action: BaseAction, affect: Affect) {
-    if (action.actionType !== 'phys') {
+  onBeforeDamageRecieve(ctx: BaseActionContext, affect: Affect) {
+    if (ctx.action.actionType !== 'phys') {
       return;
     }
 

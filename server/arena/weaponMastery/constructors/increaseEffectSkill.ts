@@ -1,27 +1,27 @@
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import { PassiveSkillConstructor } from '@/arena/Constuructors/PassiveSkillConstructor';
 
 abstract class IncreaseEffectSkill extends PassiveSkillConstructor {
   abstract weaponTypes: string[];
 
-  run() {
-    this.params.initiator.affects.addPassive({
+  run(ctx: BaseActionContext) {
+    ctx.initiator.affects.addPassive({
       action: this.name,
-      initiator: this.params.initiator,
+      initiator: ctx.initiator,
       value: 0,
-      onBeforeDamageDeal: (ctx, action) => {
-        this.onBeforeDamageDeal(ctx, action);
+      onBeforeDamageDeal: (ctx) => {
+        this.onBeforeDamageDeal(ctx);
       },
     });
   }
 
-  onBeforeDamageDeal(ctx: BaseActionContext, action: BaseAction) {
-    if (action.actionType !== 'phys') {
+  onBeforeDamageDeal(ctx: BaseActionContext) {
+    if (ctx.action.actionType !== 'phys') {
       return;
     }
 
-    const { initiator, target, game } = ctx.params;
-    this.createContext(initiator, target, game);
+    const { initiator, target, game } = ctx;
+    const context = this.createContext(initiator, target, game);
     if (!this.isActive(ctx.initiator)) {
       return;
     }
@@ -36,7 +36,7 @@ abstract class IncreaseEffectSkill extends PassiveSkillConstructor {
 
     ctx.status.effect *= 1 + this.getEffect(ctx) / 100;
 
-    ctx.addAffect(this, this.context);
+    ctx.addAffect(this, context);
   }
 }
 

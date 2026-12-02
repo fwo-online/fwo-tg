@@ -1,5 +1,5 @@
 import { type ActionType, OrderType } from '@fwo/shared';
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import type { MagicArgs } from '@/arena/Constuructors/MagicConstructor';
 import { CommonMagic } from '../Constuructors/CommonMagicConstructor';
 import type { Affect } from '../Constuructors/interfaces/Affect';
@@ -11,7 +11,7 @@ import type { Affect } from '../Constuructors/interfaces/Affect';
 
 const actionTypes: ActionType[] = ['phys'];
 
-const params: MagicArgs = Object.freeze({
+const params = Object.freeze<MagicArgs>({
   name: 'madness',
   displayName: 'Безумие',
   desc: 'Заставляет цель атаковать саму себя',
@@ -29,26 +29,26 @@ const params: MagicArgs = Object.freeze({
 });
 
 class Madness extends CommonMagic {
-  run() {
-    const { initiator, target } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator, target, proc } = ctx;
     target.affects.addEffect({
       action: this.name,
       initiator,
-      proc: initiator.proc,
-      onBeforeDamageDeal(ctx, action, affect) {
-        return madness.onBeforeDamageDeal(ctx, action, affect);
+      proc,
+      onBeforeDamageDeal(ctx, affect) {
+        return madness.onBeforeDamageDeal(ctx, affect);
       },
     });
   }
 
-  onBeforeDamageDeal(ctx: BaseActionContext, action: BaseAction, affect: Affect) {
-    if (!actionTypes.includes(action.actionType)) {
+  onBeforeDamageDeal(ctx: BaseActionContext, affect: Affect) {
+    if (!ctx.action.isOfType(...actionTypes)) {
       return;
     }
 
-    const { initiator, game } = ctx.params;
+    const { initiator, game } = ctx;
 
-    ctx.params.target = initiator;
+    ctx.overrideTarget(initiator);
 
     ctx.addAffect(this, this.createContext(affect.initiator, initiator, game));
   }

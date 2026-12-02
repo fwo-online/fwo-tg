@@ -38,27 +38,24 @@ describe('shieldBlock', () => {
   });
 
   it('should block attack if target has less attrs', async () => {
-    game.players.players[0].proc = 1;
-
     expect(game.players.players[1].stats.val('magic.defence')).toBe(3);
-    shieldBlock.cast(game.players.players[1], game.players.players[1], game);
+    shieldBlock.cast(game.players.players[1], game.players.players[1], game, { proc: 1 });
 
     expect(game.players.players[1].stats.val('magic.defence')).toBe(13.67);
-    arena.actions.attack.cast(game.players.players[0], game.players.players[1], game);
+    arena.actions.attack.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     expect(game.players.players[1].stats.val('magic.defence')).toBe(4.87);
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });
 
   it('should breack block with multiple attacks', async () => {
-    game.players.players[0].proc = 1;
     expect(game.players.players[1].stats.val('magic.defence')).toBe(3);
 
-    shieldBlock.cast(game.players.players[1], game.players.players[1], game);
+    shieldBlock.cast(game.players.players[1], game.players.players[1], game, { proc: 1 });
 
-    arena.actions.attack.cast(game.players.players[0], game.players.players[1], game);
-    arena.actions.attack.cast(game.players.players[0], game.players.players[1], game);
-    arena.actions.attack.cast(game.players.players[0], game.players.players[1], game);
+    arena.actions.attack.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
+    arena.actions.attack.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
+    arena.actions.attack.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     expect(game.players.players[1].stats.val('magic.defence')).toBe(3);
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();

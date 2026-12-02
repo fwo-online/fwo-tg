@@ -1,4 +1,5 @@
 import { OrderType } from '@fwo/shared';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import { CommonMagic } from '@/arena/Constuructors/CommonMagicConstructor';
 import type { MagicArgs } from '@/arena/Constuructors/MagicConstructor';
 import type { SuccessArgs } from '@/arena/Constuructors/types';
@@ -9,7 +10,7 @@ import { bold, italic } from '@/utils/formatString';
  * Сон
  * Основное описание магии общее требовани есть в конструкторе
  */
-const params: MagicArgs = Object.freeze({
+const params = Object.freeze<MagicArgs>({
   name: 'sleep',
   displayName: 'Усыпление',
   desc: 'Цель засыпает магическим сном и не может: атаковать, лечить, защищать, использовать скиллы',
@@ -27,19 +28,19 @@ const params: MagicArgs = Object.freeze({
 });
 
 class Sleep extends CommonMagic {
-  run() {
-    const { initiator, target } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator, target, proc } = ctx;
 
     target.affects.addLongEffect({
       action: asleep.name,
       duration: initiator.stats.val('spellLength'),
-      proc: initiator.proc,
+      proc,
       initiator,
-      onBeforeAction(ctx, action, affect) {
-        asleep.onBeforeAction(ctx, action, affect);
+      onBeforeAction(ctx, affect) {
+        asleep.onBeforeAction(ctx, affect);
       },
-      onDamageReceived(ctx, action) {
-        asleep.onDamageReceived(ctx, action);
+      onDamageReceived(ctx) {
+        asleep.onDamageReceived(ctx);
       },
     });
   }

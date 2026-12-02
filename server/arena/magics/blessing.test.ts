@@ -30,11 +30,10 @@ describe('blessing', () => {
   });
 
   it("should increase target's attack and defence", () => {
-    game.players.players[0].proc = 1;
     expect(game.players.players[1].stats.val('phys.attack')).toMatchSnapshot();
     expect(game.players.players[1].stats.val('phys.defence')).toMatchSnapshot();
 
-    blessing.cast(game.players.players[0], game.players.players[1], game);
+    blessing.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     expect(game.players.players[1].stats.val('phys.attack')).toMatchSnapshot();
     expect(game.players.players[1].stats.val('phys.defence')).toMatchSnapshot();
@@ -43,10 +42,9 @@ describe('blessing', () => {
   });
 
   it('should apply long effect if magic level is enough', () => {
-    game.players.players[0].proc = 1;
     game.players.players[0].magics.blessing = 3;
 
-    blessing.cast(game.players.players[0], game.players.players[1], game);
+    blessing.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     expect(game.players.players[1].affects.getEffectsByAction('blessing')).toHaveLength(1);
   });

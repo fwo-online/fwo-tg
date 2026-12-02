@@ -1,5 +1,5 @@
 import { OrderType } from '@fwo/shared';
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import { Skill } from '../Constuructors/SkillConstructor';
 import CastError from '../errors/CastError';
 
@@ -27,8 +27,8 @@ class Disarm extends Skill {
     });
   }
 
-  run() {
-    const { initiator, target } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator, target } = ctx;
     const effect = this.getEffect(initiator) || 1;
     // изменяем
     const iDex = initiator.stats.val('attributes.dex') * effect;
@@ -37,23 +37,23 @@ class Disarm extends Skill {
       target.affects.addEffect({
         action: this.name,
         initiator,
-        onBeforeDamageDeal(ctx, action) {
-          disarm.onBeforeDamageDeal(ctx, action);
+        onBeforeDamageDeal(ctx) {
+          disarm.onBeforeDamageDeal(ctx);
         },
       });
 
-      this.calculateExp();
+      this.calculateExp(ctx);
     } else {
       throw new CastError('SKILL_FAIL');
     }
   }
 
-  onBeforeDamageDeal(ctx: BaseActionContext, action: BaseAction) {
-    if (!action.isOfType('phys')) {
+  onBeforeDamageDeal(ctx: BaseActionContext) {
+    if (!ctx.action.isOfType('phys')) {
       return;
     }
 
-    const { initiator: target, game } = ctx.params;
+    const { initiator: target, game } = ctx;
     const effect = target.affects.getEffectsByAction(this.name);
 
     throw new CastError(

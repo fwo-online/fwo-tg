@@ -34,33 +34,30 @@ describe('disarm', () => {
   });
 
   it('target should be disarmed if initiator has more dex', async () => {
-    game.players.players[0].proc = 1;
     game.players.players[1].stats.set('attributes.dex', 9999);
 
-    disarm.cast(game.players.players[1], game.players.players[0], game);
-    attack.cast(game.players.players[0], game.players.players[1], game);
+    disarm.cast(game.players.players[1], game.players.players[0], game, { proc: 1 });
+    attack.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });
 
   it('target should not be disarmed if initiator has less dex', async () => {
-    game.players.players[0].proc = 1;
     game.players.players[0].stats.set('attributes.dex', 9999);
 
-    disarm.cast(game.players.players[1], game.players.players[0], game);
-    attack.cast(game.players.players[0], game.players.players[1], game);
+    disarm.cast(game.players.players[1], game.players.players[0], game, { proc: 1 });
+    attack.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });
 
   it('should handle several casters', async () => {
-    game.players.players[0].proc = 1;
     game.players.players[1].stats.set('attributes.dex', 9999);
     game.players.players[2].stats.set('attributes.dex', 9999);
 
-    disarm.cast(game.players.players[1], game.players.players[0], game);
-    disarm.cast(game.players.players[2], game.players.players[0], game);
-    attack.cast(game.players.players[0], game.players.players[1], game);
+    disarm.cast(game.players.players[1], game.players.players[0], game, { proc: 1 });
+    disarm.cast(game.players.players[2], game.players.players[0], game, { proc: 1 });
+    attack.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });

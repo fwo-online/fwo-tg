@@ -26,9 +26,7 @@ describe('chainLightning', () => {
   });
 
   it('should hit 5 targets', () => {
-    game.players.players[0].proc = 1;
-
-    chainLightning.cast(game.players.players[0], game.players.players[1], game);
+    chainLightning.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     expect(game.players.players.map((player) => player.stats.val('hp'))).toMatchSnapshot();
     expect(game.players.players[0].stats.val('exp')).toMatchSnapshot();
@@ -37,9 +35,8 @@ describe('chainLightning', () => {
 
   it('should hit 4 targets', () => {
     game.players.players[0].magics = { chainLightning: 2 };
-    game.players.players[0].proc = 1;
 
-    chainLightning.cast(game.players.players[0], game.players.players[1], game);
+    chainLightning.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     expect(game.players.players.map((player) => player.stats.val('hp'))).toMatchSnapshot();
     expect(game.players.players[0].stats.val('exp')).toMatchSnapshot();
@@ -48,9 +45,8 @@ describe('chainLightning', () => {
 
   it('should hit 3 targets', () => {
     game.players.players[0].magics = { chainLightning: 1 };
-    game.players.players[0].proc = 1;
 
-    chainLightning.cast(game.players.players[0], game.players.players[1], game);
+    chainLightning.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     expect(game.players.players.map((player) => player.stats.val('hp'))).toMatchSnapshot();
     expect(game.players.players[0].stats.val('exp')).toMatchSnapshot();
@@ -59,9 +55,8 @@ describe('chainLightning', () => {
 
   it('should hit 3 targets without clan', () => {
     game.players.players[0].magics = { chainLightning: 1 };
-    game.players.players[0].proc = 1;
 
-    chainLightning.cast(game.players.players[0], game.players.players[8], game);
+    chainLightning.cast(game.players.players[0], game.players.players[8], game, { proc: 1 });
 
     expect(game.players.players.map((player) => player.stats.val('hp'))).toMatchSnapshot();
     expect(game.players.players[0].stats.val('exp')).toMatchSnapshot();

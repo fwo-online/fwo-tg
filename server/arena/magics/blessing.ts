@@ -1,4 +1,5 @@
 import { OrderType } from '@fwo/shared';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import { LongMagic } from '@/arena/Constuructors/LongMagicConstructor';
 import type { MagicArgs } from '@/arena/Constuructors/MagicConstructor';
 import { bold } from '@/utils/formatString';
@@ -29,30 +30,33 @@ const params = Object.freeze<MagicArgs>({
 });
 
 class Blessing extends CommonMagic {
-  run() {
-    const { initiator, target, game } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator, target, game } = ctx;
     const magicLvl = initiator.getMagicLevel(this.name);
 
     if (magicLvl >= longLevel) {
       target.affects.addLongEffect({
         action: this.name,
         duration: initiator.stats.val('spellLength'),
-        proc: initiator.proc,
+        proc: ctx.proc,
         initiator,
-        onCast(game, affect) {
-          blessingEffect.castLongEffect(initiator, target, game, affect);
+        onCast(game) {
+          blessingEffect.cast(initiator, target, game, {
+            duration: this.duration,
+            proc: this.proc,
+          });
         },
       });
     } else {
-      blessingEffect.cast(initiator, target, game);
+      blessingEffect.cast(initiator, target, game, { proc: ctx.proc });
     }
   }
 }
 
 class BlessingEffect extends LongMagic {
-  run() {
-    const { target } = this.params;
-    const value = this.effectVal();
+  run(ctx: BaseActionContext) {
+    const { target } = ctx;
+    const value = this.effectVal(ctx);
     target.stats.up('phys.attack', value);
     target.stats.up('phys.defence', value);
   }

@@ -1,6 +1,7 @@
-import { OrderType } from '@fwo/shared';
+import { EffectType, OrderType } from '@fwo/shared';
 import { shuffle } from 'es-toolkit';
 import { times } from 'es-toolkit/compat';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import { effectService } from '@/arena/EffectService';
 import { AoeDmgMagic } from '../Constuructors/AoeDmgMagicConstructor';
 import MiscService from '../MiscService';
@@ -24,14 +25,14 @@ class FireBall extends AoeDmgMagic {
       magType: 'bad',
       chance: [95, 95, 95],
       effect: ['1d3+5', '1d3+6', '1d3+7'],
-      dmgType: 'fire',
+      dmgType: EffectType.Fire,
       profList: ['m'],
       branches: ['elements'],
     });
   }
 
-  getTargets(): Player[] {
-    const { target, game } = this.params;
+  getTargets(ctx: BaseActionContext): Player[] {
+    const { target, game } = ctx;
 
     if (!target.clan) {
       return [target];
@@ -46,21 +47,21 @@ class FireBall extends AoeDmgMagic {
     return targetAllies;
   }
 
-  run(): void {
-    const { initiator, game } = this.context;
-    this.status.effect = this.effectVal();
-    effectService.damage(this.context, this);
+  run(ctx: BaseActionContext): void {
+    const { initiator } = ctx;
+    ctx.status.effect = this.effectVal(ctx);
+    effectService.damage(ctx);
 
-    const targets = this.getTargets();
+    const targets = this.getTargets(ctx);
 
     times(this.bounces).forEach((value) => {
       const target = targets[value % targets.length];
-      const context = this.context.cloneWith(target);
-      context.status.effect = this.aoeEffectVal({ initiator, target, game });
+      const context = ctx.cloneWith(target);
+      context.status.effect = this.aoeEffectVal(context);
 
-      const val = effectService.rawDamage(context, this);
+      const val = effectService.rawDamage(context);
 
-      this.status.expArr.push({
+      ctx.status.expArr.push({
         initiator,
         target,
         val,
@@ -69,9 +70,9 @@ class FireBall extends AoeDmgMagic {
     });
   }
 
-  aoeEffectVal({ initiator, target, game } = this.params): number {
-    const effect = MiscService.dice(this.aoeEffect) * initiator.proc;
-    return this.modifyEffect(effect, { initiator, target, game });
+  aoeEffectVal(ctx: BaseActionContext): number {
+    const effect = MiscService.dice(this.aoeEffect) * ctx.proc;
+    return this.modifyEffect(effect, ctx);
   }
 }
 

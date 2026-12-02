@@ -1,5 +1,5 @@
 import { OrderType } from '@fwo/shared';
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import { effectService } from '@/arena/EffectService';
 import type { Affect } from '../Constuructors/interfaces/Affect';
 import PhysConstructor from '../Constuructors/PhysConstructor';
@@ -22,30 +22,30 @@ class Attack extends PhysConstructor {
   /**
    * Кастомный обработчик атаки
    */
-  run() {
-    const { initiator, target } = this.context;
+  run(ctx: BaseActionContext) {
+    const { initiator, target } = ctx;
 
     target.affects.addEffect({
       action: this.name,
       initiator,
-      value: this.status.effect,
-      onBeforeAction(ctx, action, affect) {
-        attack.onBeforeAction(ctx, action, affect);
+      value: ctx.status.effect,
+      onBeforeAction(ctx, affect) {
+        attack.onBeforeAction(ctx, affect);
       },
     });
 
-    effectService.damage(this.context, this);
+    effectService.damage(ctx);
   }
 
-  onBeforeAction(ctx: BaseActionContext, action: BaseAction, affect: Affect) {
-    if (action.actionType !== 'heal') {
+  onBeforeAction(ctx: BaseActionContext, affect: Affect) {
+    if (ctx.action.actionType !== 'heal') {
       return;
     }
 
     const { initiator, game } = ctx;
-    this.createContext(affect.initiator, initiator, game);
+    const context = this.createContext(affect.initiator, initiator, game);
 
-    throw new CastError(this.getSuccessResult(this.context));
+    throw new CastError(this.getSuccessResult(context));
   }
 }
 

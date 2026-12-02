@@ -30,21 +30,19 @@ describe('parry', () => {
   });
 
   it('target should parry attack if initiator has more dex', async () => {
-    game.players.players[0].proc = 1;
     game.players.players[1].stats.set('attributes.dex', 9999);
 
-    parry.cast(game.players.players[1], game.players.players[1], game);
-    attack.cast(game.players.players[0], game.players.players[1], game);
+    parry.cast(game.players.players[1], game.players.players[1], game, { proc: 1 });
+    attack.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });
 
   it('target should not parry attack if target has more dex', async () => {
-    game.players.players[0].proc = 1;
     game.players.players[0].stats.set('attributes.dex', 9999);
 
-    parry.cast(game.players.players[1], game.players.players[1], game);
-    attack.cast(game.players.players[0], game.players.players[1], game);
+    parry.cast(game.players.players[1], game.players.players[1], game, { proc: 1 });
+    attack.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });

@@ -25,18 +25,19 @@ describe('momentum', () => {
     ]);
 
     const [archer, enemy] = game.players.players;
-    archer.proc = 1;
     archer.stats.set('en', 10);
 
     // 1st attack: restores energy and adds 1st stack
-    attack.cast(archer, enemy, game);
+    attack.cast(archer, enemy, game, { proc: 1 });
 
     expect(archer.stats.val('en')).toBe(12); // 10 + 2
-    const stackEffect = archer.affects.getEffectsByAction('momentum').find((a) => a.type === 'effect');
+    const stackEffect = archer.affects
+      .getEffectsByAction('momentum')
+      .find((a) => a.type === 'effect');
     expect(stackEffect?.value).toBe(1);
 
     // 2nd attack: gets damage bonus and adds 2nd stack
-    attack.cast(archer, enemy, game);
+    attack.cast(archer, enemy, game, { proc: 1 });
     expect(archer.stats.val('en')).toBe(14); // 12 + 2
     expect(stackEffect?.value).toBe(2);
 

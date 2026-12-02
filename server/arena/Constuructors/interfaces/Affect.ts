@@ -1,13 +1,12 @@
 import type { ActionKey } from '@/arena/ActionService';
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import type { BreaksMessage, SuccessArgs } from '@/arena/Constuructors/types';
 import type GameService from '@/arena/GameService';
 import type { Player } from '@/arena/PlayersService';
 
-type BaseAffectHook = (ctx: BaseActionContext, action: BaseAction, affect: Affect) => void;
+type BaseAffectHook = (ctx: BaseActionContext, affect: Affect) => void;
 type BaseAffectHookWithResult = (
   ctx: BaseActionContext,
-  action: BaseAction,
   affect: Affect,
 ) => void | SuccessArgs | SuccessArgs[];
 
@@ -27,7 +26,6 @@ type BaseAffect = {
   onBeforeHealDeal?: BaseAffectHook;
   onCastFail?: (
     ctx: BaseActionContext,
-    action: BaseAction,
     reason: SuccessArgs | SuccessArgs[] | BreaksMessage,
   ) => void | SuccessArgs | SuccessArgs[] | boolean;
   onAfterCast?: BaseAffectHook;

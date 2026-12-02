@@ -1,4 +1,4 @@
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import { PassiveSkillConstructor } from '@/arena/Constuructors/PassiveSkillConstructor';
 import type { SuccessArgs } from '@/arena/Constuructors/types';
 import { bold, brackets, italic } from '@/utils/formatString';
@@ -24,20 +24,20 @@ class SurvivalInstinct extends PassiveSkillConstructor {
     });
   }
 
-  run() {
-    const { initiator } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator } = ctx;
 
     initiator.affects.addPassive({
       action: this.name,
       initiator,
       value: 0,
-      onBeforeDamageRecieve(ctx, action) {
-        survivalInstinct.onBeforeDamageRecieve(ctx, action);
+      onBeforeDamageRecieve(ctx) {
+        survivalInstinct.onBeforeDamageRecieve(ctx);
       },
     });
   }
 
-  onBeforeDamageRecieve(ctx: BaseActionContext, _action: BaseAction) {
+  onBeforeDamageRecieve(ctx: BaseActionContext) {
     const target = ctx.target;
     const maxHp = target.stats.val('base.hp');
     const curHp = target.stats.val('hp');
@@ -46,12 +46,12 @@ class SurvivalInstinct extends PassiveSkillConstructor {
       return;
     }
 
-    this.createContext(target, target, ctx.game);
-    if (!this.isActive(this.context.initiator)) {
+    const context = this.createContext(target, target, ctx.game);
+    if (!this.isActive(context.initiator)) {
       return;
     }
 
-    const reduction = this.getEffect(this.context);
+    const reduction = this.getEffect(context);
     ctx.status.effect = Math.max(1, Math.round(ctx.status.effect * (1 - reduction / 100)));
   }
 

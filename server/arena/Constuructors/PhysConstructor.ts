@@ -1,5 +1,6 @@
 import { type ActionType, EffectType, values } from '@fwo/shared';
-import { BaseAction } from '@/arena/Constuructors/BaseAction';
+import { BaseAction, type BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContextOptions } from '@/arena/Constuructors/BaseActionContext';
 import { floatNumber } from '@/utils/floatNumber';
 import CastError from '../errors/CastError';
 import type GameService from '../GameService';
@@ -36,50 +37,49 @@ export default abstract class PhysConstructor extends BaseAction {
    * @param target Объект цели
    * @param game Объект игры
    */
-  cast(initiator: Player, target: Player, game: GameService) {
-    this.createContext(initiator, target, game);
+  cast(initiator: Player, target: Player, game: GameService, options: BaseActionContextOptions) {
+    const ctx = this.createContext(initiator, target, game, options);
 
     try {
-      this.fitsCheck();
-      this.calculateHit();
+      this.fitsCheck(ctx);
+      this.calculateHit(ctx);
 
-      this.onBeforeRun();
-      this.run(initiator, target, game);
-      this.calculateExp();
+      this.onBeforeRun(ctx);
+      this.run(ctx);
+      this.calculateExp(ctx);
 
-      this.next();
+      this.next(ctx);
     } catch (e) {
-      this.handleCastError(e);
+      this.handleCastError(ctx, e);
     }
+
+    return ctx;
   }
 
   /**
    * Проверка флагов влияющих на физический урон
    */
-  fitsCheck() {
-    const { initiator } = this.context;
-    if (!initiator.weapon.hasWeapon()) {
+  fitsCheck(ctx: BaseActionContext) {
+    if (!ctx.initiator.weapon.hasWeapon()) {
       throw new CastError('NO_WEAPON');
     }
   }
 
-  calculateHit() {
-    const { initiator } = this.context;
-
-    const hit = initiator.stats.val('hit');
+  calculateHit(ctx: BaseActionContext) {
+    const hit = ctx.initiator.stats.val('hit');
 
     values(EffectType).forEach((effectType) => {
       const minMax = hit[effectType];
       if (minMax && (minMax.min > 0 || minMax.max > 0)) {
         const hit = MiscService.randFloat(minMax.min ?? 0, minMax.max ?? 0);
-        const effect = floatNumber(hit * initiator.proc);
+        const effect = floatNumber(hit * ctx.proc);
 
-        this.status.setEffectPart(effectType, effect);
+        ctx.status.setEffectPart(effectType, effect);
       }
     });
   }
 
-  getEffectExp({ initiator, target } = this.context, effect: number) {
+  getEffectExp({ initiator, target }: BaseActionContext, effect: number) {
     const effects = initiator.affects.getEffectsByAction('glitch');
     if (initiator.isAlly(target) && !effects.length) {
       return 0;
@@ -91,7 +91,7 @@ export default abstract class PhysConstructor extends BaseAction {
   /**
    * Рассчитываем полученный exp
    */
-  calculateExp(context = this.context) {
-    this.status.exp = this.getEffectExp(context, this.status.effect);
+  calculateExp(ctx: BaseActionContext) {
+    ctx.status.exp = this.getEffectExp(ctx, ctx.status.effect);
   }
 }

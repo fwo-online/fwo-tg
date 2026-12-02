@@ -1,4 +1,5 @@
-import { OrderType } from '@fwo/shared';
+import { EffectType, OrderType } from '@fwo/shared';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import { effectService } from '@/arena/EffectService';
 import { DmgMagic } from '../Constuructors/DmgMagicConstructor';
 
@@ -18,7 +19,7 @@ class Blessing extends DmgMagic {
       orderType: OrderType.All,
       aoeType: 'target',
       magType: 'bad',
-      dmgType: 'physical',
+      dmgType: EffectType.Physical,
       chance: [92, 94, 95],
       effect: ['1d4', '1d5+2', '1d6+3'],
       profList: ['p'],
@@ -26,14 +27,14 @@ class Blessing extends DmgMagic {
     });
   }
 
-  run() {
-    const { initiator, target } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator, target } = ctx;
 
     const targetHp = target.stats.val('hp');
     const maxDamage = Math.max(targetHp - minimumTargetHeath, 0);
 
-    this.status.effect = Math.min(this.effectVal(), maxDamage);
-    const value = effectService.damage(this.context, this);
+    ctx.status.effect = Math.min(this.effectVal(ctx), maxDamage);
+    const value = effectService.damage(ctx);
 
     initiator.stats.up('mp', value * damageToManaMultiplier);
   }

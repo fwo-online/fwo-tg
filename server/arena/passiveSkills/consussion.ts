@@ -1,4 +1,3 @@
-import type { BaseAction } from '@/arena/Constuructors/BaseAction';
 import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import { PassiveSkillConstructor } from '@/arena/Constuructors/PassiveSkillConstructor';
 import { stun } from '@/arena/effects';
@@ -17,21 +16,21 @@ class Consussion extends PassiveSkillConstructor {
     });
   }
 
-  run() {
-    const { initiator } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator } = ctx;
 
     initiator.affects.addPassive({
       action: consussion.name,
       initiator,
       value: 0,
-      onDamageDealt(ctx, action) {
-        consussion.onDamageDealt(ctx, action);
+      onDamageDealt(ctx) {
+        consussion.onDamageDealt(ctx);
       },
     });
   }
 
-  onDamageDealt(ctx: BaseActionContext, action: BaseAction) {
-    if (!this.canTrigger(ctx, action)) {
+  onDamageDealt(ctx: BaseActionContext) {
+    if (!this.canTrigger(ctx)) {
       return;
     }
 
@@ -40,12 +39,12 @@ class Consussion extends PassiveSkillConstructor {
     target.affects.addEffect({
       action: stun.name,
       initiator,
-      onBeforeAction(ctx, action, affect) {
-        stun.onBeforeAction(ctx, action, affect);
+      onBeforeAction(ctx, affect) {
+        stun.onBeforeAction(ctx, affect);
       },
     });
 
-    ctx.addAffect(this, this.context);
+    ctx.addAffect(this, ctx.clone());
   }
 }
 

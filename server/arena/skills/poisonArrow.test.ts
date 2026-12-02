@@ -25,13 +25,12 @@ describe('poisonArrow', () => {
 
   it('should buff next ranged attack with acid and apply poison DoT effect', () => {
     const [p1, p2] = game.players.players;
-    p1.proc = 1;
     p1.stats.set('en', 50);
     p2.stats.set('hp', 100);
 
     const initialHp = p2.stats.val('hp');
-    poisonArrow.cast(p1, p1, game);
-    attack.cast(p1, p2, game);
+    poisonArrow.cast(p1, p1, game, { proc: 1 });
+    attack.cast(p1, p2, game, { proc: 1 });
 
     expect(p2.stats.val('hp')).toBeLessThan(initialHp);
     const effects = p2.affects.getEffectsByAction('poison');

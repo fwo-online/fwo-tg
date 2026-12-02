@@ -1,5 +1,5 @@
 import { OrderType } from '@fwo/shared';
-import { BaseAction } from '@/arena/Constuructors/BaseAction';
+import { BaseAction, type BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import type { ActionType } from '../Constuructors/types';
 import type Game from '../GameService';
 import type { Player } from '../PlayersService';
@@ -25,16 +25,17 @@ class Regeneration extends BaseAction {
    */
   // eslint-disable-next-line class-methods-use-this
   cast(initiator: Player, target: Player, game: Game) {
-    this.createContext(initiator, target, game);
-    this.run(initiator, target, game);
+    const ctx = this.createContext(initiator, target, game);
+    this.run(ctx);
+    return ctx;
   }
 
-  run(initiator: Player, _target: Player, _game: Game) {
+  run({ initiator, proc }: BaseActionContext) {
     if (initiator.prof === 'l' || initiator.prof === 'w') {
-      const val = initiator.stats.val('regen.en') * initiator.proc; // размер восстан
+      const val = initiator.stats.val('regen.en') * proc; // размер восстан
       initiator.stats.up('en', Math.min(val, initiator.stats.val('base.en')));
     } else {
-      const val = initiator.stats.val('regen.mp') * initiator.proc; // размер восстан
+      const val = initiator.stats.val('regen.mp') * proc; // размер восстан
       initiator.stats.up('mp', Math.min(val, initiator.stats.val('base.mp')));
     }
   }

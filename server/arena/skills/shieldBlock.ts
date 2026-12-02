@@ -1,5 +1,5 @@
 import { OrderType } from '@fwo/shared';
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import type { Affect } from '@/arena/Constuructors/interfaces/Affect';
 import CastError from '@/arena/errors/CastError';
 import { floatNumber } from '@/utils/floatNumber';
@@ -37,8 +37,8 @@ class ShieldBlock extends Skill {
     });
   }
 
-  run() {
-    const { initiator } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator } = ctx;
     const initiatorSkillLvl = initiator.skills[this.name];
     const shield = initiator.offHand.item;
     if (!shield || !initiator.offHand.isOfType(shieldTypes)) {
@@ -50,21 +50,21 @@ class ShieldBlock extends Skill {
     const con = initiator.stats.val('attributes.con');
     const value = (0.3 * str + 0.7 * con + 0.25 * shield.phys.defence) * effect;
 
-    this.status.effect = floatNumber(value);
-    initiator.stats.up('magic.defence', this.status.effect);
+    ctx.status.effect = floatNumber(value);
+    initiator.stats.up('magic.defence', ctx.status.effect);
 
     initiator.affects.addEffect({
       action: this.name,
       initiator,
-      value: this.status.effect,
-      onBeforeDamageRecieve(ctx, action, affect) {
-        shieldBlock.onBeforeDamageRecieve(ctx, action, affect);
+      value: ctx.status.effect,
+      onBeforeDamageRecieve(ctx, affect) {
+        shieldBlock.onBeforeDamageRecieve(ctx, affect);
       },
     });
   }
 
-  onBeforeDamageRecieve(ctx: BaseActionContext, action: BaseAction, affect: Affect) {
-    if (action.actionType !== 'phys') {
+  onBeforeDamageRecieve(ctx: BaseActionContext, affect: Affect) {
+    if (ctx.action.actionType !== 'phys') {
       return;
     }
 
@@ -74,11 +74,11 @@ class ShieldBlock extends Skill {
     }
 
     const { initiator, target, game } = ctx;
-    this.createContext(target, initiator, game);
+    const context = this.createContext(target, initiator, game);
 
     const str = initiator.stats.val('attributes.str');
     const con = initiator.stats.val('attributes.con');
-    const value = (0.7 * str + 0.3 * con) * initiator.proc;
+    const value = (0.7 * str + 0.3 * con) * ctx.proc;
 
     if (value < affect.value) {
       target.stats.down('magic.defence', value);
@@ -88,9 +88,9 @@ class ShieldBlock extends Skill {
       target.affects.removeEffectsByAction(this.name);
     }
 
-    this.calculateExp();
+    this.calculateExp(context);
 
-    throw new CastError(this.getSuccessResult(this.context));
+    throw new CastError(this.getSuccessResult(context));
   }
 
   customMessage(args: SuccessArgs) {

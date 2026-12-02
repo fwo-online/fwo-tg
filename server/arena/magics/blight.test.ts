@@ -30,16 +30,11 @@ describe('blight', () => {
   });
 
   it('should hit percentage damage', () => {
-    game.players.players[0].proc = 1;
-
-    blight.cast(game.players.players[0], game.players.players[1], game);
+    blight.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     const effects = game.players.players[1].affects.getEffectsByAction(blight.name);
     expect(effects).toHaveLength(1);
-    effects[0].onCast?.(
-      game,
-      effects[0],
-    );
+    effects[0].onCast?.(game, effects[0]);
 
     expect(game.players.players[1].stats.val('hp')).toMatchSnapshot();
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();

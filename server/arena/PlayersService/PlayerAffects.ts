@@ -1,5 +1,5 @@
 import type { ActionKey } from '@/arena/ActionService';
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import type { Affect, Effect, LongEffect, Passive } from '@/arena/Constuructors/interfaces/Affect';
 import type { BreaksMessage, SuccessArgs } from '@/arena/Constuructors/types';
 import { isCastError } from '@/arena/errors/CastError';
@@ -86,39 +86,39 @@ export class PlayerAffects {
     }
   }
 
-  onBeforeDamageDeal(ctx: BaseActionContext, action: BaseAction) {
+  onBeforeDamageDeal(ctx: BaseActionContext) {
     for (const affect of this.iterateAffects()) {
-      affect.onBeforeDamageDeal?.(ctx, action, affect);
+      affect.onBeforeDamageDeal?.(ctx, affect);
     }
   }
 
-  onBeforeDamageRecieve(ctx: BaseActionContext, action: BaseAction) {
+  onBeforeDamageRecieve(ctx: BaseActionContext) {
     for (const affect of this.iterateAffects(() => ctx.target.affects)) {
-      affect.onBeforeDamageRecieve?.(ctx, action, affect);
+      affect.onBeforeDamageRecieve?.(ctx, affect);
     }
   }
 
-  onDamageReceived(ctx: BaseActionContext, action: BaseAction) {
+  onDamageReceived(ctx: BaseActionContext) {
     for (const affect of this.iterateAffects()) {
-      affect.onDamageReceived?.(ctx, action, affect);
+      affect.onDamageReceived?.(ctx, affect);
     }
   }
 
-  onDamageDealt(ctx: BaseActionContext, action: BaseAction) {
+  onDamageDealt(ctx: BaseActionContext) {
     for (const affect of this.iterateAffects()) {
-      affect.onDamageDealt?.(ctx, action, affect);
+      affect.onDamageDealt?.(ctx, affect);
     }
   }
 
-  onBeforeAction(ctx: BaseActionContext, action: BaseAction) {
+  onBeforeAction(ctx: BaseActionContext) {
     for (const affect of this.iterateAffects()) {
-      this.withOnCastFail(() => affect.onBeforeAction?.(ctx, action, affect), ctx, action);
+      this.withOnCastFail(() => affect.onBeforeAction?.(ctx, affect), ctx);
     }
   }
 
-  onBeforeHealDeal(ctx: BaseActionContext, action: BaseAction) {
+  onBeforeHealDeal(ctx: BaseActionContext) {
     for (const affect of this.iterateAffects()) {
-      affect.onBeforeHealDeal?.(ctx, action, affect);
+      affect.onBeforeHealDeal?.(ctx, affect);
     }
   }
 
@@ -130,13 +130,9 @@ export class PlayerAffects {
     }
   }
 
-  onCastFail(
-    ctx: BaseActionContext,
-    action: BaseAction,
-    reason: SuccessArgs | SuccessArgs[] | BreaksMessage,
-  ) {
+  onCastFail(ctx: BaseActionContext, reason: SuccessArgs | SuccessArgs[] | BreaksMessage) {
     for (const affect of this.iterateAffects()) {
-      const result = affect.onCastFail?.(ctx, action, reason);
+      const result = affect.onCastFail?.(ctx, reason);
       if (result) {
         return true;
       }
@@ -145,17 +141,17 @@ export class PlayerAffects {
     return false;
   }
 
-  onAfterCast(ctx: BaseActionContext, action: BaseAction) {
+  onAfterCast(ctx: BaseActionContext) {
     for (const affect of this.iterateAffects()) {
-      affect.onAfterCast?.(ctx, action, affect);
+      affect.onAfterCast?.(ctx, affect);
     }
   }
 
-  withOnCastFail(fn: () => void, ctx: BaseActionContext, action: BaseAction) {
+  withOnCastFail(fn: () => void, ctx: BaseActionContext) {
     try {
       fn();
     } catch (e) {
-      if (isCastError(e) && this.onCastFail(ctx, action, e.reason)) {
+      if (isCastError(e) && this.onCastFail(ctx, e.reason)) {
         return;
       }
 

@@ -29,13 +29,12 @@ describe('divineWill', () => {
   });
 
   it('should break success cast', () => {
-    game.players.players[0].proc = 1;
     game.players.players[0].stats.set('mp', 100);
     game.players.players[0].stats.set('magic.attack', 100);
 
-    magicArrow.cast(game.players.players[0], game.players.players[1], game);
+    magicArrow.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
     divineWill.chance[0] = 100;
-    magicArrow.cast(game.players.players[0], game.players.players[1], game);
+    magicArrow.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });
@@ -45,10 +44,10 @@ describe('divineWill', () => {
   //   game.players.players[0].stats.set('mp', 100);
   //   game.players.players[0].stats.set('magic.attack', 1);
 
-  //   magicArrow.cast(game.players.players[0], game.players.players[1], game);
+  //   magicArrow.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
   //   divineWill.chance[0] = 100;
-  //   magicArrow.cast(game.players.players[0], game.players.players[1], game);
+  //   magicArrow.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
   //   expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   // });

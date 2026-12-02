@@ -1,8 +1,4 @@
-import type {
-  BaseAction,
-  BaseActionContext,
-  BaseActionParams,
-} from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext, BaseActionParams } from '@/arena/Constuructors/BaseAction';
 import { Magic } from '@/arena/Constuructors/MagicConstructor';
 import { PassiveSkillConstructor } from '@/arena/Constuructors/PassiveSkillConstructor';
 import CastError from '@/arena/errors/CastError';
@@ -19,15 +15,15 @@ class DeathEcho extends PassiveSkillConstructor {
     });
   }
 
-  run() {
-    const { initiator } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator } = ctx;
 
     initiator.affects.addPassive({
       action: this.name,
       initiator,
       value: 0,
-      onBeforeAction(ctx, action) {
-        deathEcho.onBeforeAction(ctx, action);
+      onBeforeAction(ctx) {
+        deathEcho.onBeforeAction(ctx);
       },
       onCast(game) {
         deathEcho.onCast({ initiator, target: initiator, game });
@@ -36,8 +32,8 @@ class DeathEcho extends PassiveSkillConstructor {
   }
 
   onCast({ initiator, target, game }: BaseActionParams) {
-    this.createContext(initiator, target, game);
-    const effect = 1 - this.getEffect() / 100;
+    const context = this.createContext(initiator, target, game);
+    const effect = 1 - this.getEffect(context) / 100;
 
     initiator.stats.mul('magic.attack', effect);
     initiator.stats.mul('magic.defence', effect);
@@ -45,16 +41,16 @@ class DeathEcho extends PassiveSkillConstructor {
     initiator.stats.mul('phys.defence', effect);
   }
 
-  onBeforeAction(ctx: BaseActionContext, action: BaseAction) {
-    if (!(action instanceof Magic)) {
+  onBeforeAction(ctx: BaseActionContext) {
+    if (!(ctx.action instanceof Magic)) {
       return;
     }
 
-    const { initiator, target, game } = ctx.params;
-    this.createContext(initiator, target, game);
+    const { initiator, target, game } = ctx;
+    const context = this.createContext(initiator, target, game);
 
-    if (this.checkChance()) {
-      throw new CastError(this.getSuccessResult(this.context));
+    if (this.checkChance(context)) {
+      throw new CastError(this.getSuccessResult(context));
     }
   }
 }

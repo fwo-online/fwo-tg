@@ -26,7 +26,6 @@ describe('cripplingShot', () => {
 
   it('should reduce target dex and strip current dodge', () => {
     const [p1, p2] = game.players.players;
-    p1.proc = 1;
     p1.stats.set('en', 50);
 
     p2.affects.addEffect({
@@ -37,8 +36,8 @@ describe('cripplingShot', () => {
     expect(p2.affects.getEffectsByAction('dodge').length).toBe(1);
 
     const initialDex = p2.stats.val('attributes.dex');
-    cripplingShot.cast(p1, p1, game);
-    attack.cast(p1, p2, game);
+    cripplingShot.cast(p1, p1, game, { proc: 1 });
+    attack.cast(p1, p2, game, { proc: 1 });
 
     expect(p2.stats.val('attributes.dex')).toBeLessThan(initialDex);
     expect(p2.affects.getEffectsByAction('dodge').length).toBe(0);
@@ -48,19 +47,17 @@ describe('cripplingShot', () => {
 
   it('should block dodge cast while crippled', () => {
     const [p1, p2] = game.players.players;
-    p1.proc = 1;
     p1.stats.set('en', 50);
-    p2.proc = 1;
     p2.stats.set('en', 50);
 
-    cripplingShot.cast(p1, p1, game);
-    attack.cast(p1, p2, game);
+    cripplingShot.cast(p1, p1, game, { proc: 1 });
+    attack.cast(p1, p2, game, { proc: 1 });
 
     // Now p2 has cripplingShot longEffect
     expect(p2.affects.getEffectsByAction('cripplingShot').length).toBe(1);
 
     // p2 tries to cast dodge
-    dodge.cast(p2, p2, game);
+    dodge.cast(p2, p2, game, { proc: 1 });
 
     // Dodge should not be in affects because it threw CastError during cast
     expect(p2.affects.getEffectsByAction('dodge').length).toBe(0);
@@ -70,12 +67,11 @@ describe('cripplingShot', () => {
 
   it('should reapply dex reduction in next round via onCast', () => {
     const [p1, p2] = game.players.players;
-    p1.proc = 1;
     p1.stats.set('en', 50);
 
     const initialDex = p2.stats.val('attributes.dex');
-    cripplingShot.cast(p1, p1, game);
-    attack.cast(p1, p2, game);
+    cripplingShot.cast(p1, p1, game, { proc: 1 });
+    attack.cast(p1, p2, game, { proc: 1 });
 
     expect(p2.stats.val('attributes.dex')).toBeLessThan(initialDex);
 

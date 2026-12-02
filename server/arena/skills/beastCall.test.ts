@@ -22,9 +22,7 @@ describe('beastCall', () => {
   });
 
   it('should create wolfs', async () => {
-    game.players.players[0].proc = 0.5;
-
-    beastCall.cast(game.players.players[0], game.players.players[0], game);
+    beastCall.cast(game.players.players[0], game.players.players[0], game, { proc: 0.5 });
 
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
     expect(game.players.players.length).toBe(4);

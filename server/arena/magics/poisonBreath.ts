@@ -1,4 +1,5 @@
-import { OrderType } from '@fwo/shared';
+import { EffectType, OrderType } from '@fwo/shared';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import { effectService } from '@/arena/EffectService';
 import { DmgMagic } from '../Constuructors/DmgMagicConstructor';
 
@@ -21,7 +22,7 @@ class PoisonBreath extends DmgMagic {
       magType: 'bad',
       chance: [92, 94, 95],
       effect: ['1d3+1', '1d3+2', '1d3+3'],
-      dmgType: 'acid',
+      dmgType: EffectType.Acid,
       profList: ['m'],
       branches: ['darkness'],
     });
@@ -30,9 +31,9 @@ class PoisonBreath extends DmgMagic {
   /**
    * Основная функция запуска магии
    */
-  run(): void {
-    this.status.effect = this.effectVal();
-    effectService.damage(this.context, this);
+  run(ctx: BaseActionContext): void {
+    ctx.status.effect = this.effectVal(ctx);
+    effectService.damage(ctx);
   }
 }
 

@@ -1,5 +1,5 @@
 import { type ActionType, OrderType } from '@fwo/shared';
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import type { Affect } from '@/arena/Constuructors/interfaces/Affect';
 import { LongMagic } from '@/arena/Constuructors/LongMagicConstructor';
 import type { MagicArgs } from '@/arena/Constuructors/MagicConstructor';
@@ -28,17 +28,19 @@ const params = Object.freeze<MagicArgs>({
 });
 
 class Asleep extends LongMagic {
-  isAffect = true;
-
-  onBeforeAction(ctx: BaseActionContext, action: BaseAction, affect: Affect) {
-    if (actionTypes.includes(action.actionType)) {
-      const { initiator, game } = ctx.params;
-      this.castLongEffect(affect.initiator, initiator, game, affect);
+  onBeforeAction(ctx: BaseActionContext, affect: Affect) {
+    if (ctx.action.isOfType(...actionTypes)) {
+      const { initiator, game } = ctx;
+      this.cast(affect.initiator, initiator, game, {
+        isAffect: true,
+        proc: affect.proc,
+        duration: affect.type === 'long-effect' ? affect.duration : undefined,
+      });
     }
   }
 
-  run(): void {
-    const { target, game } = this.params;
+  run(ctx: BaseActionContext): void {
+    const { target, game } = ctx;
     const effects = target.affects.getEffectsByAction(this.name);
 
     if (!effects.length) {
@@ -52,9 +54,9 @@ class Asleep extends LongMagic {
     );
   }
 
-  onDamageReceived({ target }: BaseActionContext, action: BaseAction) {
-    if (action.actionType === 'phys') {
-      target.affects.removeEffectsByAction(this.name);
+  onDamageReceived(ctx: BaseActionContext) {
+    if (ctx.action.isOfType('phys')) {
+      ctx.target.affects.removeEffectsByAction(this.name);
     }
   }
 }

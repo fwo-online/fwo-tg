@@ -1,4 +1,4 @@
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import { PassiveSkillConstructor } from '@/arena/Constuructors/PassiveSkillConstructor';
 import CastError from '@/arena/errors/CastError';
 
@@ -14,28 +14,28 @@ class NightCall extends PassiveSkillConstructor {
     });
   }
 
-  run() {
-    const { initiator } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator } = ctx;
     initiator.affects.addPassive({
       action: this.name,
       initiator,
       value: 0,
-      onBeforeAction(ctx, action) {
-        nightcall.onBeforeAction(ctx, action);
+      onBeforeAction(ctx) {
+        nightcall.onBeforeAction(ctx);
       },
     });
   }
 
-  onBeforeAction(ctx: BaseActionContext, action: BaseAction) {
-    if (action.name !== 'sleep') {
+  onBeforeAction(ctx: BaseActionContext) {
+    if (ctx.action.name !== 'sleep') {
       return;
     }
 
-    const { initiator, target, game } = ctx.params;
-    this.createContext(initiator, target, game);
+    const { initiator, target, game } = ctx;
+    const context = this.createContext(initiator, target, game);
 
     throw new CastError({
-      ...this.getSuccessResult(),
+      ...this.getSuccessResult(context),
       actionType: 'passive',
     });
   }

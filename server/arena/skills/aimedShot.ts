@@ -1,5 +1,5 @@
 import { OrderType } from '@fwo/shared';
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import type { Affect } from '@/arena/Constuructors/interfaces/Affect';
 import { bold, italic } from '@/utils/formatString';
 import { Skill } from '../Constuructors/SkillConstructor';
@@ -32,28 +32,28 @@ class AimedShot extends Skill {
     });
   }
 
-  run() {
-    const { initiator } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator } = ctx;
     const multiplier = this.getEffect(initiator);
 
     initiator.affects.addEffect({
       action: this.name,
       initiator,
       value: multiplier,
-      onBeforeDamageDeal(ctx, action, affect) {
-        aimedShot.onBeforeDamageDeal(ctx, action, affect);
+      onBeforeDamageDeal(ctx, affect) {
+        aimedShot.onBeforeDamageDeal(ctx, affect);
       },
-      onCastFail(ctx, action, reason) {
-        return aimedShot.onCastFail(ctx, action, reason);
+      onCastFail(ctx, reason) {
+        return aimedShot.onCastFail(ctx, reason);
       },
     });
 
-    this.status.effect = multiplier;
-    this.calculateExp();
+    ctx.status.effect = multiplier;
+    this.calculateExp(ctx);
   }
 
-  onBeforeDamageDeal(ctx: BaseActionContext, action: BaseAction, affect: Affect) {
-    if (action.actionType !== 'phys' || !this.checkWeapon(ctx.initiator)) {
+  onBeforeDamageDeal(ctx: BaseActionContext, affect: Affect) {
+    if (!ctx.action.isOfType('phys') || !this.checkWeapon(ctx.initiator)) {
       return;
     }
 
@@ -63,12 +63,8 @@ class AimedShot extends Skill {
     ctx.initiator.affects.removeEffectsByAction(this.name);
   }
 
-  onCastFail(
-    ctx: BaseActionContext,
-    action: BaseAction,
-    reason: SuccessArgs | SuccessArgs[] | BreaksMessage,
-  ): boolean {
-    if (action.actionType !== 'phys' || !this.checkWeapon(ctx.initiator)) {
+  onCastFail(ctx: BaseActionContext, reason: SuccessArgs | SuccessArgs[] | BreaksMessage): boolean {
+    if (!ctx.action.isOfType('phys') || !this.checkWeapon(ctx.initiator)) {
       return false;
     }
 

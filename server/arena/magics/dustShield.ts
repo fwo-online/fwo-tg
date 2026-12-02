@@ -1,10 +1,9 @@
 import { OrderType } from '@fwo/shared';
 import { clamp } from 'es-toolkit';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import { Magic, type MagicArgs } from '@/arena/Constuructors/MagicConstructor';
 import { LongMagic } from '../Constuructors/LongMagicConstructor';
 import { findByTarget, isPhysicalDamageResult } from '../Constuructors/utils';
-import type GameService from '../GameService';
-import type { Player } from '../PlayersService';
 
 const minProtect = 5;
 const maxProtect = 20;
@@ -27,41 +26,46 @@ const params = Object.freeze<MagicArgs>({
 });
 
 class DustShield extends Magic {
-  run(initiator: Player, target: Player): void {
+  run(ctx: BaseActionContext): void {
+    const { target, initiator } = ctx;
+
     target.affects.addLongEffect({
       action: this.name,
       duration: initiator.stats.val('spellLength'),
-      proc: initiator.proc,
+      proc: ctx.proc,
       initiator,
-      onCast(game, affect) {
-        dustShieldEffect.castLongEffect(initiator, target, game, affect);
+      onCast(game) {
+        dustShieldEffect.cast(initiator, target, game, {
+          duration: this.duration,
+          proc: this.proc,
+        });
       },
     });
   }
 
-  getEffectExp(effect: number, baseExp = 0): number {
+  getEffectExp(_ctx: BaseActionContext, effect: number, baseExp = 0): number {
     return Math.round(baseExp * effect);
   }
 }
 
 class DustShieldEffect extends LongMagic {
-  run(initiator: Player, target: Player, game: GameService): void {
-    const protect = this.calculateProtect(initiator, target, game);
+  run(ctx: BaseActionContext): void {
+    const protect = this.calculateProtect(ctx);
 
-    target.stats.up('phys.defence', clamp(protect, minProtect, maxProtect));
+    ctx.target.stats.up('phys.defence', clamp(protect, minProtect, maxProtect));
   }
 
-  getEffectExp(effect: number, baseExp = 0): number {
+  getEffectExp(_ctx: BaseActionContext, effect: number, baseExp = 0): number {
     return Math.round(baseExp * effect);
   }
 
-  calculateProtect(initiator: Player, target: Player, game: GameService): number {
-    const effect = this.effectVal({ initiator, target, game });
+  calculateProtect(ctx: BaseActionContext): number {
+    const effect = this.effectVal(ctx);
 
-    const results = game.getLastRoundResults();
+    const results = ctx.game.getLastRoundResults();
     const physicalDamageResults = results
       .filter(isPhysicalDamageResult)
-      .filter(findByTarget(target.nick));
+      .filter(findByTarget(ctx.target.nick));
 
     const damageTaken = physicalDamageResults.reduce((sum, { effect }) => sum + effect, 0);
     if (damageTaken) {

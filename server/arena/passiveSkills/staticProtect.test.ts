@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { attack } from '@/arena/actions';
 import type GameService from '@/arena/GameService';
 import TestUtils from '@/utils/testUtils';
 import { staticProtect } from './staticProtect';
@@ -22,25 +21,30 @@ describe('staticProtect', () => {
   it('should passively block if target has a lot of pdef', () => {
     game.players.players[0].stats.set('phys.attack', 0);
     game.players.players[1].stats.set('static.defence', 50);
-    game.players.players[1].proc = 1;
-    game.players.players[0].proc = 1;
+
+    const ctx = staticProtect.createContext(
+      game.players.players[1],
+      game.players.players[0],
+      game,
+      {
+        proc: 1,
+      },
+    );
 
     game.players.players[0].stats.set('phys.attack', 10);
-    attack.cast(game.players.players[0], game.players.players[1], game);
-    expect(staticProtect.getChance()).toBe(67);
+    expect(staticProtect.getChance(ctx)).toBe(67);
+    expect(staticProtect.canTrigger(ctx)).toBe(true);
 
     game.players.players[0].stats.set('phys.attack', 25);
-    attack.cast(game.players.players[0], game.players.players[1], game);
-    expect(staticProtect.getChance()).toBe(37);
+    expect(staticProtect.canTrigger(ctx)).toBe(false);
+    expect(staticProtect.getChance(ctx)).toBe(37);
 
     game.players.players[0].stats.set('phys.attack', 50);
-    attack.cast(game.players.players[0], game.players.players[1], game);
-    expect(staticProtect.getChance()).toBe(14);
+    expect(staticProtect.canTrigger(ctx)).toBe(false);
+    expect(staticProtect.getChance(ctx)).toBe(14);
 
     game.players.players[0].stats.set('phys.attack', 100);
-    attack.cast(game.players.players[0], game.players.players[1], game);
-    expect(staticProtect.getChance()).toBe(2);
-
-    expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
+    expect(staticProtect.canTrigger(ctx)).toBe(false);
+    expect(staticProtect.getChance(ctx)).toBe(2);
   });
 });

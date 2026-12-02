@@ -1,4 +1,5 @@
 import { OrderType } from '@fwo/shared';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import { Magic } from '@/arena/Constuructors/MagicConstructor';
 import { bold, italic } from '../../utils/formatString';
 import { CommonMagic } from '../Constuructors/CommonMagicConstructor';
@@ -29,8 +30,8 @@ class Exorcism extends CommonMagic {
     });
   }
 
-  run() {
-    const { target } = this.params;
+  run(ctx: BaseActionContext) {
+    const { target } = ctx;
     target.affects.filterAffects((affect) => {
       const action = arena.actions[affect.action];
       if (action instanceof Magic) {

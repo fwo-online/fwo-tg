@@ -39,9 +39,7 @@ describe('fireRain', () => {
   });
 
   it('should hit clan targets', () => {
-    game.players.players[0].proc = 1;
-
-    fireRain.cast(game.players.players[0], game.players.players[1], game);
+    fireRain.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     expect(game.players.players.map((player) => player.stats.val('hp'))).toMatchSnapshot();
     expect(game.players.players[0].stats.val('exp')).toMatchSnapshot();
@@ -49,9 +47,7 @@ describe('fireRain', () => {
   });
 
   it('should hit single target if target has no clan', () => {
-    game.players.players[0].proc = 1;
-
-    fireRain.cast(game.players.players[0], game.players.players[8], game);
+    fireRain.cast(game.players.players[0], game.players.players[8], game, { proc: 1 });
 
     expect(game.players.players.map((player) => player.stats.val('hp'))).toMatchSnapshot();
     expect(game.players.players[0].stats.val('exp')).toMatchSnapshot();
