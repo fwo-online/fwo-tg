@@ -1,0 +1,15 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`silence should block magic cast of silenced player 1`] = `
+"*Игрок 1* использовал _Безмолвие_ на *Игрок 2*
+\\[ 📖80 ]
+*Игрок 2* пытался использовать _Огненный шар_ на *Игрок 1*, но у него не получилось
+_Безмолвие_ *Игрок 1*"
+`;
+
+exports[`silence should not block physical attack of silenced player 1`] = `
+"*Игрок 1* использовал _Безмолвие_ на *Игрок 3*
+\\[ 📖80 ]
+*Игрок 3* рубанул *Игрок 2* _Оружием_ и нанёс *7.2* урона
+\\[ Игрок 2 💔 💥-7.2/0.8 📖58 ]"
+`;

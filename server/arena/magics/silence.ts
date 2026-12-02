@@ -1,7 +1,9 @@
 import { OrderType } from '@fwo/shared';
 import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import type { MagicArgs } from '@/arena/Constuructors/MagicConstructor';
+import { Magic } from '@/arena/Constuructors/MagicConstructor';
 import { CommonMagic } from '../Constuructors/CommonMagicConstructor';
+import CastError from '../errors/CastError';
 
 /**
  * Безмолвие
@@ -33,9 +35,28 @@ class Silence extends CommonMagic {
       proc: initiator.proc,
       initiator,
       onBeforeAction(ctx) {
-        silence.cast(ctx.initiator, ctx.target, ctx.game);
+        silence.onBeforeAction(ctx);
       },
     });
+  }
+
+  onBeforeAction(ctx: BaseActionContext) {
+    if (!(ctx.action instanceof Magic)) {
+      return;
+    }
+
+    const { initiator: target, game } = ctx;
+    const effects = target.affects.getEffectsByAction(this.name);
+
+    if (!effects.length) {
+      return;
+    }
+
+    throw new CastError(
+      effects.map(({ initiator }) =>
+        this.getSuccessResult(this.createContext(initiator, target, game)),
+      ),
+    );
   }
 }
 
