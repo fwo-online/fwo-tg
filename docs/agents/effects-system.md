@@ -13,7 +13,8 @@ BaseAffect {
   value?: number;
   proc?: number;
 
-  // Колбэки жизненного цикла (все опциональны, 3-й параметр — affect)
+  // Колбэки жизненного цикла (опциональны). Боевые хуки — (ctx, affect);
+  // onCast — (game, affect), onCastFail — (ctx, reason); действие — ctx.action
   onBeforeAction?, onBeforeReceive?, onCast?,
   onBeforeDamageDeal?, onBeforeDamageRecieve?,
   onDamageDealt?, onDamageReceived?,
@@ -23,6 +24,42 @@ BaseAffect {
 Effect     = BaseAffect & { type: 'effect' }        // 1 раунд
 LongEffect = BaseAffect & { type: 'long-effect', duration: number }  // N раундов
 Passive    = BaseAffect & { type: 'passive' }        // Перманент
+```
+
+## Контекст действия (BaseActionContext)
+
+Файл: `server/arena/Constuructors/BaseActionContext.ts`
+
+Контекст создаётся на каждый каст в `cast()` через `createContext(initiator, target, game)` и далее передаётся явно: `fitsCheck(ctx)`, `calculateHit(ctx)`, `onBeforeRun(ctx)`, `run(ctx)`, `calculateExp(ctx)`, `next(ctx)`, `handleCastError(ctx, e)`. На инстансе действия контекст и статус не хранятся — прежние поля контекста/статуса на инстансе удалены, поэтому вложенный каст не перетирает контекст внешнего.
+
+```typescript
+// В cast() действия:
+const ctx = this.createContext(initiator, target, game);
+
+try {
+  this.fitsCheck(ctx);
+  this.onBeforeRun(ctx);
+  this.run(ctx);
+  this.next(ctx);
+} catch (e) {
+  this.handleCastError(ctx, e);
+}
+
+return ctx; // контекст возвращают Skill.cast, Magic.cast и PhysConstructor.cast
+```
+
+- `ctx.params` — `{ initiator, target, game }`; `ctx.status` — `BaseActionStatus` текущего каста; `ctx.action` — выполняемое действие (`readonly`).
+- Геттеры `ctx.initiator`, `ctx.target`, `ctx.game`. `ctx.target` учитывает `overrideTarget()` — так работают перенаправления урона в `help` и `glitch`.
+- `ctx.rootCtx` поднимается по цепочке `parentCtx` до корневого контекста. `clone()`/`cloneWith(target)` создают дочерний контекст с тем же `action`, новым `BaseActionStatus` и `parentCtx = this`.
+- `ctx.addAffect(action, ctx = this)` вызывает `action.getSuccessResult(ctx)` и кладёт результат в `rootCtx.status.affects`.
+- `cast()` возвращает созданный контекст и на успехе, и на ошибке. Это нужно подкастам: `doubleShot` получает `subCtx` и фиксирует по нему результат второй стрелы.
+
+```typescript
+// Подкаст в doubleShot:
+const subCtx = actionClone.cast(ctx.initiator, randomTarget, ctx.game);
+subCtx.addAffect(this);
+
+ctx.game.recordOrderResult(actionClone.getSuccessResult(subCtx));
 ```
 
 ## PlayerAffects
@@ -61,6 +98,8 @@ Passive    = BaseAffect & { type: 'passive' }        // Перманент
 
 ### Методы
 
+Все dispatch-методы боевых хуков принимают только контекст: `onBeforeDamageDeal(ctx)`, `onDamageDealt(ctx)`, `onAfterCast(ctx)` и т.д. Выполняемое действие доступно как `ctx.action`, а сам аффект передаётся вторым аргументом колбэка — `(ctx, affect)`.
+
 | Метод                         | Описание                                                                       |
 | ----------------------------- | ------------------------------------------------------------------------------ |
 | `addEffect(e)`                | Добавить `{ ...e, type: 'effect' }`                                            |
@@ -70,7 +109,8 @@ Passive    = BaseAffect & { type: 'passive' }        // Перманент
 | `getEffectsByAction(name)`    | Найти все аффекты по action (не фильтрует по type!)                            |
 | `removeEffectsByAction(name)` | Удалить по action                                                              |
 | `iterateAffects(getAffects?)` | Приватный генератор общего обхода: snapshot, live membership и Set за dispatch |
-| `onAfterCast(ctx, action)`    | Вызывает `affect.onAfterCast?.(ctx, action, affect)` для всех аффектов         |
+| `on*(ctx)`                    | Любой боевой dispatch-хук принимает только ctx; действие — в `ctx.action`      |
+| `onAfterCast(ctx)`            | Вызывает `affect.onAfterCast?.(ctx, affect)` для всех аффектов                 |
 | `refresh()`                   | Конец раунда: удаляет 'effect', декрементит 'long-effect', оставляет 'passive' |
 
 ### Жизненный цикл
@@ -90,12 +130,12 @@ Passive    = BaseAffect & { type: 'passive' }        // Перманент
 Файл: `server/arena/EffectService.ts`
 
 ```typescript
-damage(ctx, action):
-  1. ctx.initiator.affects.withOnCastFail(() => onBeforeDamageDeal)  // атакующий: подготовка урона / перехват промаха (miss)
-  2. ctx.initiator.affects.withOnCastFail(() => onBeforeDamageRecieve) // цель: защита/уклонение / перехват (dodge/shieldBlock)
-  3. this.applyDamage(ctx, action)                                   // применение урона
-  4. ctx.target.affects.onDamageReceived(ctx, action)               // цель: пост-фактум
-  5. ctx.initiator.affects.onDamageDealt(ctx, action)               // атакующий: пост-фактум (DoT, кураж)
+damage(ctx):
+  1. ctx.initiator.affects.withOnCastFail(() => ctx.initiator.affects.onBeforeDamageDeal(ctx), ctx)   // атакующий: подготовка урона / перехват промаха (miss)
+  2. ctx.initiator.affects.withOnCastFail(() => ctx.target.affects.onBeforeDamageRecieve(ctx), ctx)    // цель: защита/уклонение / перехват (dodge/shieldBlock)
+  3. this.applyDamage(ctx)                                                                            // применение урона
+  4. ctx.target.affects.onDamageReceived(ctx)                                                         // цель: пост-фактум
+  5. ctx.initiator.affects.onDamageDealt(ctx)                                                         // атакующий: пост-фактум (DoT, кураж)
 ```
 
 ### Перенаправление цели и ограничения
@@ -166,17 +206,24 @@ game.players.alivePlayers.forEach((player) => {
     action: this.name,
     initiator,
     proc: initiator.proc,
-    onBeforeDamageDeal(ctx, action, affect) {
-      magic.onBeforeDamageDeal(ctx, action, affect);
+    onBeforeDamageDeal(ctx) {
+      magic.onBeforeDamageDeal(ctx);
     },
   });
 });
 
-// В колбэке:
-onBeforeDamageDeal(ctx, action, affect) {
-  if (action.actionType !== 'phys') return;
+// В методе класса (контекст создаётся явно):
+onBeforeDamageDeal(ctx: BaseActionContext) {
+  if (ctx.action.actionType !== 'phys') return;
+
+  const { initiator, game } = ctx;
+  const effects = initiator.affects.getEffectsByAction(this.name);
+
   throw new CastError(
-    this.getSuccessResult({ initiator: affect.initiator, target: ctx.initiator, game })
+    effects.map(({ initiator: caster }) => {
+      const context = this.createContext(caster, ctx.initiator, game);
+      return this.getSuccessResult(context);
+    }),
   );
 }
 ```
@@ -187,12 +234,13 @@ onBeforeDamageDeal(ctx, action, affect) {
 Чтобы в логе боя и отчётах отображалась точная причина срыва действия, выбрасывается `CastError` с `SuccessArgs` блокирующего действия/дебаффа:
 
 ```typescript
-onBeforeAction(actionCtx: BaseActionContext, actionToCast: BaseAction, affect?: Affect) {
-  if (actionToCast.name === 'dodge') {
-    const { initiator: target, game } = actionCtx;
-    const caster = affect?.initiator ?? this.params?.initiator;
-    this.createContext(caster, target, game);
-    throw new CastError(this.getSuccessResult(this.context));
+onBeforeAction(ctx: BaseActionContext, affect: Affect) {
+  if (ctx.action.name === 'dodge') {
+    const { initiator: target, game } = ctx;
+    const initiator = affect.initiator;
+    const context = this.createContext(initiator, target, game);
+
+    throw new CastError(this.getSuccessResult(context));
   }
 }
 ```
@@ -202,25 +250,26 @@ onBeforeAction(actionCtx: BaseActionContext, actionToCast: BaseAction, affect?: 
 
 ```typescript
 // В скилле (cripplingShot):
-onDamageDealt(ctx: BaseActionContext, action: BaseAction, value: number) {
-  if (action.isOfType('phys') && this.checkWeapon(ctx.initiator)) {
+onDamageDealt(ctx: BaseActionContext, value: number) {
+  if (ctx.action.isOfType('phys') && this.checkWeapon(ctx.initiator)) {
     const { initiator, target } = ctx;
     this.onCast(target, value); // применение в текущем раунде
 
     target.affects.addLongEffect({
-      action: this.name,
+      action: cripplingShot.name,
       duration: 2,
       initiator,
       value,
       onCast() {
         cripplingShot.onCast(target, this.value); // раунд 2+
       },
-      onBeforeAction(ctx, action, affect) {
-        cripplingShot.onBeforeAction(ctx, action, affect);
+      onBeforeAction(ctx, affect) {
+        cripplingShot.onBeforeAction(ctx, affect);
       },
     });
 
     ctx.addAffect(this);
+    ctx.initiator.affects.removeEffectsByAction(this.name);
   }
 }
 
@@ -236,8 +285,8 @@ onCast(target: Player, value: number) {
 Хук `onCastFail` позволяет атакующему или защитнику отменить срыв действия. Например, «Прицельный выстрел» (`aimedShot`) игнорирует уклонение цели:
 
 ```typescript
-onCastFail(ctx: BaseActionContext, action: BaseAction, reason: BreaksMessage | SuccessArgs | SuccessArgs[]): boolean {
-  if (action.actionType !== 'phys' || !this.checkWeapon(ctx.initiator)) {
+onCastFail(ctx: BaseActionContext, reason: BreaksMessage | SuccessArgs | SuccessArgs[]): boolean {
+  if (!ctx.action.isOfType('phys') || !this.checkWeapon(ctx.initiator)) {
     return false;
   }
   // hasReasonActionType проверяет наличие 'dodge' в строке ошибки или объекте SuccessArgs
@@ -247,28 +296,34 @@ onCastFail(ctx: BaseActionContext, action: BaseAction, reason: BreaksMessage | S
 Если метод возвращает `true`, срыв по причине уклонения отменяется, и цепочка урона продолжается. При этом увёртка цели остаётся активной против других нападающих в раунде.
 
 ### Пост-обработка действий (`onAfterCast`)
-Хук `onAfterCast(ctx, action, affect)` вызывается в конце выполнения `BaseAction.next()` после фиксации результатов первого действия:
+Хук `onAfterCast(ctx)` вызывается в конце выполнения `BaseAction.next()` после фиксации результатов первого действия; вторым аргументом, как и в остальных хуках, приходит `affect`:
 ```typescript
-context.initiator.affects.onAfterCast(context, this);
+context.initiator.affects.onAfterCast(context);
 ```
-Используется для безопасного логирования вторичных действий без взаимного повреждения контекстов. Например, в «Залпе стрел» (`doubleShot`) вторая стрела кастуется как дочернее действие (`isAffect = true`), а её результат фиксируется в `roundResults` через `onAfterCast` сразу после записи основного выстрела:
+Используется для безопасного логирования вторичных действий без взаимного повреждения контекстов. Например, в «Залпе стрел» (`doubleShot`) вторая стрела кастуется как дочернее действие (`isAffect = true`), `cast()` возвращает её контекст `subCtx`, а результат фиксируется в `roundResults` через `onAfterCast` сразу после записи основного выстрела:
 ```typescript
+const subCtx = actionClone.cast(ctx.initiator, randomTarget, ctx.game);
+subCtx.addAffect(this);
+
 ctx.initiator.affects.addEffect({
   action: this.name,
   initiator: ctx.initiator,
   onAfterCast() {
-    ctx.game.recordOrderResult(actionClone.getSuccessResult());
+    ctx.game.recordOrderResult(actionClone.getSuccessResult(subCtx));
+    ctx.initiator.affects.removeEffectsByAction(this.action);
   },
 });
 ```
 
 ## Правила
 
-1. **Всегда передавай `affect` 3-м параметром** в колбэк (glitch, madness, eclipse после рефакторинга)
+1. **Сигнатура боевых хуков — `(ctx, affect)`**: выполняемое действие доступно как `ctx.action`; отдельного аргумента `action` больше нет (glitch, madness, eclipse). Исключения: `onCast(game, affect)` и `onCastFail(ctx, reason)`.
 2. **Используй `affect.initiator`** для получения кастера (не глобальный флаг)
-3. **Для агрегации инициаторов** — `getEffectsByAction()` + обход `alivePlayers`
-4. **Не создавай глобальных флагов** без крайней необходимости
-5. **Тип эффекта**: `'effect'` (1 раунд), `'long-effect'` (N раундов), `'passive'` (перманент)
+3. **Для пассивок с `actionTypes` используй `canTrigger(ctx)`** — фильтр типов действий берётся из `ctx.action` внутри конструктора. Передавать действие отдельным аргументом не нужно: `checkAction(undefined)` вернул бы `true` и молча отключил фильтр (такая регрессия была в `lacerate`, `healBonk`, `sweepingBlow`).
+4. **Не храни контекст или статус на инстансе действия**: контекст создаётся в `cast()` через `createContext()` и передаётся явно (`run(ctx)`, `next(ctx)`, `handleCastError(ctx, e)`).
+5. **Для агрегации инициаторов** — `getEffectsByAction()` + обход `alivePlayers`
+6. **Не создавай глобальных флагов** без крайней необходимости
+7. **Тип эффекта**: `'effect'` (1 раунд), `'long-effect'` (N раундов), `'passive'` (перманент)
 
 ## Глобальные флаги
 
