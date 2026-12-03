@@ -15,7 +15,7 @@ bun run dev                          # запуск из корня
 ```
 fwo-tg/
 ├── server/           # Бекенд: Hono HTTP + Socket.IO + Mongoose + Telegram Bot (grammy)
-├── client/           # Фронтенд: React + React Router + Zustand + tma.js (Telegram Mini App)
+├── client/           # Фронтенд: SvelteKit (Svelte 5, runes) + tma.js (Telegram Mini App)
 ├── shared/           # Общие типы и схемы (Character, Item, Clan, Magic, etc.)
 ├── AGENTS.md         # ← этот файл
 └── docs/agents/      # Детальная документация по подсистемам
@@ -29,7 +29,7 @@ fwo-tg/
 | Server WS | Socket.IO (игровые события, лобби, бои) |
 | Server DB | Mongoose 8, MongoDB |
 | Server Bot | grammy (Telegram Bot API) |
-| Client | React 19, React Router 7, Zustand, tma.js SDK |
+| Client | SvelteKit, Svelte 5 (runes, `$state`), tma.js SDK |
 | Сборка | Bun, Biome (линтер/форматтер) |
 | Монорепо | Bun workspaces |
 
@@ -37,7 +37,7 @@ fwo-tg/
 
 - **[Архитектура](docs/agents/architecture.md)** — монорепо, алиасы путей, пайплайн данных, конфигурация
 - **[Сервер](docs/agents/server-patterns.md)** — CharacterService, API layer, `arena.characters` кеш, middleware
-- **[Клиент](docs/agents/client-patterns.md)** — роутинг, Zustand-сторы, ApiClient, хуки
+- **[Клиент](docs/agents/client-patterns.md)** — ⚠️ устарел (описывает прежний React-стек); фактически: SvelteKit hash-роутинг, рун-сторы `*.svelte.ts`, ApiClient (`createRequest`), guard-хуки
 - **[Система эффектов](docs/agents/effects-system.md)** — Affect/Effect/LongEffect/Passive, PlayerAffects, EffectService, глобальные флаги
 - **[Система магий](docs/agents/magic-system.md)** — каталог заклинаний кругов 1–7, статус реализации, механика изучения
 - **[Ветки магий и изучение](docs/specs/magic-branches-plan.md)** — система специализаций (1–2 ветки), целенаправленное изучение без рандома, гибридные школы (реализовано)
@@ -56,8 +56,8 @@ fwo-tg/
 - `owner` = Telegram user ID (строка), **не уникальный** идентификатор
 - HTTP хендлеры используют `withValidation()` для единообразной обработки ошибок
 - Клиент использует `createRequest()` поверх типизированного Hono RPC клиента
-- Zustand store: `useCharacterStore` — единственный источник текущего персонажа на клиенте
-- ProtectedRoute: гидратация стора через `useEffect` (не в теле компонента)
+- Текущий персонаж — Svelte-контекст `getCharacterContext`/`setCharactertContext` (`client/src/lib/constext/character.ts`), единственный источник на клиенте
+- Данные экранов грузятся в `+layout.ts`/`+page.ts` (loaders); авто-переходы в бой/башню/лес — guard-хуки `useGameGuard`/`useTowerGuard`/`useForestGuard` по WS-событиям
 - **Актуализация спецификаций**: при любых изменениях механик, контрактов, типов или UI всегда обновляй соответствующие спецификации в `docs/specs/` (и при наличии соответствующего руководства — документацию в `docs/agents/`), фиксируя принятые решения и закрывая открытые вопросы
 
 ## Чеклист перед созданием PR
