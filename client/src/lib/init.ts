@@ -5,6 +5,7 @@ import {
   init as initSDK,
   miniApp,
   setDebug,
+  swipeBehavior,
   themeParams,
   viewport,
 } from '@tma.js/sdk-svelte';
@@ -40,7 +41,32 @@ export async function initTMA(debug: boolean) {
     closingBehavior.mount();
   }
 
-  viewport.mount().then(() => {
+  // Отключаем вертикальные свайпы (схлопывание BottomSheet) внутри приложения.
+  if (swipeBehavior.mount.isAvailable()) {
+    swipeBehavior.mount();
+    swipeBehavior.disableVertical();
+  }
+
+  viewport.mount().then(async () => {
     viewport.bindCssVars();
+
+    // Фаза 0 (прототип): пробуем fullscreen, при недоступности/отказе — expand().
+    if (viewport.requestFullscreen.isAvailable()) {
+      try {
+        await viewport.requestFullscreen();
+        console.info('[fullscreen] requested, isFullscreen =', viewport.isFullscreen());
+      } catch (e) {
+        console.warn('[fullscreen] request rejected, falling back to expand', e);
+        viewport.expand();
+      }
+    } else {
+      console.info('[fullscreen] not available, using expand');
+      viewport.expand();
+    }
+
+    // Отладочный трекинг смены режима для проверки на устройствах.
+    viewport.isFullscreen.sub((isFullscreen) => {
+      console.info('[fullscreen] changed, isFullscreen =', isFullscreen);
+    });
   });
 }
