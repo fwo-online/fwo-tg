@@ -18,8 +18,8 @@
   },
   "dependencies": {
     "@fwo/shared": "workspace:*",
-    "@hono/node-server": "^2.1.0",
     "@hono/valibot-validator": "^0.6.1",
+    "@socket.io/bun-engine": "^0.1.2",
     "@tma.js/init-data-node": "^2.0.6",
     "es-toolkit": "catalog:",
     "grammy": "^1.41.1",

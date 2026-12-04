@@ -78,6 +78,14 @@ fwo-tg/
 Сервер: ws/lobby.ts → MatchMakingService → GameService → PlayersService
 ```
 
+### WS транспорт
+
+- HTTP/WS сервер запускается через `Bun.serve` + `@socket.io/bun-engine` (заменил `@hono/node-server`).
+- Hono-роут `app.all('/socket.io/', ...)` передаёт запрос в `engine.handleRequest(c.req.raw, c.env as Parameters<Engine['handleRequest']>[1])`; websocket-обработчики приходят из `...engine.handler()`.
+- CORS настроен один раз через `hono/cors` в `server/server/index.ts`; engine-level CORS удалён. Браузеры не применяют CORS к WebSocket upgrade, а polling-ответы проходят через Hono-роут.
+- Ошибки engine/socket.io всплывают через `engine.on('connection_error', ...)` — лог содержит `message`, `code` и `context`.
+- `engine.handler()` навязывает глобальные лимиты `Bun.serve`: `idleTimeout: 20s` (2× `pingInterval = 10s`) и `maxRequestBodySize: 1MB` (совпадает с `maxHttpBufferSize`).
+
 ## Конфигурация
 
 - `server/arena/config.ts` — игровые настройки (лимиты опыта, шансы, стадии)
