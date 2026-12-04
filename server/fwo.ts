@@ -1,11 +1,10 @@
-import { serve } from '@hono/node-server';
-import { isString } from 'es-toolkit';
+import { Server as Engine } from '@socket.io/bun-engine';
 import { Server } from 'socket.io';
-import { initBot } from '@/bot';
 import { initAchievementSubscriber } from '@/arena/AchievementService';
+import { initBot } from '@/bot';
 import { initGameChannel } from '@/helpers/channelHelper';
-import { scheduleResetTower } from '@/helpers/towerHelper';
 import { scheduleResetContracts } from '@/helpers/contractsHelper';
+import { scheduleResetTower } from '@/helpers/towerHelper';
 import { connect } from '@/models';
 import { ItemModel } from '@/models/item';
 import { ItemSetModel } from '@/models/item-set';
@@ -30,19 +29,34 @@ void connect(async () => {
 
 registerGlobals();
 
-const server = serve({
-  fetch: app.fetch,
-  port: 3000,
+const io = new Server({
+  connectionStateRecovery: {},
 });
 
-const io = new Server(server, {
-  connectionStateRecovery: {},
+const engine = new Engine({
+  path: '/socket.io/',
   pingInterval: 10000,
-  cors: { origin: [process.env.APP_URL].filter(isString) },
+});
+
+io.bind(engine);
+
+engine.on('connection_error', (err) => {
+  console.warn(`socket.io connection_error: ${err.message} (${err.code})`, err.context);
 });
 
 onCreate(io);
 io.use(middleware(io));
+
 io.on('connection', (socket) => {
   onConnection(io, socket);
+});
+
+app.all('/socket.io/', (c) => {
+  return engine.handleRequest(c.req.raw, c.env as Parameters<Engine['handleRequest']>[1]);
+});
+
+Bun.serve({
+  port: 3000,
+  ...engine.handler(),
+  fetch: app.fetch,
 });
