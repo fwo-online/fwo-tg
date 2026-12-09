@@ -1,0 +1,7 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`desperateFury logs the cause and percentage on a below-threshold hit 1`] = `
+"*Берсерк* рубанул *Стражник* _Оружием_ и нанёс *1.2* урона
+\\[ Стражник 💔 💥-1.2/98.8 📖10 ]
+_Отчаянная ярость_: *Берсерк* увеличивает наносимый урон на 20%"
+`;

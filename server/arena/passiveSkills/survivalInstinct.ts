@@ -1,11 +1,10 @@
 import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import { PassiveSkillConstructor } from '@/arena/Constuructors/PassiveSkillConstructor';
-import type { SuccessArgs } from '@/arena/Constuructors/types';
-import { bold, brackets, italic } from '@/utils/formatString';
+import CastError from '@/arena/errors/CastError';
 
 /**
  * 🏃 Инстинкт выживания
- * Когда здоровье падает ниже 35%, обострённые рефлексы позволяют избегать значительной части урона
+ * Ниже 35% HP даёт шанс увернуться от физической атаки.
  */
 class SurvivalInstinct extends PassiveSkillConstructor {
   threshold = 0.35;
@@ -14,9 +13,10 @@ class SurvivalInstinct extends PassiveSkillConstructor {
     super({
       name: 'survivalInstinct',
       displayName: '🏃 Инстинкт выживания',
-      description: 'Когда здоровье падает ниже 35%, инстинкты обостряются, снижая входящий урон',
-      chance: [100, 100, 100],
-      effect: [25, 35, 50],
+      description:
+        'Когда здоровье строго ниже 35%, даёт шанс 5/10/15% увернуться от физической атаки оружием',
+      chance: [5, 10, 15],
+      effect: [0, 0, 0],
       profList: { l: 1 },
       bonusCost: [10, 20, 30],
       branch: 'scout',
@@ -37,7 +37,11 @@ class SurvivalInstinct extends PassiveSkillConstructor {
     });
   }
 
-  onBeforeDamageRecieve(ctx: BaseActionContext, _action: BaseAction) {
+  onBeforeDamageRecieve(ctx: BaseActionContext, action: BaseAction) {
+    if (action.actionType !== 'phys') {
+      return;
+    }
+
     const target = ctx.target;
     const maxHp = target.stats.val('base.hp');
     const curHp = target.stats.val('hp');
@@ -46,17 +50,14 @@ class SurvivalInstinct extends PassiveSkillConstructor {
       return;
     }
 
-    this.createContext(target, target, ctx.game);
-    if (!this.isActive(this.context.initiator)) {
+    this.createContext(target, ctx.initiator, ctx.game);
+    if (!this.isActive(this.context.initiator) || !this.checkChance(this.context)) {
       return;
     }
 
-    const reduction = this.getEffect(this.context);
-    ctx.status.effect = Math.max(1, Math.round(ctx.status.effect * (1 - reduction / 100)));
-  }
-
-  customMessage(args: SuccessArgs) {
-    return `${italic(args.action)} ${bold(args.initiator.nick)} спасся благодаря инстинктам ${brackets(`🏃-${args.effect}% урона`)}`;
+    const result = this.getSuccessResult(this.context);
+    result.actionType = 'dodge';
+    throw new CastError(result);
   }
 }
 

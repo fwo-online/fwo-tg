@@ -1,0 +1,17 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`vitalStrike pierces active protection on a successful rank roll and keeps wear 1`] = `
+"*Игрок 1* использовал _Точный выпад_
+
+*Игрок 1* пустил кровь *Игрок 2* _Оружием_ и нанёс *28* урона
+\\[ Игрок 2 💔 💥-20 🔥-8/72 📖224 ]
+*Игрок 1* пробил защиту *Игрок 2* умением _Точный выпад_"
+`;
+
+exports[`vitalStrike continues to later defenses after piercing Magic Wall once 1`] = `
+"*Игрок 1* использовал _Точный выпад_
+
+*Игрок 1* пытался атаковать *Игрок 2*, но у него не получилось
+_🛡️ Блок щитом_ *Игрок 2*: 📖40
+*Игрок 1* пробил защиту *Игрок 2* умением _Точный выпад_"
+`;

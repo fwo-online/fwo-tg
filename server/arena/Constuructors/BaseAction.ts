@@ -63,6 +63,14 @@ export class BaseActionStatus {
     return this.#effectParts;
   }
 
+  getPartOrEffect(part: EffectType): number {
+    if (Object.keys(this.#effectParts).length > 0) {
+      return this.#effectParts[part] ?? 0;
+    }
+
+    return this.effect;
+  }
+
   reset() {
     this.effect = 0;
     this.exp = 0;
@@ -156,10 +164,20 @@ export abstract class BaseAction {
 
   handleCastError(error: unknown) {
     if (error instanceof CastError) {
-      const result = this.getFailResult(error.reason);
+      // Keep the original context local: notification hooks may start nested
+      // casts, and the parent result must still use this action's own context.
+      const ctx = this.context;
+      const result = this.getFailResult(error.reason, ctx);
       this.giveExp(result.reason);
+      ctx.game.recordOrderResult(result);
 
-      this.params.game.recordOrderResult(result);
+      // Order: original action initiator, then the actual recipient whose
+      // receiver check prevented the action (e.g. Help's rescuer).
+      ctx.initiator.affects.onAfterCastFailed(ctx, this, result);
+
+      if (error.prevented) {
+        result.target.affects.onAfterCastPrevented(ctx, this, result);
+      }
     } else {
       console.error(error);
     }

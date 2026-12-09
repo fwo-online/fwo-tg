@@ -37,6 +37,7 @@ export default {
     m: 'staff',
   }, // Порядок выполнения магия (ОЧЕНЬ ОПАСНО!)
   stages: [
+    'concussion', // Reapply saved stat reductions before this round's actions.
     'silence',
     'magicDefense',
     // 'mass_silence',
@@ -58,6 +59,7 @@ export default {
     // 'pray',
     'sleep', // ?!?!?!?!!? why there?
     'terrifyingHowl',
+    'shieldBash',
     'lightShield',
     // 'sphere',
     // 'mana_burn',
@@ -76,7 +78,10 @@ export default {
     ['paralysis', 'eclipse'],
     // @todo Тут пойду ВСЕ скилы, очередность в процессе
     // SKILLS:
+    // Keep Bloodthirst before staged onDamageDealt mutations.
+    'bloodthirst',
     'berserk',
+    'shakeUp',
     'dodge',
     'parry',
     'disarm',
@@ -88,6 +93,7 @@ export default {
     'fireArrow',
     'poisonArrow',
     'step',
+    'vitalStrike',
     [
       'protect',
       // 'regen_energy',

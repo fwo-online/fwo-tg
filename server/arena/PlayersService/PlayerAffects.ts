@@ -1,7 +1,7 @@
 import type { ActionKey } from '@/arena/ActionService';
 import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import type { Affect, Effect, LongEffect, Passive } from '@/arena/Constuructors/interfaces/Affect';
-import type { BreaksMessage, SuccessArgs } from '@/arena/Constuructors/types';
+import type { BreaksMessage, FailArgs, SuccessArgs } from '@/arena/Constuructors/types';
 import { isCastError } from '@/arena/errors/CastError';
 import type GameService from '@/arena/GameService';
 import { getStageRank } from '@/arena/stages';
@@ -94,19 +94,42 @@ export class PlayerAffects {
 
   onBeforeDamageRecieve(ctx: BaseActionContext, action: BaseAction) {
     for (const affect of this.iterateAffects(() => ctx.target.affects)) {
-      affect.onBeforeDamageRecieve?.(ctx, action, affect);
+      ctx.initiator.affects.withOnCastFail(
+        () => affect.onBeforeDamageRecieve?.(ctx, action, affect),
+        ctx,
+        action,
+        true,
+      );
     }
   }
 
   onDamageReceived(ctx: BaseActionContext, action: BaseAction) {
-    for (const affect of this.iterateAffects()) {
+    for (const affect of this.iterateAffects().filter((affect) => !!affect.onDamageReceived)) {
       affect.onDamageReceived?.(ctx, action, affect);
     }
   }
 
-  onDamageDealt(ctx: BaseActionContext, action: BaseAction) {
+  onAfterCastFailed(ctx: BaseActionContext, action: BaseAction, result: DeepReadonly<FailArgs>) {
     for (const affect of this.iterateAffects()) {
-      affect.onDamageDealt?.(ctx, action, affect);
+      affect.onAfterCastFailed?.(ctx, action, affect, result);
+    }
+  }
+
+  onAfterCastPrevented(ctx: BaseActionContext, action: BaseAction, result: DeepReadonly<FailArgs>) {
+    for (const affect of this.iterateAffects()) {
+      affect.onAfterCastPrevented?.(ctx, action, affect, result);
+    }
+  }
+
+  onBeforeTakeDamage(ctx: BaseActionContext, action: BaseAction) {
+    for (const affect of this.iterateAffects()) {
+      affect.onBeforeTakeDamage?.(ctx, action, affect);
+    }
+  }
+
+  onDamageDealt(ctx: BaseActionContext, action: BaseAction, direct: boolean) {
+    for (const affect of this.iterateAffects()) {
+      affect.onDamageDealt?.(ctx, action, affect, direct);
     }
   }
 
@@ -151,12 +174,25 @@ export class PlayerAffects {
     }
   }
 
-  withOnCastFail(fn: () => void, ctx: BaseActionContext, action: BaseAction) {
+  withOnCastFail(
+    fn: () => void,
+    ctx: BaseActionContext,
+    action: BaseAction,
+    receiverCheck = false,
+  ) {
     try {
       fn();
     } catch (e) {
-      if (isCastError(e) && this.onCastFail(ctx, action, e.reason)) {
-        return;
+      if (isCastError(e)) {
+        if (this.onCastFail(ctx, action, e.reason)) {
+          return;
+        }
+
+        // Only an unhandled receiver-check escape marks the failure; recovery
+        // and other wrapper paths keep the flag untouched.
+        if (receiverCheck) {
+          e.prevented = true;
+        }
       }
 
       throw e;

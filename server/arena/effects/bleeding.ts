@@ -1,36 +1,29 @@
-import { EffectType, OrderType } from '@fwo/shared';
-import { LongDmgMagic } from '@/arena/Constuructors/LongDmgMagicConstructor';
+import { OrderType } from '@fwo/shared';
+import type { Affect } from '@/arena/Constuructors/interfaces/Affect';
+import { LongPhysConstructor } from '@/arena/Constuructors/LongPhysConstructor';
 import type { SuccessArgs } from '@/arena/Constuructors/types';
 import { effectService } from '@/arena/EffectService';
 import { floatNumber } from '@/utils/floatNumber';
 import { bold, italic } from '@/utils/formatString';
+import type Game from '../GameService';
+import type { Player } from '../PlayersService';
 
-class Bleeding extends LongDmgMagic {
+class Bleeding extends LongPhysConstructor {
   constructor() {
     super({
       name: 'bleeding',
       displayName: '🩸Кровотечение',
       desc: 'Кровотечение наносит урон в течение нескольких ходов',
-      cost: 0,
-      baseExp: 8,
-      costType: 'en',
       lvl: 4,
       orderType: OrderType.Any,
-      aoeType: 'target',
-      magType: 'bad',
-      chance: [100, 100, 100],
-      effect: ['1d2', '2d4', '3d9'],
-      dmgType: EffectType.Physical,
-      profList: ['w'],
     });
   }
 
-  override modifyEffect(effect: number): number {
-    return floatNumber(effect);
-  }
+  run(_initiator: Player, _target: Player, _game: Game, affect?: Affect): void {
+    const value = affect?.value ?? 0;
+    const proc = affect?.proc ?? 1;
+    this.status.effect = floatNumber(value * proc);
 
-  run() {
-    this.status.effect = this.effectVal();
     effectService.damage(this.context, this);
   }
 
