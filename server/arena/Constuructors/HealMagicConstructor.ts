@@ -67,10 +67,9 @@ export abstract class Heal extends BaseAction {
    * @return размер хила
    */
   effectVal(ctx: BaseActionContext): number {
-    const proc = ctx.proc ?? 0;
     const { min, max } = ctx.initiator.stats.val('heal');
 
-    const allHeal = MiscService.randFloat(min, max) * proc;
+    const allHeal = MiscService.randFloat(min, max) * ctx.proc;
 
     ctx.status.effect = floatNumber(allHeal);
 

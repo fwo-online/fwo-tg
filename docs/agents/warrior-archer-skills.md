@@ -515,3 +515,5 @@ canTrigger(ctx: BaseActionContext): boolean {
 - **`clone(options?)`**: возвращает клон контекста с текущей целью (`this.cloneWith(this.target, options)`). Клон по умолчанию наследует `proc`/`isAffect`/`duration` родителя; `options` — явные переопределения.
 - **`cloneWith(target, options?)`**: клон с новой целью и тем же действием; `parentCtx` указывает на исходный контекст.
 - **Поля каста**: `ctx.proc` (сила каста, по умолчанию `1`), `ctx.isAffect` (вторичный результат, по умолчанию `false`), `ctx.duration` (длительность длинного эффекта, по умолчанию `1`) — `readonly`, передаются только через `cast(..., options)` или наследуются клоном.
+
+> Полный контракт `BaseActionContextOptions`: [`docs/specs/action-context-options-spec.md`](../specs/action-context-options-spec.md) — дефолты, клонирование, `ctx.proc` vs `player.proc`.

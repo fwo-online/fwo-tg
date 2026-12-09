@@ -40,6 +40,8 @@ Passive    = BaseAffect & { type: 'passive' }        // Перманент
 
 Тип опций — `BaseActionContextOptions = { proc?: number; isAffect?: boolean; duration?: number }`. Это 4-й аргумент конструктора контекста; `cast(initiator, target, game, options?)` есть у всех конструкторов действий (`Skill`, `Magic`, `PhysConstructor`, `ProtectConstructor`, `HealMagic`) и пробрасывает опции в `createContext`.
 
+> Полный контракт опций каста: [`docs/specs/action-context-options-spec.md`](../specs/action-context-options-spec.md) — дефолты, наследование при клонировании, `ctx.proc` vs `player.proc`.
+
 ```typescript
 // В cast() действия:
 const ctx = this.createContext(initiator, target, game, options);

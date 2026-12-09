@@ -61,15 +61,13 @@ class SweepingBlow extends PassiveSkillConstructor {
       return;
     }
 
-    const { initiator, game } = ctx;
-
     const randomTarget = this.getRandomTarget(ctx);
 
     if (!randomTarget) {
       return;
     }
 
-    const context = this.createContext(initiator, randomTarget, game);
+    const context = ctx.cloneWith(randomTarget);
 
     const effect = this.getEffect(context);
     context.status.effect = ctx.status.effect * (effect / 100);
