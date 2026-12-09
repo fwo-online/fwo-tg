@@ -94,6 +94,7 @@ GET    /character/list?ids=…   → публичные объекты по ID
 - Вызывает `CharacterService.getCharacter(user.id)` (активный)
 - Сохраняет в `socket.data.character`
 - Отклоняет множественные подключения (`checkActiveConnection`)
+- Любое исключение (включая не-`Error`) передаётся в `next(Error)`: не-`Error` оборачивается в `Error('Unexpected auth error')`, поэтому handshake не зависает
 
 ### Обработчики
 - `character` — отправляет `character.toObject()` клиенту

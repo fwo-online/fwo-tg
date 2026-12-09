@@ -24,11 +24,10 @@ export const middleware = async (io: Server, socket: Socket, next: (err?: Error)
     socket.data.character = character;
     next();
   } catch (e) {
-    if (e instanceof Error) {
-      return next(e);
+    if (!(e instanceof Error)) {
+      console.error(e);
     }
-
-    console.log(e);
+    return next(e instanceof Error ? e : new Error('Unexpected auth error'));
   }
 };
 
