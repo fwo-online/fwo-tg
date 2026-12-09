@@ -1,7 +1,10 @@
 import type { ActionType, EffectType, OrderType } from '@fwo/shared';
 import { sum } from 'es-toolkit';
 import type { ActionKey } from '@/arena/ActionService';
-import { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
+import {
+  BaseActionContext,
+  type BaseActionContextOptions,
+} from '@/arena/Constuructors/BaseActionContext';
 import CastError from '@/arena/errors/CastError';
 import type GameService from '@/arena/GameService';
 import type { Player } from '@/arena/PlayersService';
@@ -23,10 +26,6 @@ export class BaseActionStatus {
   expArr: ExpArr = [];
   affects: SuccessArgs[] = [];
   #effectParts: Partial<Record<EffectType, number>> = {};
-
-  constructor() {
-    this.reset();
-  }
 
   setEffectPart(effectType: EffectType, value: number) {
     this.#effectParts = {
@@ -62,14 +61,6 @@ export class BaseActionStatus {
   get effectParts() {
     return this.#effectParts;
   }
-
-  reset() {
-    this.effect = 0;
-    this.exp = 0;
-    this.expArr = [];
-    this.affects = [];
-    this.#effectParts = {};
-  }
 }
 
 export abstract class BaseAction {
@@ -79,49 +70,44 @@ export abstract class BaseAction {
   actionType!: ActionType;
   effectType?: EffectType;
 
-  context!: BaseActionContext = {};
-  isAffect = false;
+  abstract cast(
+    initiator: Player,
+    target: Player,
+    game: GameService,
+    options?: BaseActionContextOptions,
+  ): BaseActionContext;
 
-  abstract cast(initiator: Player, target: Player, game: GameService): void;
+  abstract run(context: BaseActionContext): void;
 
-  abstract run(initiator: Player, target: Player, game: GameService): void;
-
-  cloneAction(): this {
-    return Object.assign(Object.create(Object.getPrototypeOf(this)), this);
-  }
-
-  createContext(initiator: Player, target: Player, game: GameService) {
-    this.context = new BaseActionContext({ initiator, target, game }, new BaseActionStatus());
-    return this.context;
-  }
-
-  get params() {
-    return this.context.params;
-  }
-
-  get status() {
-    return this.context.status;
-  }
-
-  reset() {
-    this.context.reset?.();
+  createContext(
+    initiator: Player,
+    target: Player,
+    game: GameService,
+    options?: BaseActionContextOptions,
+  ) {
+    return new BaseActionContext(
+      { initiator, target, game },
+      new BaseActionStatus(),
+      this,
+      options,
+    );
   }
 
   getFailResult(
     reason: BreaksMessage | SuccessArgs | SuccessArgs[],
-    params: BaseActionParams = this.context,
+    ctx: BaseActionContext,
   ): FailArgs {
     return {
       actionType: this.actionType,
       reason,
       action: this.displayName,
-      initiator: params.initiator,
-      target: params.target,
-      affects: [...this.context.rootCtx.status.affects],
+      initiator: ctx.initiator,
+      target: ctx.target,
+      affects: [...ctx.rootCtx.status.affects],
     };
   }
 
-  getSuccessResult({ initiator, target, status } = this.context): SuccessArgs {
+  getSuccessResult({ initiator, target, status }: BaseActionContext): SuccessArgs {
     return {
       exp: status.exp,
       action: this.displayName,
@@ -154,32 +140,30 @@ export abstract class BaseAction {
     });
   }
 
-  handleCastError(error: unknown) {
+  handleCastError(ctx: BaseActionContext, error: unknown) {
     if (error instanceof CastError) {
-      const result = this.getFailResult(error.reason);
+      const result = this.getFailResult(error.reason, ctx);
       this.giveExp(result.reason);
 
-      this.params.game.recordOrderResult(result);
+      ctx.game.recordOrderResult(result);
     } else {
       console.error(error);
     }
   }
 
-  next(context = this.context): void {
-    const result = this.getSuccessResult(context);
+  next(ctx: BaseActionContext): void {
+    const result = this.getSuccessResult(ctx);
     this.giveExp(result);
 
-    if (!this.isAffect) {
-      context.game.recordOrderResult(result);
+    if (!ctx.isAffect) {
+      ctx.game.recordOrderResult(result);
     }
 
-    context.initiator.affects.onAfterCast(context, this);
+    ctx.initiator.affects.onAfterCast(ctx);
   }
 
-  onBeforeRun() {
-    const { initiator } = this.context.params;
-
-    initiator.affects.onBeforeAction(this.context, this);
+  onBeforeRun(ctx: BaseActionContext) {
+    ctx.initiator.affects.onBeforeAction(ctx);
   }
 
   isOfType(...args: ActionType[]) {

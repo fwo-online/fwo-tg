@@ -203,7 +203,7 @@
   - `onBeforeDamageDeal`: сбивает текущую увёртку цели (`removeEffectsByAction('dodge')`).
   - `onDamageDealt`: при попадании физ. атакой дальнего боя сразу снижает ловкость цели (`this.onCast(target, value)`) и вешает долгий эффект `addLongEffect` на 2 раунда:
     - `onCast()`: вызывает `cripplingShot.onCast(target, this.value)` для повторного снижения ловкости в начале каждого раунда (после межраундового сброса статов в `StatsService.refresh()`).
-    - `onBeforeAction(ctx, action, affect)`: если цель пытается применить «Увёртку» (`dodge`), формирует контекст с инициатором выстрела и целью и выбрасывает `new CastError(this.getSuccessResult(this.context))`. Благодаря этому уворот цели срывается, а в боевой лог записывается точная причина: `_🎯 Выстрел в колено_ *Игрок 1*: 📖0`.
+    - `onBeforeAction(ctx, affect)`: если цель пытается применить «Увёртку» (`dodge`), создаёт явный контекст (`this.createContext(affect.initiator, ctx.initiator, ctx.game)`) и выбрасывает `new CastError(this.getSuccessResult(context))`. Благодаря этому уворот цели срывается, а в боевой лог записывается точная причина: `_🎯 Выстрел в колено_ *Игрок 1*: 📖0`.
 
 ### 3.9. Залп стрел (`doubleShot`)
 - **Класс**: Лучник (`l: 2`), ветка `barrage`.
@@ -216,8 +216,8 @@
 - **Механика**:
   - В раунде вешает на лучника эффект `onDamageDealt`.
   - При основном попадании ищет живых врагов, исключая текущую цель (`getAliveEnemies.filter(p => p.id !== target.id)`), и выбирает случайного второго врага. Если других врагов нет — вторая стрела не выпускается.
-  - Клонирует базовое действие (`action.cloneAction()`), масштабирует долю хода стрелка (`proc * (value / 100)`), ставит защиту от рекурсии (`this.lock = true`) и совершает дополнительный выстрел во вторую цель (`actionClone.cast(...)`).
-  - Через хук `onAfterCast` результат второго выстрела автоматически записывается в результаты раунда боя (`recordOrderResult(actionClone.getSuccessResult())`).
+  - Создаёт вторичный каст того же действия (`ctx.action.cast(...)`) с опциями `{ proc: ctx.proc * (value / 100), isAffect: true }`, ставит защиту от рекурсии (`this.lock = true`) и совершает дополнительный выстрел во вторую цель. Клонирование действия (`cloneAction`) больше не используется: `isAffect` — поле контекста, а не инстанса действия.
+  - Через хук `onAfterCast` результат второго выстрела автоматически записывается в результаты раунда боя (`recordOrderResult(ctx.action.getSuccessResult(subCtx))`, где `subCtx` — контекст, возвращённый `ctx.action.cast(...)`).
 
 ### 3.10. Зажигательная стрела (`fireArrow`)
 - **Класс**: Лучник (`l: 3`), ветка `barrage`.
@@ -364,7 +364,7 @@ graph TD
 
 | Навык / Способность | Id / Код | Тип | Ур. | EN | Шанс (%) | Эффект по уровням (1–3) | Описание и боевая механика |
 |---|---|---|---|---|---|---|---|
-| **Залп стрел** | `doubleShot`<br>(`ds`) | ⚡ Активное<br>*(Селф-бафф)* | 2 | 12 / 14 / 16<br>*(proc: 30%)* | 80 / 85 / 90 | Урон 2-й стрелы: `60%` / `75%` / `90%` | При успешном выстреле выпускает вторую стрелу во второго случайного живого врага (если враг один — вторая стрела не летит). Реализовано через `cloneAction` и `onAfterCast`. |
+| **Залп стрел** | `doubleShot`<br>(`ds`) | ⚡ Активное<br>*(Селф-бафф)* | 2 | 12 / 14 / 16<br>*(proc: 30%)* | 80 / 85 / 90 | Урон 2-й стрелы: `60%` / `75%` / `90%` | При успешном выстреле выпускает вторую стрелу во второго случайного живого врага (если враг один — вторая стрела не летит). Реализовано через вторичный `cast(..., { isAffect: true })` и `onAfterCast`. |
 | **Зажигательная стрела** | `fireArrow`<br>(`fa`) | ⚡ Активное<br>*(Селф-бафф)* | 3 | 12 / 14 / 16 | 80 / 85 / 90 | Выстрел: `+10` / `+15` / `+20` огнем<br>Горение: `1d3` огнем (2 раунда) | Заряжает атаку огнем: добавляет стихийный урон огнем к выстрелу и поджигает цель эффектом периодического урона `burning` (фиксированные `1d3` огнем) на 2 раунда. |
 | **Отравленная стрела** | `poisonArrow`<br>(`pa`) | ⚡ Активное<br>*(Селф-бафф)* | 3 | 12 / 14 / 16 | 80 / 85 / 90 | Выстрел: `+10` / `+15` / `+20` ядом<br>Яд: `1d3` ядом (2 раунда) | Смазывает стрелу ядом: добавляет урон кислотой к выстрелу и отравляет цель эффектом периодического урона `poison` (фиксированные `1d3` ядом) на 2 раунда. |
 | **Рикошет** *(гибрид)* | `ricochet` | 🛡️ Пассивное | 1 | — | 30 / 45 / 60 | Урон рикошета: `50%` / `60%` / `70%` | При любом выстреле стрела с вероятностью отскакивает в случайного союзника цели, нанося процент урона от основной атаки. |
@@ -463,10 +463,10 @@ graph TD
 1. **Поддержка разрешённых типов оружия (`weaponTypes`)**:
    - `SkillArgs.weaponTypes?: string[]` передаётся в конфигурацию умения (например, `weaponTypes: ['range']` для выстрелов лучника).
    - `fitsCheck()` вызывается в базовом методе `cast()` до списания энергии и расчёта шанса. Если у инициатора в руках нет оружия подходящего типа, выбрасывается `new CastError('NO_WEAPON')`.
-   - Хелпер `checkWeapon(initiator = this.params?.initiator): boolean` используется для проверки оружия в последующих боевых хуках (`onBeforeDamageDeal`, `onDamageDealt` и т.д.).
+   - Хелпер `checkWeapon(initiator: Player): boolean` используется для проверки оружия в последующих боевых хуках (`onBeforeDamageDeal`, `onDamageDealt` и т.д.); вызывается как `this.checkWeapon(ctx.initiator)`.
 2. **Автоматический расчёт уровня и эффекта**:
    - `getChance()` и `getCost()` автоматически получают уровень умения персонажа: `initiator.getSkillLevel(this.name) || 1`.
-   - Хелпер `getEffect(initiator = this.params?.initiator): number` возвращает значение эффекта для текущего уровня скилла персонажа (`this.effect[lvl - 1]`).
+   - Хелпер `getEffect(initiator: Player): number` возвращает значение эффекта для текущего уровня скилла персонажа (`this.effect[lvl - 1]`).
 
 ### 7.2. Модификация урона в `BaseActionStatus`
 Вместо громоздких мутаций статуса действия разделены два специализированных метода:
@@ -479,35 +479,41 @@ graph TD
 
 ### 7.4. Механика «Выстрела в колено» (`CripplingShot`)
 Умение `CripplingShot extends Skill` объединяет селф-бафф стрелка и дебафф цели без избыточных внешних классов:
-- **`onBeforeDamageDeal(ctx, action)`**: сбивает текущую увёртку цели при физ. атаке оружием дальнего боя (`target.affects.removeEffectsByAction('dodge')`).
-- **`onDamageDealt(ctx, action, value)`**:
+- **`onBeforeDamageDeal(ctx)`**: сбивает текущую увёртку цели при физ. атаке оружием дальнего боя, если `ctx.action.isOfType('phys')` и `checkWeapon(ctx.initiator)` (`ctx.target.affects.removeEffectsByAction('dodge')`).
+- **`onDamageDealt(ctx, value)`**:
   - Сразу снижает ловкость цели на текущий раунд через `this.onCast(target, value)`.
   - Вешает `target.affects.addLongEffect` на 2 раунда с хуками `onCast` и `onBeforeAction`.
 - **`onCast(target, value)`**: вызывается движком боя (`EngineService`) в начале каждого раунда в стадии `cripplingShot`, повторно срезая ловкость цели после межраундового сброса статов в `StatsService.refresh()`.
-- **`onBeforeAction(actionCtx, action, affect)`**: если цель пытается кастовать `dodge`, создаёт контекст `this.createContext(affect.initiator, target, game)` и выбрасывает `new CastError(this.getSuccessResult(this.context))`, срывая уворот и выводя в боевой лог понятную причину срыва.
+- **`onBeforeAction(ctx, affect)`**: если цель пытается кастовать `dodge`, создаёт контекст `this.createContext(affect.initiator, ctx.initiator, ctx.game)` и выбрасывает `new CastError(this.getSuccessResult(context))`, срывая уворот и выводя в боевой лог понятную причину срыва.
 
 ### 7.5. Унифицированный пайплайн проверки пассивных навыков (`PassiveSkillConstructor.canTrigger`)
 Для устранения дублирования бойлерплейта в пассивках (`fieldMedic`, `huntersMark`, `markedShot`, `momentum`, `ricochet`, `staticProtect`) метод `canTrigger` объединяет все необходимые проверки:
 ```typescript
-canTrigger(ctx: BaseActionParams, action?: BaseAction): boolean {
-  if (!this.checkAction(action)) return false;       // проверка actionTypes (phys, heal...)
-  const { initiator } = this.createContext(ctx.initiator, ctx.target, ctx.game).params;
-  if (!this.checkWeapon(initiator)) return false;    // проверка weaponTypes (range, chop...)
-  if (!this.isActive(initiator)) return false;       // проверка наличия изученного ранга
-  if (this.skipChance) return true;                  // пропуск шанса (гарантированный триггер)
-  return this.checkChance(this.context);             // бросок вероятности (1d100 <= chance)
+canTrigger(ctx: BaseActionContext): boolean {
+  if (!this.checkAction(ctx.action)) return false;    // проверка actionTypes (phys, heal...)
+  const { initiator, target, game } = ctx;
+  const context = this.createContext(initiator, target, game);
+  if (!this.checkWeapon(initiator)) return false;     // проверка weaponTypes (range, chop...)
+  if (!this.isActive(initiator)) return false;        // проверка наличия изученного ранга
+  return this.checkChance(context);                   // бросок вероятности (1d100 <= chance)
 }
 ```
 
-### 7.6. Клонирование действий и хук завершения каста (`cloneAction` & `onAfterCast`)
+`canTrigger` одноместный: действие для фильтра `actionTypes` он берёт из `ctx.action`. Передавать action отдельным аргументом не нужно — `checkAction(undefined)` возвращает `true` и молча отключает фильтр (такая регрессия была в `lacerate`, `healBonk`, `sweepingBlow`).
+
+### 7.6. Вторичные касты и хук завершения каста (`cast(..., options)` & `onAfterCast`)
 Для мульти-атак и вторичных действий (например, второй стрелы в `doubleShot`):
-- **`BaseAction.cloneAction(): this`**: создаёт поверхностную копию с тем же прототипом через `Object.assign(Object.create(Object.getPrototypeOf(this)), this)`, без вызова конструктора. Вложенные объекты изначально общие; `createContext()` при новом `cast()` создаёт отдельный контекст. Это позволяет задать копии `isAffect = true` и вызвать `cast()` на вторую цель со смасштабированным `proc`, не заменяя контекст основной атаки.
-- **`BaseAffect.onAfterCast` и `PlayerAffects.onAfterCast`**: хук, вызываемый в конце `BaseAction.next()` после фиксации результатов первого действия:
+- **`cast(initiator, target, game, options?)`** у всех конструкторов действий принимает `BaseActionContextOptions = { proc?, isAffect?, duration? }`. Отдельного клона действия больше нет (`cloneAction` удалён), `isAffect` — не поле действия, а `readonly`-поле контекста. `ctx.action.cast(...)` создаёт независимый контекст и возвращает его (`const subCtx = ...`), не заменяя контекст основной атаки. `{ isAffect: true }` отключает запись вторичного результата в лог внутри `next()`, а `proc` масштабирует силу каста.
+- **`BaseAffect.onAfterCast` и `PlayerAffects.onAfterCast`**: хук `(ctx, affect)`, вызываемый в конце `BaseAction.next()` после фиксации результатов первого действия:
   ```typescript
-  context.initiator.affects.onAfterCast(context, this);
+  context.initiator.affects.onAfterCast(context);
   ```
-  В `doubleShot` это позволяет зарегистрировать отчёт второго выстрела в раунде (`recordOrderResult(actionClone.getSuccessResult())`) сразу после завершения основной атаки.
+  В `doubleShot` это позволяет зарегистрировать отчёт второго выстрела в раунде (`recordOrderResult(ctx.action.getSuccessResult(subCtx))`) сразу после завершения основной атаки.
 
 ### 7.7. Управление контекстом (`BaseActionContext`)
 - **`overrideTarget(target: PlayerService)`**: задаёт цель через приватное поле `#overridedTarget` (без прямой перезаписи `params.target`).
-- **`clone()`**: возвращает клон контекста с текущей целью (`this.cloneWith(this.target)`).
+- **`clone(options?)`**: возвращает клон контекста с текущей целью (`this.cloneWith(this.target, options)`). Клон по умолчанию наследует `proc`/`isAffect`/`duration` родителя; `options` — явные переопределения.
+- **`cloneWith(target, options?)`**: клон с новой целью и тем же действием; `parentCtx` указывает на исходный контекст.
+- **Поля каста**: `ctx.proc` (сила каста, по умолчанию `1`), `ctx.isAffect` (вторичный результат, по умолчанию `false`), `ctx.duration` (длительность длинного эффекта, по умолчанию `1`) — `readonly`, передаются только через `cast(..., options)` или наследуются клоном.
+
+> Полный контракт `BaseActionContextOptions`: [`docs/specs/action-context-options-spec.md`](../specs/action-context-options-spec.md) — дефолты, клонирование, `ctx.proc` vs `player.proc`.

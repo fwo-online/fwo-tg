@@ -1,3 +1,4 @@
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import { effectService } from '@/arena/EffectService';
 import { CommonMagic } from '../Constuructors/CommonMagicConstructor';
 import type { ActionType } from '../Constuructors/types';
@@ -5,15 +6,12 @@ import type { ActionType } from '../Constuructors/types';
 export class HealMagic extends CommonMagic {
   actionType: ActionType = 'heal-magic';
 
-  run(): void {
-    this.status.effect = this.effectVal();
-    effectService.heal(this.context, this);
+  run(ctx: BaseActionContext): void {
+    ctx.status.effect = this.effectVal(ctx);
+    effectService.heal(ctx);
   }
 
-  /**
-   * @param initiator
-   */
-  calculateExp({ initiator } = this.params): void {
-    this.status.exp = Math.round(this.status.effect * 10 * initiator.proc);
+  calculateExp(ctx: BaseActionContext): void {
+    ctx.status.exp = Math.round(ctx.status.effect * 10 * ctx.proc);
   }
 }

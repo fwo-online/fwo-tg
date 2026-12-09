@@ -1,5 +1,6 @@
-import { OrderType } from '@fwo/shared';
+import { EffectType, OrderType } from '@fwo/shared';
 import { shuffle } from 'es-toolkit';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import { effectService } from '@/arena/EffectService';
 import { AoeDmgMagic } from '../Constuructors/AoeDmgMagicConstructor';
 
@@ -22,14 +23,14 @@ class FireRain extends AoeDmgMagic {
       magType: 'bad',
       chance: [92, 94, 95],
       effect: ['1d2', '1d2+2', '1d2+4'],
-      dmgType: 'fire',
+      dmgType: EffectType.Fire,
       profList: ['m'],
       branches: ['elements'],
     });
   }
 
-  getTargets() {
-    const { target, game } = this.params;
+  getTargets(ctx: BaseActionContext) {
+    const { target, game } = ctx;
 
     return shuffle(game.players.getAliveAllies(target));
   }
@@ -37,20 +38,20 @@ class FireRain extends AoeDmgMagic {
   /**
    * Основная функция запуска магии
    */
-  run(): void {
-    const { initiator, game } = this.context;
-    this.status.effect = this.effectVal();
-    effectService.damage(this.context, this);
+  run(ctx: BaseActionContext): void {
+    const { initiator } = ctx;
+    ctx.status.effect = this.effectVal(ctx);
+    effectService.damage(ctx);
 
-    const targets = this.getTargets();
+    const targets = this.getTargets(ctx);
 
     targets.forEach((target) => {
-      const context = this.context.cloneWith(target);
-      context.status.effect = this.effectVal({ initiator, target, game });
+      const context = ctx.cloneWith(target);
+      context.status.effect = this.effectVal(context);
 
-      const val = effectService.rawDamage(context, this);
+      const val = effectService.rawDamage(context);
 
-      this.status.expArr.push({
+      ctx.status.expArr.push({
         initiator,
         target: context.target,
         val,

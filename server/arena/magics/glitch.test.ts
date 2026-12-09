@@ -27,24 +27,20 @@ describe('glitch', () => {
   });
 
   it('should change target on attack', async () => {
-    game.players.players[0].proc = 1;
     game.players.players[0].stats.set('mp', 99);
-    game.players.players[4].proc = 1;
 
-    glitch.cast(game.players.players[0], game.players.players[4], game);
-    attack.cast(game.players.players[4], game.players.players[1], game);
+    glitch.cast(game.players.players[0], game.players.players[4], game, { proc: 1 });
+    attack.cast(game.players.players[4], game.players.players[1], game, { proc: 1 });
 
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });
 
   it('should change target on attack if casted multiple times', async () => {
-    game.players.players[0].proc = 1;
     game.players.players[0].stats.set('mp', 99);
-    game.players.players[4].proc = 1;
 
-    glitch.cast(game.players.players[0], game.players.players[4], game);
-    glitch.cast(game.players.players[1], game.players.players[4], game);
-    attack.cast(game.players.players[4], game.players.players[0], game);
+    glitch.cast(game.players.players[0], game.players.players[4], game, { proc: 1 });
+    glitch.cast(game.players.players[1], game.players.players[4], game, { proc: 1 });
+    attack.cast(game.players.players[4], game.players.players[0], game, { proc: 1 });
 
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });

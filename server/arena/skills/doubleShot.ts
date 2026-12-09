@@ -1,5 +1,5 @@
 import { OrderType } from '@fwo/shared';
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import { bold, italic } from '@/utils/formatString';
 import { Skill } from '../Constuructors/SkillConstructor';
 import type { SuccessArgs } from '../Constuructors/types';
@@ -31,25 +31,25 @@ class DoubleShot extends Skill {
     });
   }
 
-  run() {
-    const { initiator } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator } = ctx;
     const arrowPercent = this.getEffect(initiator);
 
     initiator.affects.addEffect({
       action: this.name,
       initiator,
       value: arrowPercent,
-      onDamageDealt(ctx, action) {
-        doubleShot.onDamageDealt(ctx, action, this.value);
+      onDamageDealt(ctx) {
+        doubleShot.onDamageDealt(ctx, this.value);
       },
     });
 
-    this.status.effect = arrowPercent;
-    this.calculateExp();
+    ctx.status.effect = arrowPercent;
+    this.calculateExp(ctx);
   }
 
-  onDamageDealt(ctx: BaseActionContext, action: BaseAction, value: number) {
-    if (this.lock || action.actionType !== 'phys' || !doubleShot.checkWeapon(ctx.initiator)) {
+  onDamageDealt(ctx: BaseActionContext, value: number) {
+    if (this.lock || !ctx.action.isOfType('phys') || !doubleShot.checkWeapon(ctx.initiator)) {
       return;
     }
 
@@ -63,27 +63,25 @@ class DoubleShot extends Skill {
       return;
     }
 
-    const proc = ctx.initiator.proc;
     this.lock = true;
 
     try {
-      ctx.initiator.proc = ctx.initiator.proc * (value / 100);
+      const subCtx = ctx.action.cast(ctx.initiator, randomTarget, ctx.game, {
+        proc: ctx.proc * (value / 100),
+        isAffect: true,
+      });
 
-      const actionClone = action.cloneAction();
-      actionClone.isAffect = true;
-      actionClone.cast(ctx.initiator, randomTarget, ctx.game);
-      actionClone.context.addAffect(this);
+      subCtx.addAffect(this);
 
       ctx.initiator.affects.addEffect({
         action: this.name,
         initiator: ctx.initiator,
         onAfterCast() {
-          ctx.game.recordOrderResult(actionClone.getSuccessResult());
+          ctx.game.recordOrderResult(ctx.action.getSuccessResult(subCtx));
           ctx.initiator.affects.removeEffectsByAction(this.action);
         },
       });
     } finally {
-      ctx.initiator.proc = proc;
       this.lock = false;
     }
   }

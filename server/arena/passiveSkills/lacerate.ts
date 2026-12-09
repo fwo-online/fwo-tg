@@ -1,4 +1,4 @@
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import { PassiveSkillConstructor } from '@/arena/Constuructors/PassiveSkillConstructor';
 import { bleeding } from '@/arena/effects';
 
@@ -16,37 +16,38 @@ class Lacerate extends PassiveSkillConstructor {
     });
   }
 
-  run() {
-    const { initiator } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator } = ctx;
 
     initiator.affects.addPassive({
       action: lacerate.name,
       initiator,
       value: 0,
-      onDamageDealt(ctx, action) {
-        lacerate.onDamageDealt(ctx, action);
+      onDamageDealt(ctx) {
+        lacerate.onDamageDealt(ctx);
       },
     });
   }
 
-  onDamageDealt(ctx: BaseActionContext, action: BaseAction) {
-    if (!this.canTrigger(ctx, action)) {
+  onDamageDealt(ctx: BaseActionContext) {
+    if (!this.canTrigger(ctx)) {
       return;
     }
 
-    const { initiator, target } = ctx;
+    const { initiator, target, game, proc } = ctx;
+    const context = this.createContext(initiator, target, game);
 
     target.affects.addLongEffect({
       action: bleeding.name,
       duration: initiator.stats.val('spellLength'),
-      proc: initiator.proc,
+      proc,
       initiator,
-      onCast(game, affect) {
-        bleeding.castLongEffect(initiator, target, game, affect);
+      onCast(game) {
+        bleeding.cast(initiator, target, game, { duration: this.duration, proc: this.proc });
       },
     });
 
-    ctx.addAffect(this, this.context);
+    ctx.addAffect(this, context);
   }
 }
 

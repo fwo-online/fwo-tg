@@ -1,4 +1,4 @@
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import { PassiveSkillConstructor } from '@/arena/Constuructors/PassiveSkillConstructor';
 import type { SuccessArgs } from '@/arena/Constuructors/types';
 import { effectService } from '@/arena/EffectService';
@@ -19,21 +19,21 @@ class HealBonk extends PassiveSkillConstructor {
     });
   }
 
-  run() {
-    const { initiator } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator } = ctx;
 
     initiator.affects.addPassive({
       action: healBonk.name,
       initiator,
       value: 0,
-      onDamageDealt(ctx, action) {
-        healBonk.onDamageDealt(ctx, action);
+      onDamageDealt(ctx) {
+        healBonk.onDamageDealt(ctx);
       },
     });
   }
 
-  onDamageDealt(ctx: BaseActionContext, action: BaseAction) {
-    if (!this.canTrigger(ctx, action)) {
+  onDamageDealt(ctx: BaseActionContext) {
+    if (!this.canTrigger(ctx)) {
       return;
     }
 
@@ -43,12 +43,12 @@ class HealBonk extends PassiveSkillConstructor {
     allies.push(initiator);
 
     const randomAlly = game.players.getRandom(allies);
-    this.createContext(initiator, randomAlly, game);
-    this.status.effect = ctx.status.effect * this.getEffect();
+    const context = this.createContext(initiator, randomAlly, game);
+    context.status.effect = ctx.status.effect * this.getEffect(context);
 
-    effectService.heal(this.context, this);
+    effectService.heal(context);
 
-    ctx.addAffect(this, this.context);
+    ctx.addAffect(this, context);
   }
 
   customMessage(args: SuccessArgs) {

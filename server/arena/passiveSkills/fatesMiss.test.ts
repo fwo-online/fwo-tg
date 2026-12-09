@@ -11,7 +11,7 @@ describe('fatesMiss', () => {
   beforeEach(async () => {
     game = await TestUtils.createGame([{ weapon: { type: 'stun' } }, {}]);
 
-    // fatesMiss.cast(game.players.players[0], game.players.players[0], game);
+    // fatesMiss.cast(game.players.players[0], game.players.players[0], game, { proc: 1 });
     TestUtils.mockRandom();
   });
 
@@ -20,14 +20,13 @@ describe('fatesMiss', () => {
   });
 
   it('should break success cast', () => {
-    game.players.players[0].proc = 1;
     game.players.players[0].stats.set('mp', 100);
     game.players.players[0].stats.set('magic.attack', 100);
 
-    attack.cast(game.players.players[0], game.players.players[1], game);
+    attack.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
     // fatesMiss.chance[0] = 100;
     TestUtils.mockRandom(0.04);
-    attack.cast(game.players.players[0], game.players.players[1], game);
+    attack.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });

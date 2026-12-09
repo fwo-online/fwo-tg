@@ -25,11 +25,10 @@ describe('survivalInstinct', () => {
     ]);
 
     const [scout, attacker] = game.players.players;
-    attacker.proc = 1;
     scout.stats.set('hp', 2); // below 35%
     const initialHp = scout.stats.val('hp');
 
-    attack.cast(attacker, scout, game);
+    attack.cast(attacker, scout, game, { proc: 1 });
 
     expect(scout.stats.val('hp')).toBeLessThan(initialHp);
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();

@@ -1,6 +1,7 @@
 import { OrderType } from '@fwo/shared';
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
-import { Magic, type MagicArgs } from '@/arena/Constuructors/MagicConstructor';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { MagicArgs } from '@/arena/Constuructors/MagicConstructor';
+import { Magic } from '@/arena/Constuructors/MagicConstructor';
 import { CommonMagic } from '../Constuructors/CommonMagicConstructor';
 import CastError from '../errors/CastError';
 
@@ -8,7 +9,7 @@ import CastError from '../errors/CastError';
  * Безмолвие
  * Основное описание магии общее требовани есть в конструкторе
  */
-const params: MagicArgs = Object.freeze({
+const params = Object.freeze<MagicArgs>({
   name: 'silence',
   displayName: 'Безмолвие',
   desc: '',
@@ -26,25 +27,25 @@ const params: MagicArgs = Object.freeze({
 });
 
 class Silence extends CommonMagic {
-  run() {
-    const { initiator, target } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator, target, proc } = ctx;
 
     target.affects.addEffect({
       action: this.name,
-      proc: initiator.proc,
+      proc,
       initiator,
-      onBeforeAction({ params: { initiator, target, game } }) {
-        return silence.cast(initiator, target, game);
+      onBeforeAction(ctx) {
+        silence.onBeforeAction(ctx);
       },
     });
   }
 
-  onBeforeAction(ctx: BaseActionContext, action: BaseAction) {
-    if (!(action instanceof Magic)) {
+  onBeforeAction(ctx: BaseActionContext) {
+    if (!(ctx.action instanceof Magic)) {
       return;
     }
 
-    const { initiator: target, game } = ctx.params;
+    const { initiator: target, game } = ctx;
     const effects = target.affects.getEffectsByAction(this.name);
 
     if (!effects.length) {
@@ -52,7 +53,9 @@ class Silence extends CommonMagic {
     }
 
     throw new CastError(
-      effects.map(({ initiator }) => this.getSuccessResult({ initiator, target, game })),
+      effects.map(({ initiator }) =>
+        this.getSuccessResult(this.createContext(initiator, target, game)),
+      ),
     );
   }
 }

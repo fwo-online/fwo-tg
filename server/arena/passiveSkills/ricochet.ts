@@ -1,5 +1,5 @@
 import { attack } from '@/arena/actions';
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import { PassiveSkillConstructor } from '@/arena/Constuructors/PassiveSkillConstructor';
 import type { SuccessArgs } from '@/arena/Constuructors/types';
 import { effectService } from '@/arena/EffectService';
@@ -30,15 +30,15 @@ class Ricochet extends PassiveSkillConstructor {
     });
   }
 
-  run() {
-    const { initiator } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator } = ctx;
 
     initiator.affects.addPassive({
       action: this.name,
       initiator,
       value: 0,
-      onDamageDealt(ctx, action) {
-        ricochet.onDamageDealt(ctx, action);
+      onDamageDealt(ctx) {
+        ricochet.onDamageDealt(ctx);
       },
     });
   }
@@ -53,17 +53,18 @@ class Ricochet extends PassiveSkillConstructor {
     }
   }
 
-  onDamageDealt(ctx: BaseActionContext, action: BaseAction) {
-    if (this.lock || !this.canTrigger(ctx, action) || !action.effectType) {
+  onDamageDealt(ctx: BaseActionContext) {
+    if (this.lock || !this.canTrigger(ctx) || !ctx.action.effectType) {
       return;
     }
 
-    const { initiator, target, game } = ctx;
+    const context = ctx.clone();
+    const { initiator, target, game } = context;
 
     const visitedTargetIds = new Set<string>([target.id]);
     let currentDamage = ctx.status.effect;
-    let currentChance = this.getChance();
-    const effectMultiplier = this.getEffect() / 100;
+    let currentChance = this.getChance(context);
+    const effectMultiplier = this.getEffect(context) / 100;
 
     try {
       this.lock = true;
@@ -82,9 +83,9 @@ class Ricochet extends PassiveSkillConstructor {
         }
 
         const bounceCtx = ctx.cloneWith(nextTarget);
-        bounceCtx.status.setEffectPart(action.effectType, bounceDamage);
+        bounceCtx.status.setEffectPart(ctx.action.effectType, bounceDamage);
 
-        const val = effectService.rawDamage(bounceCtx, action);
+        const val = effectService.rawDamage(bounceCtx);
         bounceCtx.status.exp = attack.getEffectExp(bounceCtx, val);
 
         ctx.status.expArr.push({

@@ -1,5 +1,5 @@
 import { EffectType, OrderType } from '@fwo/shared';
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import type { Affect } from '@/arena/Constuructors/interfaces/Affect';
 import { poison } from '@/arena/effects';
 import { floatNumber } from '@/utils/floatNumber';
@@ -33,31 +33,31 @@ class PoisonArrow extends Skill {
     });
   }
 
-  run() {
-    const { initiator } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator } = ctx;
     const effect = this.getEffect(initiator);
 
     initiator.affects.addEffect({
       action: this.name,
       initiator,
       value: effect,
-      onBeforeDamageDeal(ctx, action) {
-        poisonArrow.onBeforeDamageDeal(ctx, action, this.value);
+      onBeforeDamageDeal(ctx) {
+        poisonArrow.onBeforeDamageDeal(ctx, this.value);
       },
-      onDamageDealt(ctx, action, affect) {
-        poisonArrow.onDamageDealt(ctx, action, affect);
+      onDamageDealt(ctx, affect) {
+        poisonArrow.onDamageDealt(ctx, affect);
       },
     });
 
-    this.status.effect = effect;
-    this.calculateExp();
+    ctx.status.effect = effect;
+    this.calculateExp(ctx);
   }
 
   /**
    * Добавляем огненный урон
    */
-  onBeforeDamageDeal(ctx: BaseActionContext, action: BaseAction, value: number) {
-    if (action.isOfType('phys') && poisonArrow.checkWeapon(ctx.initiator)) {
+  onBeforeDamageDeal(ctx: BaseActionContext, value: number) {
+    if (ctx.action.isOfType('phys') && poisonArrow.checkWeapon(ctx.initiator)) {
       ctx.status.addEffectPart(EffectType.Acid, floatNumber(value));
     }
   }
@@ -65,18 +65,18 @@ class PoisonArrow extends Skill {
   /**
    * Добавляем горение
    */
-  onDamageDealt(ctx: BaseActionContext, action: BaseAction, affect: Affect) {
-    if (action.isOfType('phys') && poisonArrow.checkWeapon(ctx.initiator)) {
+  onDamageDealt(ctx: BaseActionContext, affect: Affect) {
+    if (ctx.action.isOfType('phys') && poisonArrow.checkWeapon(ctx.initiator)) {
       const { initiator, target } = ctx;
 
       target.affects.addLongEffect({
         action: poison.name,
         duration: 2,
-        proc: initiator.proc,
+        proc: ctx.proc,
         initiator,
         value: affect.value,
-        onCast(game, affect) {
-          poison.castLongEffect(initiator, target, game, affect);
+        onCast(game) {
+          poison.cast(initiator, target, game, { duration: this.duration, proc: this.proc });
         },
       });
 

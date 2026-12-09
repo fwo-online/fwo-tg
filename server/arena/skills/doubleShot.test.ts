@@ -26,13 +26,12 @@ describe('doubleShot', () => {
 
   it('should buff next ranged attack to hit secondary target', () => {
     const [p1, p2, p3] = game.players.players;
-    p1.proc = 1;
     p1.stats.set('en', 50);
 
     const initialHp2 = p2.stats.val('hp');
     const initialHp3 = p3.stats.val('hp');
-    doubleShot.cast(p1, p1, game);
-    attack.cast(p1, p2, game);
+    doubleShot.cast(p1, p1, game, { proc: 1 });
+    attack.cast(p1, p2, game, { proc: 1 });
 
     expect(p2.stats.val('hp')).toBeLessThan(initialHp2);
     expect(p3.stats.val('hp')).toBeLessThan(initialHp3);

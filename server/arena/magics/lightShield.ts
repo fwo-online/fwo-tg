@@ -1,5 +1,5 @@
 import { EffectType, OrderType } from '@fwo/shared';
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import { CommonMagic } from '@/arena/Constuructors/CommonMagicConstructor';
 import type { DmgMagicArgs } from '@/arena/Constuructors/DmgMagicConstructor';
 import { LongDmgMagic } from '@/arena/Constuructors/LongDmgMagicConstructor';
@@ -10,7 +10,7 @@ import type { Affect } from '../Constuructors/interfaces/Affect';
  * Световой щит
  * Основное описание магии общее требование есть в конструкторе
  */
-const params: DmgMagicArgs = Object.freeze({
+const params = Object.freeze<DmgMagicArgs>({
   name: 'lightShield',
   displayName: 'Световой щит',
   desc: 'Возвращает часть физического урона в виде чистого, атакующему цель под действием щита',
@@ -29,42 +29,43 @@ const params: DmgMagicArgs = Object.freeze({
 });
 
 class LightShield extends CommonMagic {
-  run() {
-    const { initiator, target } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator, target, proc } = ctx;
 
     target.affects.addLongEffect({
       action: this.name,
       duration: initiator.stats.val('spellLength'),
       initiator,
-      proc: initiator.proc,
-      onDamageReceived(ctx, action, affect) {
-        return lightShieldEffect.onDamageReceived(ctx, action, affect);
+      proc,
+      onDamageReceived(ctx, affect) {
+        return lightShieldEffect.onDamageReceived(ctx, affect);
       },
     });
   }
 }
 
 class LightShieldEffect extends LongDmgMagic {
-  isAffect = true;
-
-  onDamageReceived(ctx: BaseActionContext, action: BaseAction, affect: Affect) {
-    if (action.effectType !== EffectType.Physical) {
+  onDamageReceived(ctx: BaseActionContext, affect: Affect) {
+    if (ctx.action.effectType !== EffectType.Physical) {
       return;
     }
 
-    affect.initiator.setProc(ctx.status.effect * (affect.proc ?? 1) * 0.01);
+    const proc = ctx.status.effect * (affect.proc ?? 1) * 0.01;
+    const context = this.createContext(affect.initiator, ctx.initiator, ctx.game, {
+      proc,
+      isAffect: true,
+    });
 
-    const context = this.createContext(affect.initiator, ctx.params.initiator, ctx.params.game);
-    this.run();
-    this.calculateExp();
-    this.next();
+    this.run(context);
+    this.calculateExp(context);
+    this.next(context);
 
     ctx.addAffect(this, context);
   }
 
-  run() {
-    this.status.effect = this.effectVal();
-    effectService.damage(this.context, this);
+  run(ctx: BaseActionContext) {
+    ctx.status.effect = this.effectVal(ctx);
+    effectService.damage(ctx);
   }
 }
 

@@ -1,4 +1,4 @@
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import { PassiveSkillConstructor } from '@/arena/Constuructors/PassiveSkillConstructor';
 import type { SuccessArgs } from '@/arena/Constuructors/types';
 import { bold, brackets, italic } from '@/utils/formatString';
@@ -31,30 +31,28 @@ class Momentum extends PassiveSkillConstructor {
     });
   }
 
-  run() {
-    const { initiator } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator } = ctx;
 
     initiator.affects.addPassive({
       action: this.name,
       initiator,
       value: 0,
-      onBeforeDamageDeal(ctx, action) {
-        momentum.onBeforeDamageDeal(ctx, action);
+      onBeforeDamageDeal(ctx) {
+        momentum.onBeforeDamageDeal(ctx);
       },
-      onDamageDealt(ctx, action) {
-        momentum.onDamageDealt(ctx, action);
+      onDamageDealt(ctx) {
+        momentum.onDamageDealt(ctx);
       },
     });
   }
 
-  onBeforeDamageDeal(ctx: BaseActionContext, action: BaseAction) {
-    if (!this.canTrigger(ctx, action) || !action.effectType) {
+  onBeforeDamageDeal(ctx: BaseActionContext) {
+    if (!this.canTrigger(ctx) || !ctx.action.effectType) {
       return;
     }
 
-    const { initiator } = ctx.params;
-
-    const stackAffect = initiator.affects
+    const stackAffect = ctx.initiator.affects
       .getEffectsByAction(this.name)
       .find(({ type }) => type === 'effect');
 
@@ -63,22 +61,23 @@ class Momentum extends PassiveSkillConstructor {
       return;
     }
 
-    this.status.effect = 1 + stacks * BONUS_PER_STACK;
+    ctx.status.effect = 1 + stacks * BONUS_PER_STACK;
 
-    ctx.status.mulEffectPart(action.effectType, this.status.effect);
+    ctx.status.mulEffectPart(ctx.action.effectType, ctx.status.effect);
   }
 
-  onDamageDealt(ctx: BaseActionContext, action: BaseAction) {
-    if (!this.canTrigger(ctx, action) || !action.effectType) {
+  onDamageDealt(ctx: BaseActionContext) {
+    if (!this.canTrigger(ctx) || !ctx.action.effectType) {
       return;
     }
 
-    const { initiator } = ctx.params;
+    const { initiator } = ctx;
+    const context = ctx.clone();
 
-    this.status.effect = this.getEffect(this.context);
+    context.status.effect = this.getEffect(context);
 
     // Восстанавливаем энергию
-    initiator.stats.up('en', this.status.effect);
+    initiator.stats.up('en', context.status.effect);
 
     // Добавляем / обновляем стак куража
     const currentStack = initiator.affects
@@ -94,7 +93,7 @@ class Momentum extends PassiveSkillConstructor {
       });
     }
 
-    ctx.addAffect(this, this.context);
+    ctx.addAffect(this, context);
   }
 
   customMessage(args: SuccessArgs) {

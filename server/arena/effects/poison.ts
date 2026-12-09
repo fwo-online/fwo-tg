@@ -1,4 +1,5 @@
 import { EffectType, OrderType } from '@fwo/shared';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import type { DmgMagicArgs } from '@/arena/Constuructors/DmgMagicConstructor';
 import { LongDmgMagic } from '@/arena/Constuructors/LongDmgMagicConstructor';
 import type { SuccessArgs } from '@/arena/Constuructors/types';
@@ -28,14 +29,14 @@ const params: DmgMagicArgs = Object.freeze({
 });
 
 class Poison extends LongDmgMagic {
-  override getEffectVal({ initiator } = this.params): number {
+  override getEffectVal(ctx: BaseActionContext): number {
     const formula = this.effect[0];
-    return MiscService.dice(formula) * (initiator.proc || 1);
+    return MiscService.dice(formula) * (ctx.proc || 1);
   }
 
-  run() {
-    this.status.effect = this.effectVal();
-    effectService.damage(this.context, this);
+  run(ctx: BaseActionContext) {
+    ctx.status.effect = this.effectVal(ctx);
+    effectService.damage(ctx);
   }
 
   customMessage(args: SuccessArgs): string {

@@ -1,4 +1,4 @@
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import { PassiveSkillConstructor } from '@/arena/Constuructors/PassiveSkillConstructor';
 import { markedShot } from '@/arena/passiveSkills/markedShot';
 
@@ -21,36 +21,35 @@ class HuntersMark extends PassiveSkillConstructor {
     });
   }
 
-  run() {
-    const { initiator } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator } = ctx;
 
     initiator.affects.addPassive({
       action: huntersMark.name,
       initiator,
       value: 0,
-      onDamageDealt(ctx, action) {
-        huntersMark.onDamageDealt(ctx, action);
+      onDamageDealt(ctx) {
+        huntersMark.onDamageDealt(ctx);
       },
     });
   }
 
-  onDamageDealt(ctx: BaseActionContext, action: BaseAction) {
-    const { initiator, target } = ctx;
+  onDamageDealt(ctx: BaseActionContext) {
+    const { initiator, target, proc } = ctx;
 
-    if (this.canTrigger(ctx, action)) {
+    if (this.canTrigger(ctx)) {
       target.affects.addLongEffect({
         action: this.name,
-        proc: initiator.proc,
+        proc,
         duration: 2,
         initiator,
         value: this.getEffect(ctx),
-        onBeforeDamageRecieve(ctx, action, affect) {
-          initiator.proc = this.proc;
-          markedShot.onBeforeDamageRecieve(ctx, action, affect);
+        onBeforeDamageRecieve(ctx, affect) {
+          markedShot.onBeforeDamageRecieve(ctx, affect);
         },
       });
 
-      ctx.addAffect(this, this.context);
+      ctx.addAffect(this, ctx.clone());
     }
   }
 }

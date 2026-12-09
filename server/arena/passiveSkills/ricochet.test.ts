@@ -49,13 +49,13 @@ describe('ricochet', () => {
         player.stats.set('resists.physical', 1);
       }
 
-      const ctx = attack.createContext(initiator, target, bounceGame);
+      const ctx = attack.createContext(initiator, target, bounceGame, { proc: 1 });
       ctx.status.setEffectPart(EffectType.Physical, 100);
       let rollIndex = 0;
       const rndm = spyOn(MiscService, 'rndm').mockImplementation(() => rolls[rollIndex++] ?? 100);
 
       try {
-        ricochet.onDamageDealt(ctx, attack);
+        ricochet.onDamageDealt(ctx);
 
         expect(ctx.status.expArr.map(({ val }) => val)).toEqual([...damage]);
         const targets = ctx.status.expArr.map(({ target }) => target);
@@ -74,13 +74,12 @@ describe('ricochet', () => {
   );
 
   it('should ricochet to other enemies without hitting the same target twice', () => {
-    game.players.players[0].proc = 1;
     game.players.players[0].stats.set('hp', 10);
     game.players.players[1].stats.set('hp', 50);
     game.players.players[2].stats.set('hp', 50);
     game.players.players[3].stats.set('hp', 50);
 
-    attack.cast(game.players.players[0], game.players.players[1], game);
+    attack.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     const results = TestUtils.normalizeRoundHistory(game.getRoundResults());
 
@@ -102,11 +101,10 @@ describe('ricochet', () => {
       { weapon: {} },
     ]);
 
-    duelGame.players.players[0].proc = 1;
     duelGame.players.players[0].stats.set('hp', 10);
     duelGame.players.players[1].stats.set('hp', 50);
 
-    attack.cast(duelGame.players.players[0], duelGame.players.players[1], duelGame);
+    attack.cast(duelGame.players.players[0], duelGame.players.players[1], duelGame, { proc: 1 });
 
     const results = TestUtils.normalizeRoundHistory(duelGame.getRoundResults());
     expect(results).not.toContain('Рикошет');
@@ -119,10 +117,9 @@ describe('ricochet', () => {
       { weapon: {} },
     ]);
 
-    meleeGame.players.players[0].proc = 1;
     meleeGame.players.players[0].stats.set('hp', 10);
 
-    attack.cast(meleeGame.players.players[0], meleeGame.players.players[1], meleeGame);
+    attack.cast(meleeGame.players.players[0], meleeGame.players.players[1], meleeGame, { proc: 1 });
 
     const results = TestUtils.normalizeRoundHistory(meleeGame.getRoundResults());
     expect(results).not.toContain('Рикошет');
@@ -132,10 +129,9 @@ describe('ricochet', () => {
     TestUtils.restoreRandom();
     TestUtils.mockRandom(0.99); // 99 > 50%
 
-    game.players.players[0].proc = 1;
     game.players.players[0].stats.set('hp', 10);
 
-    attack.cast(game.players.players[0], game.players.players[1], game);
+    attack.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     const results = TestUtils.normalizeRoundHistory(game.getRoundResults());
     expect(results).not.toContain('Рикошет');

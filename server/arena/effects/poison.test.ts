@@ -21,10 +21,8 @@ describe('poison', () => {
 
   it('should deal acid damage when ticking', () => {
     const [p1, p2] = game.players.players;
-    p1.proc = 1;
     const initialHp = p2.stats.val('hp');
-    poison.duration = 2;
-    poison.cast(p1, p2, game);
+    poison.cast(p1, p2, game, { duration: 2, proc: 1 });
 
     expect(p2.stats.val('hp')).toBeLessThan(initialHp);
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();

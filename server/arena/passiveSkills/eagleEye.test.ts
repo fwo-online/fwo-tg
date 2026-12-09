@@ -24,12 +24,11 @@ describe('eagleEye', () => {
     ]);
 
     const [archer, enemy] = game.players.players;
-    archer.proc = 1;
     const initialHp = enemy.stats.val('hp');
 
     // Mock random so fatesMiss triggers (<= 5)
     TestUtils.mockRandom(0.02);
-    attack.cast(archer, enemy, game);
+    attack.cast(archer, enemy, game, { proc: 1 });
 
     // With eagleEye countering miss, damage is dealt!
     expect(enemy.stats.val('hp')).toBeLessThan(initialHp);

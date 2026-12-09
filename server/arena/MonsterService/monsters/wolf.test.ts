@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, jest, mock, spyOn } from 'bun:test';
 import { CharacterClass } from '@fwo/shared';
 import { engine } from '@/arena/EngineService';
 import type GameService from '@/arena/GameService';
@@ -12,10 +12,12 @@ describe('wolf', () => {
 
   beforeEach(async () => {
     TestUtils.mockRandom();
+    spyOn(eclipse, 'getChance').mockReturnValue(100);
   });
 
   afterEach(() => {
     TestUtils.restoreRandom();
+    spyOn(eclipse, 'getChance').mockRestore();
   });
 
   describe('makeOrder', () => {
@@ -48,7 +50,8 @@ describe('wolf', () => {
       game.addPlayers([wolf]);
       wolf.stats.set('en', 100);
 
-      eclipse.cast(game.players.players[1], game.players.players[2], game);
+      eclipse.cast(game.players.players[1], game.players.players[2], game, { proc: 1 });
+
       wolf.ai.makeOrder(game);
 
       engine(game);
@@ -66,7 +69,7 @@ describe('wolf', () => {
       const wolf = createWolf();
       game.addPlayers([wolf]);
 
-      eclipse.cast(game.players.players[1], game.players.players[2], game);
+      eclipse.cast(game.players.players[1], game.players.players[2], game, { proc: 1 });
       wolf.ai.makeOrder(game);
 
       engine(game);

@@ -30,16 +30,15 @@ describe('stun', () => {
     game.players.players[0].affects.addEffect({
       action: stun.name,
       initiator: game.players.players[2],
-      onBeforeAction(ctx, action, affect) {
-        stun.onBeforeAction(ctx, action, affect);
+      onBeforeAction(ctx, affect) {
+        stun.onBeforeAction(ctx, affect);
       },
     });
 
     const effects = game.players.players[0].affects.getEffectsByAction('stun');
     expect(effects).toHaveLength(1);
 
-    game.players.players[0].proc = 1;
-    attack.cast(game.players.players[0], game.players.players[1], game);
+    attack.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });

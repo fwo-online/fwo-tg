@@ -3,6 +3,7 @@ import { floatNumber } from '../../utils/floatNumber';
 import type { Player } from '../PlayersService';
 import { Magic, type MagicArgs } from './MagicConstructor';
 import type { ActionType } from './types';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 
 export interface DmgMagicArgs extends MagicArgs {
   dmgType: EffectType;
@@ -26,16 +27,16 @@ export abstract class DmgMagic extends Magic {
   /**
    * Возвращает шанс прохождения магии
    */
-  effectVal({ initiator, target, game } = this.params): number {
-    const effect = this.getEffectVal({ initiator, target, game });
-    const modifiedEffect = this.modifyEffect(effect, { initiator, target, game });
+  effectVal(ctx: BaseActionContext): number {
+    const effect = this.getEffectVal(ctx);
+    const modifiedEffect = this.modifyEffect(effect, ctx);
 
-    this.status.effect = modifiedEffect;
+    ctx.status.effect = modifiedEffect;
 
     return modifiedEffect;
   }
 
-  modifyEffect(effect: number, { initiator, target } = this.params): number {
+  modifyEffect(effect: number, { initiator, target }: BaseActionContext): number {
     effect = this.applyCasterModifiers(effect, initiator);
 
     if (this.effectType !== 'clear') {
@@ -58,17 +59,17 @@ export abstract class DmgMagic extends Magic {
    * кол-во единиц за использование магии
    * Если кастеру хватило mp/en продолжаем,если нет, то возвращаем false
    */
-  calculateExp({ initiator, target } = this.params): void {
-    const effects = initiator.affects.getEffectsByAction('glitch');
-    if (initiator.isAlly(target) && !effects.length) {
-      this.status.exp = 0;
+  calculateExp(ctx: BaseActionContext): void {
+    const effects = ctx.initiator.affects.getEffectsByAction('glitch');
+    if (ctx.initiator.isAlly(ctx.target) && !effects.length) {
+      ctx.status.exp = 0;
     } else {
-      const dmgExp = this.getEffectExp(this.status.effect, this.baseExp);
-      this.status.exp = dmgExp;
+      const dmgExp = this.getEffectExp(ctx, ctx.status.effect, this.baseExp);
+      ctx.status.exp = dmgExp;
     }
   }
 
-  getEffectExp(effect: number, baseExp = 0) {
+  getEffectExp(_ctx: BaseActionContext, effect: number, baseExp = 0) {
     return Math.round(effect * 8) + baseExp;
   }
 }

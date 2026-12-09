@@ -1,4 +1,5 @@
 import { OrderType } from '@fwo/shared';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import { effectService } from '@/arena/EffectService';
 import { Heal } from '../Constuructors/HealMagicConstructor';
 
@@ -18,9 +19,9 @@ class HandsHeal extends Heal {
     super(params);
   }
 
-  run(): void {
-    this.effectVal();
-    effectService.heal(this.context, this);
+  run(ctx: BaseActionContext): void {
+    this.effectVal(ctx);
+    effectService.heal(ctx);
   }
 }
 

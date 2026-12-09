@@ -1,4 +1,4 @@
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import {
   type PassiveSkillAttributes,
   PassiveSkillConstructor,
@@ -25,29 +25,25 @@ const params: PassiveSkillAttributes = {
 };
 
 class FieldMedic extends PassiveSkillConstructor {
-  run() {
-    const { initiator } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator } = ctx;
 
     initiator.affects.addPassive({
       action: this.name,
       initiator,
       value: 0,
-      onBeforeHealDeal(ctx, action) {
-        fieldMedicBuff.onBeforeHealDeal(ctx, action);
+      onBeforeHealDeal(ctx) {
+        fieldMedicBuff.onBeforeHealDeal(ctx);
       },
-      onCastFail(ctx, action, reason) {
-        return fieldMedic.onCastFail(ctx, action, reason);
+      onCastFail(ctx, reason) {
+        return fieldMedic.onCastFail(ctx, reason);
       },
     });
   }
 
-  onCastFail(
-    ctx: BaseActionContext,
-    action: BaseAction,
-    _reason: SuccessArgs | SuccessArgs[] | BreaksMessage,
-  ) {
-    if (this.canTrigger(ctx, action)) {
-      return ctx.addAffect(this, this.context);
+  onCastFail(ctx: BaseActionContext, _reason: SuccessArgs | SuccessArgs[] | BreaksMessage) {
+    if (this.canTrigger(ctx)) {
+      return ctx.addAffect(this, ctx.clone());
     }
   }
 
@@ -61,9 +57,10 @@ class FieldMedicBuff extends PassiveSkillConstructor {
     //
   }
 
-  onBeforeHealDeal(ctx: BaseActionContext, action: BaseAction) {
-    if (this.canTrigger(ctx, action)) {
-      ctx.status.effect *= 1 + this.getEffect(this.context) / 100;
+  onBeforeHealDeal(ctx: BaseActionContext) {
+    if (this.canTrigger(ctx)) {
+      const context = ctx.clone();
+      ctx.status.effect *= 1 + this.getEffect(context) / 100;
       ctx.addAffect(this, ctx);
     }
   }

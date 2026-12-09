@@ -1,5 +1,5 @@
 import { OrderType } from '@fwo/shared';
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import { LongMagic } from '@/arena/Constuructors/LongMagicConstructor';
 import type { MagicArgs } from '@/arena/Constuructors/MagicConstructor';
 import CastError from '@/arena/errors/CastError';
@@ -9,7 +9,7 @@ import { ProtectConstructor } from '../Constuructors/ProtectConstructor';
  * Магическая стена
  * Основное описание магии общее требовани есть в конструкторе
  */
-const params: MagicArgs = Object.freeze({
+const params = Object.freeze<MagicArgs>({
   name: 'magicWall',
   displayName: 'Магическая стена',
   desc: 'Защищает цель, цель не может атаковать, нельзя использовать на себя',
@@ -27,34 +27,31 @@ const params: MagicArgs = Object.freeze({
 });
 
 class MagicWall extends LongMagic {
-  run(): void {
-    const { initiator, target } = this.params;
-    const value = this.effectVal();
+  run(ctx: BaseActionContext): void {
+    const { initiator, target, proc } = ctx;
+    const value = this.effectVal(ctx);
     target.stats.up('phys.defence', value);
-    this.duration = initiator.stats.val('spellLength');
 
     target.affects.addLongEffect({
       action: this.name,
       initiator,
       value,
-      duration: this.duration,
-      proc: initiator.proc,
-      onBeforeDamageRecieve(ctx, action) {
-        initiator.proc = this.proc;
-        magicWallEffect.onBeforeDamageRecieve(ctx, action);
+      duration: initiator.stats.val('spellLength'),
+      proc,
+      onBeforeDamageRecieve(ctx) {
+        magicWallEffect.onBeforeDamageRecieve(ctx);
       },
-      onBeforeDamageDeal(ctx, action) {
-        initiator.proc = this.proc;
-        magicWall.onBeforeDamageDeal(ctx, action);
+      onBeforeDamageDeal(ctx) {
+        magicWall.onBeforeDamageDeal(ctx);
       },
     });
   }
 
-  onBeforeDamageDeal(ctx: BaseActionContext, action: BaseAction) {
-    if (action.actionType !== 'phys') {
+  onBeforeDamageDeal(ctx: BaseActionContext) {
+    if (!ctx.action.isOfType('phys')) {
       return;
     }
-    const { initiator, game } = ctx.params;
+    const { initiator, game } = ctx;
     const effects = initiator.affects.getEffectsByAction(this.name);
 
     throw new CastError(

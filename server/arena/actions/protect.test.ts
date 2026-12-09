@@ -20,22 +20,16 @@ describe('protect', () => {
   });
 
   it('should protect player', () => {
-    game.players.players[0].proc = 1;
-    game.players.players[1].proc = 1;
-
-    protect.cast(game.players.players[0], game.players.players[0], game);
-    arena.actions.attack.cast(game.players.players[1], game.players.players[0], game);
+    protect.cast(game.players.players[0], game.players.players[0], game, { proc: 1 });
+    arena.actions.attack.cast(game.players.players[1], game.players.players[0], game, { proc: 1 });
 
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });
 
   it('should not get exp if protect enemy', () => {
-    game.players.players[0].proc = 1;
-    game.players.players[1].proc = 1;
-
-    protect.cast(game.players.players[0], game.players.players[0], game);
-    protect.cast(game.players.players[1], game.players.players[0], game);
-    arena.actions.attack.cast(game.players.players[1], game.players.players[0], game);
+    protect.cast(game.players.players[0], game.players.players[0], game, { proc: 1 });
+    protect.cast(game.players.players[1], game.players.players[0], game, { proc: 1 });
+    arena.actions.attack.cast(game.players.players[1], game.players.players[0], game, { proc: 1 });
 
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });

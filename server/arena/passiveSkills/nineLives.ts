@@ -1,4 +1,4 @@
-import type { BaseActionParams } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext, BaseActionParams } from '@/arena/Constuructors/BaseAction';
 import { PassiveSkillConstructor } from '@/arena/Constuructors/PassiveSkillConstructor';
 import type { SuccessArgs } from '@/arena/Constuructors/types';
 import { bold, italic } from '@/utils/formatString';
@@ -15,8 +15,8 @@ class NineLives extends PassiveSkillConstructor {
     });
   }
 
-  run() {
-    const { initiator } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator } = ctx;
 
     initiator.affects.addPassive({
       action: this.name,
@@ -30,9 +30,9 @@ class NineLives extends PassiveSkillConstructor {
 
   onCast(params: BaseActionParams) {
     const { initiator, target, game } = params;
-    this.createContext(initiator, target, game);
+    const context = this.createContext(initiator, target, game);
 
-    if (!this.isActive()) {
+    if (!this.isActive(initiator)) {
       return;
     }
 
@@ -40,18 +40,18 @@ class NineLives extends PassiveSkillConstructor {
       return;
     }
 
-    if (!this.checkChance()) {
+    if (!this.checkChance(context)) {
       return;
     }
 
     const hp = initiator.stats.val('hp');
 
     initiator.stats.set('hp', 0.05);
-    this.status.effect = Math.abs(hp);
+    context.status.effect = Math.abs(hp);
     initiator.resetKiller();
     initiator.affects.removeEffectsByAction(this.name);
 
-    this.next();
+    this.next(context);
   }
 
   customMessage(args: SuccessArgs) {

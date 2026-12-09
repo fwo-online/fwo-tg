@@ -1,4 +1,5 @@
-import { OrderType } from '@fwo/shared';
+import { EffectType, OrderType } from '@fwo/shared';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import { effectService } from '@/arena/EffectService';
 import { bold, italic } from '../../utils/formatString';
 import { DmgMagic } from '../Constuructors/DmgMagicConstructor';
@@ -25,7 +26,7 @@ class MagicArrow extends DmgMagic {
       magType: 'bad',
       chance: [92, 94, 95],
       effect: ['1d2', '1d2+1', '1d2+2'],
-      dmgType: 'clear',
+      dmgType: EffectType.Clear,
       profList: ['m'],
       branches: ['elements'],
     });
@@ -34,9 +35,9 @@ class MagicArrow extends DmgMagic {
   /**
    * Основная функция запуска магии
    */
-  run(): void {
-    this.status.effect = this.effectVal();
-    effectService.damage(this.context, this);
+  run(ctx: BaseActionContext): void {
+    ctx.status.effect = this.effectVal(ctx);
+    effectService.damage(ctx);
   }
 
   customMessage(args: SuccessArgs): string {

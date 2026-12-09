@@ -1,4 +1,4 @@
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import { PassiveSkillConstructor } from '@/arena/Constuructors/PassiveSkillConstructor';
 import type { SuccessArgs } from '@/arena/Constuructors/types';
 import { italic } from '@/utils/formatString';
@@ -18,27 +18,27 @@ class CriticalStrike extends PassiveSkillConstructor {
     });
   }
 
-  run() {
-    const { initiator } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator } = ctx;
 
     initiator.affects.addPassive({
       action: this.name,
       initiator,
       value: 0,
-      onBeforeDamageDeal(ctx, action) {
-        criticalStrike.onBeforeDamageDeal(ctx, action);
+      onBeforeDamageDeal(ctx) {
+        criticalStrike.onBeforeDamageDeal(ctx);
       },
     });
   }
 
-  onBeforeDamageDeal(ctx: BaseActionContext, action: BaseAction) {
-    if (!this.canTrigger(ctx, action) || !action.effectType) {
+  onBeforeDamageDeal(ctx: BaseActionContext) {
+    if (!this.canTrigger(ctx) || !ctx.action.effectType) {
       return;
     }
 
-    ctx.status.mulEffectPart(action.effectType, 2);
+    ctx.status.mulEffectPart(ctx.action.effectType, 2);
 
-    ctx.addAffect(this, this.context);
+    ctx.addAffect(this, ctx.clone());
   }
 
   customMessage(args: SuccessArgs) {

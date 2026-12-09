@@ -1,5 +1,5 @@
 import { attack } from '@/arena/actions';
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import { PassiveSkillConstructor } from '@/arena/Constuructors/PassiveSkillConstructor';
 import type { SuccessArgs } from '@/arena/Constuructors/types';
 import { effectService } from '@/arena/EffectService';
@@ -22,15 +22,15 @@ class SweepingBlow extends PassiveSkillConstructor {
     });
   }
 
-  run() {
-    const { initiator } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator } = ctx;
 
     initiator.affects.addPassive({
       action: this.name,
       initiator,
       value: 0,
-      onDamageDealt(ctx, action) {
-        sweepingBlow.onDamageDealt(ctx, action);
+      onDamageDealt(ctx) {
+        sweepingBlow.onDamageDealt(ctx);
       },
     });
   }
@@ -51,17 +51,15 @@ class SweepingBlow extends PassiveSkillConstructor {
     }
   }
 
-  onDamageDealt(ctx: BaseActionContext, action: BaseAction) {
+  onDamageDealt(ctx: BaseActionContext) {
     // Предотвращаем циклический onDamageDealt
     if (this.lock) {
       return;
     }
 
-    if (!this.canTrigger(ctx, action)) {
+    if (!this.canTrigger(ctx)) {
       return;
     }
-
-    const { initiator, game } = ctx;
 
     const randomTarget = this.getRandomTarget(ctx);
 
@@ -69,17 +67,17 @@ class SweepingBlow extends PassiveSkillConstructor {
       return;
     }
 
-    this.createContext(initiator, randomTarget, game);
+    const context = ctx.cloneWith(randomTarget);
 
-    const effect = this.getEffect();
-    this.status.effect = ctx.status.effect * (effect / 100);
+    const effect = this.getEffect(context);
+    context.status.effect = ctx.status.effect * (effect / 100);
 
     try {
       this.lock = true;
-      const val = effectService.rawDamage(this.context, action);
+      const val = effectService.rawDamage(context);
       // @todo убрать костыль с атакой после выноса exp в отдельный сервис
-      this.status.exp = attack.getEffectExp(this.context, val);
-      const result = ctx.addAffect(this, this.context);
+      context.status.exp = attack.getEffectExp(context, val);
+      const result = ctx.addAffect(this, context);
       attack.giveExp(result);
     } finally {
       this.lock = false;

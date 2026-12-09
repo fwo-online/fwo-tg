@@ -1,5 +1,6 @@
 import { OrderType } from '@fwo/shared';
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { MagicArgs } from '@/arena/Constuructors/MagicConstructor';
 import { CommonMagic } from '../Constuructors/CommonMagicConstructor';
 import CastError from '../errors/CastError';
 
@@ -7,7 +8,7 @@ import CastError from '../errors/CastError';
  * Затмение
  * Основное описание магии общее требовани есть в конструкторе
  */
-const params = Object.freeze({
+const params = Object.freeze<MagicArgs>({
   name: 'eclipse',
   displayName: 'Затмение',
   desc: 'Погружает арену во тьму, не позволяя атаковать',
@@ -25,27 +26,27 @@ const params = Object.freeze({
 });
 
 class Eclipse extends CommonMagic {
-  run() {
-    const { initiator, game } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator, game, proc } = ctx;
 
     game.players.alivePlayers.forEach((player) => {
       player.affects.addEffect({
         action: this.name,
         initiator,
-        proc: initiator.proc,
-        onBeforeDamageDeal(ctx, action) {
-          eclipse.onBeforeDamageDeal(ctx, action);
+        proc,
+        onBeforeDamageDeal(ctx) {
+          eclipse.onBeforeDamageDeal(ctx);
         },
       });
     });
   }
 
-  onBeforeDamageDeal(ctx: BaseActionContext, action: BaseAction) {
-    if (action.actionType !== 'phys') {
+  onBeforeDamageDeal(ctx: BaseActionContext) {
+    if (ctx.action.actionType !== 'phys') {
       return;
     }
 
-    const { game, initiator } = ctx.params;
+    const { game, initiator } = ctx;
 
     const effects = initiator.affects.getEffectsByAction(this.name);
 

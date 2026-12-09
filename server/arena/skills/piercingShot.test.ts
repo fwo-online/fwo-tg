@@ -25,13 +25,12 @@ describe('piercingShot', () => {
 
   it('should buff next ranged attack and penetrate armor', () => {
     const [p1, p2] = game.players.players;
-    p1.proc = 1;
     p1.stats.set('en', 50);
     p2.stats.set('phys.defence', 100);
 
     const initialHp = p2.stats.val('hp');
-    piercingShot.cast(p1, p1, game);
-    attack.cast(p1, p2, game);
+    piercingShot.cast(p1, p1, game, { proc: 1 });
+    attack.cast(p1, p2, game, { proc: 1 });
 
     expect(p2.stats.val('hp')).toBeLessThan(initialHp);
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
@@ -39,7 +38,6 @@ describe('piercingShot', () => {
 
   it('should break shieldBlock on target when piercing shot attacks', () => {
     const [p1, p2] = game.players.players;
-    p1.proc = 1;
     p1.stats.set('en', 50);
 
     p2.affects.addEffect({
@@ -49,8 +47,8 @@ describe('piercingShot', () => {
     });
     expect(p2.affects.getEffectsByAction('shieldBlock').length).toBe(1);
 
-    piercingShot.cast(p1, p1, game);
-    attack.cast(p1, p2, game);
+    piercingShot.cast(p1, p1, game, { proc: 1 });
+    attack.cast(p1, p2, game, { proc: 1 });
 
     expect(p2.affects.getEffectsByAction('shieldBlock').length).toBe(0);
   });

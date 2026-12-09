@@ -1,4 +1,5 @@
-import { OrderType } from '@fwo/shared';
+import { EffectType, OrderType } from '@fwo/shared';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import type { SuccessArgs } from '@/arena/Constuructors/types';
 import { effectService } from '@/arena/EffectService';
 import { floatNumber } from '@/utils/floatNumber';
@@ -24,7 +25,7 @@ class Vampirism extends DmgMagic {
       magType: 'bad',
       chance: [92, 94, 95],
       effect: ['1d2+1', '1d2+2', '1d2+3'],
-      dmgType: 'clear',
+      dmgType: EffectType.Clear,
       profList: ['m'],
       branches: ['darkness', 'arcana'],
     });
@@ -33,9 +34,9 @@ class Vampirism extends DmgMagic {
   /**
    * Основная функция запуска магии
    */
-  run(): void {
-    this.status.effect = this.effectVal();
-    effectService.lifesteal(this.context, this);
+  run(ctx: BaseActionContext): void {
+    ctx.status.effect = this.effectVal(ctx);
+    effectService.lifesteal(ctx);
   }
 
   customMessage({ initiator, target, effect, hp }: SuccessArgs): string {

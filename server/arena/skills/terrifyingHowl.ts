@@ -1,5 +1,6 @@
 import { OrderType } from '@fwo/shared';
 import { shuffle } from 'es-toolkit';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseActionContext';
 import type { SuccessArgs } from '@/arena/Constuructors/types';
 import { joinWithAnd } from '@/arena/LogService/utils/join-with-and';
 import { paralysis } from '@/arena/magics';
@@ -28,8 +29,8 @@ class TerrifyingHowl extends Skill {
     });
   }
 
-  run() {
-    const { initiator, target, game } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator, target, game } = ctx;
     const initiatorMagicLvl = initiator.skills[this.name];
     const effect = this.effect[initiatorMagicLvl - 1] ?? 1;
 
@@ -43,15 +44,15 @@ class TerrifyingHowl extends Skill {
         action: 'paralysis',
         initiator,
         value: effect,
-        onBeforeAction(ctx, action, context) {
-          paralysis.onBeforeAction(ctx, action, context);
+        onBeforeAction(ctx, context) {
+          paralysis.onBeforeAction(ctx, context);
         },
       });
 
-      this.status.expArr.push({ initiator, target });
+      ctx.status.expArr.push({ initiator, target });
     });
 
-    this.calculateExp();
+    this.calculateExp(ctx);
   }
 
   customMessage(args: SuccessArgs) {

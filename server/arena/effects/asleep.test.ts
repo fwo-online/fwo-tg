@@ -6,7 +6,7 @@ import { asleep } from './asleep';
 
 // npm t server/arena/effects/asleep.test.ts
 
-describe('sleep', () => {
+describe('asleep', () => {
   let game: GameService;
 
   beforeEach(async () => {
@@ -30,16 +30,15 @@ describe('sleep', () => {
     game.players.players[0].affects.addEffect({
       action: asleep.name,
       initiator: game.players.players[2],
-      onBeforeAction(ctx, action, affect) {
-        asleep.onBeforeAction(ctx, action, affect);
+      onBeforeAction(ctx, affect) {
+        asleep.onBeforeAction(ctx, affect);
       },
     });
 
     const effects = game.players.players[0].affects.getEffectsByAction('asleep');
     expect(effects).toHaveLength(1);
 
-    game.players.players[0].proc = 1;
-    attack.cast(game.players.players[0], game.players.players[1], game);
+    attack.cast(game.players.players[0], game.players.players[1], game, { proc: 1 });
 
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });

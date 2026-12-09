@@ -2,6 +2,7 @@ import arena from '@/arena';
 import { type ActionKey, ActionService } from '@/arena/ActionService';
 import config from '@/arena/config';
 import type Game from '@/arena/GameService';
+import { floatNumber } from '@/utils/floatNumber';
 
 type Stages = Readonly<(ActionKey | Readonly<ActionKey[]>)[]>;
 
@@ -30,9 +31,7 @@ function runStage(stages: Stages, game: Game) {
       const initiator = game.players.getById(order.initiator);
       const target = game.players.getById(order.target);
       if (initiator && target) {
-        // FIXME прокидывать проценты в action вместо initiator
-        initiator.setProc(order.proc / 100);
-        action.cast(initiator, target, game);
+        action.cast(initiator, target, game, { proc: floatNumber(order.proc / 100) });
       } else {
         console.log('stage fail (no player):', initiator?.id, target?.id);
       }

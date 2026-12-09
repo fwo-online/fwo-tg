@@ -25,11 +25,10 @@ describe('secondLife', () => {
   });
 
   it('target should be alive', async () => {
-    game.players.players[0].proc = 1;
     game.players.players[0].stats.set(secondLife.costType, secondLife.cost);
     game.players.players[0].stats.set('hp', -10);
 
-    secondLife.cast(game.players.players[0], game.players.players[0], game);
+    secondLife.cast(game.players.players[0], game.players.players[0], game, { proc: 1 });
 
     expect(game.players.players[0].stats.val('hp')).toBe(0.05);
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();

@@ -1,4 +1,4 @@
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import { Magic } from '@/arena/Constuructors/MagicConstructor';
 import { PassiveSkillConstructor } from '@/arena/Constuructors/PassiveSkillConstructor';
 import type { BreaksMessage, SuccessArgs } from '@/arena/Constuructors/types';
@@ -18,18 +18,18 @@ class DivineWill extends PassiveSkillConstructor {
     });
   }
 
-  run() {
-    const { initiator } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator } = ctx;
 
     initiator.affects.addPassive({
       action: this.name,
       initiator,
       value: 0,
-      onBeforeAction(ctx, action) {
-        divineWill.onBeforeAction(ctx, action);
+      onBeforeAction(ctx) {
+        divineWill.onBeforeAction(ctx);
       },
-      onCastFail(ctx, action, reason) {
-        return divineWill.onCastFail(ctx, action, reason);
+      onCastFail(ctx, reason) {
+        return divineWill.onCastFail(ctx, reason);
       },
     });
   }
@@ -44,10 +44,9 @@ class DivineWill extends PassiveSkillConstructor {
 
   onCastFail(
     ctx: BaseActionContext,
-    action: BaseAction,
     reason: SuccessArgs | SuccessArgs[] | BreaksMessage,
   ): SuccessArgs | SuccessArgs[] | undefined {
-    if (!(action instanceof Magic)) {
+    if (!(ctx.action instanceof Magic)) {
       return;
     }
 
@@ -56,23 +55,23 @@ class DivineWill extends PassiveSkillConstructor {
     }
 
     const { initiator, target, game } = ctx;
-    this.createContext(initiator, target, game);
+    const context = this.createContext(initiator, target, game);
 
-    if (this.checkChance()) {
-      return ctx.addAffect(this, this.context);
+    if (this.checkChance(context)) {
+      return ctx.addAffect(this, context);
     }
   }
 
-  onBeforeAction(ctx: BaseActionContext, action: BaseAction) {
-    if (!(action instanceof Magic)) {
+  onBeforeAction(ctx: BaseActionContext) {
+    if (!(ctx.action instanceof Magic)) {
       return;
     }
 
-    const { initiator, target, game } = ctx.params;
-    this.createContext(initiator, target, game);
+    const { initiator, target, game } = ctx;
+    const context = this.createContext(initiator, target, game);
 
-    if (this.checkChance()) {
-      throw new CastError(this.getSuccessResult(this.context));
+    if (this.checkChance(context)) {
+      throw new CastError(this.getSuccessResult(context));
     }
   }
 }

@@ -1,5 +1,5 @@
 import { OrderType } from '@fwo/shared';
-import type { BaseAction, BaseActionContext } from '@/arena/Constuructors/BaseAction';
+import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import { bold, italic } from '@/utils/formatString';
 import type { Affect } from '../Constuructors/interfaces/Affect';
 import { Skill } from '../Constuructors/SkillConstructor';
@@ -37,8 +37,8 @@ class Parry extends Skill {
     });
   }
 
-  run() {
-    const { initiator } = this.params;
+  run(ctx: BaseActionContext) {
+    const { initiator } = ctx;
     const initiatorSkillLvl = initiator.getSkillLevel(this.name);
     const effect = this.effect[initiatorSkillLvl - 1] || 1;
     const value = initiator.stats.val('attributes.dex') * effect;
@@ -47,19 +47,19 @@ class Parry extends Skill {
       action: this.name,
       initiator,
       value,
-      onBeforeDamageRecieve(ctx, action, affect) {
-        parry.onBeforeDamageRecieve(ctx, action, affect);
+      onBeforeDamageRecieve(ctx, affect) {
+        parry.onBeforeDamageRecieve(ctx, affect);
       },
     });
   }
 
-  onBeforeDamageRecieve(ctx: BaseActionContext, action: BaseAction, affect: Affect) {
-    if (action.actionType !== 'phys') {
+  onBeforeDamageRecieve(ctx: BaseActionContext, affect: Affect) {
+    if (ctx.action.actionType !== 'phys') {
       return;
     }
 
     const { initiator, target, game } = ctx;
-    this.createContext(target, initiator, game);
+    const context = this.createContext(target, initiator, game);
     const isParryable = initiator.weapon.isOfType(parryableWeaponTypes);
 
     if (isParryable) {
@@ -68,9 +68,9 @@ class Parry extends Skill {
       affect.value -= initiatorDex;
 
       if (affect.value > 0) {
-        this.calculateExp();
+        this.calculateExp(context);
 
-        throw new CastError(this.getSuccessResult(this.context));
+        throw new CastError(this.getSuccessResult(context));
       }
     }
   }

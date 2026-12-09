@@ -26,12 +26,11 @@ describe('aimedShot', () => {
 
   it('should buff next ranged attack and deal increased damage', () => {
     const [p1, p2] = game.players.players;
-    p1.proc = 1;
     p1.stats.set('en', 50);
 
     const initialHp = p2.stats.val('hp');
-    aimedShot.cast(p1, p1, game);
-    attack.cast(p1, p2, game);
+    aimedShot.cast(p1, p1, game, { proc: 1 });
+    attack.cast(p1, p2, game, { proc: 1 });
 
     expect(p2.stats.val('hp')).toBeLessThan(initialHp);
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
@@ -44,23 +43,20 @@ describe('aimedShot', () => {
       { weapon: { type: 'thrust' } },
     ]);
     const [p1, p2, p3] = game.players.players;
-    p1.proc = 1;
     p1.stats.set('en', 50);
-    p2.proc = 1;
     p2.stats.set('en', 50);
     p2.stats.set('attributes.dex', 20);
-    p3.proc = 1;
 
     // p2 casts dodge
     dodge.chance[0] = 100;
-    dodge.cast(p2, p2, game);
+    dodge.cast(p2, p2, game, { proc: 1 });
     expect(p2.affects.getEffectsByAction('dodge').length).toBe(1);
 
     // p1 uses aimedShot and attacks p2
     const initialHp = p2.stats.val('hp');
     aimedShot.chance[0] = 100;
-    aimedShot.cast(p1, p1, game);
-    attack.cast(p1, p2, game);
+    aimedShot.cast(p1, p1, game, { proc: 1 });
+    attack.cast(p1, p2, game, { proc: 1 });
 
     // p1 hits through dodge and damages p2
     expect(p2.stats.val('hp')).toBeLessThan(initialHp);
@@ -71,7 +67,7 @@ describe('aimedShot', () => {
     // p3 attacks p2 - p2 can still dodge p3
     const hpAfterAimed = p2.stats.val('hp');
     TestUtils.mockRandom(0.01);
-    attack.cast(p3, p2, game);
+    attack.cast(p3, p2, game, { proc: 1 });
     // p2 dodged p3, hp did not decrease
     expect(p2.stats.val('hp')).toBe(hpAfterAimed);
   });
