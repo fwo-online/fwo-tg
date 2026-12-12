@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { GuideInline } from "@fwo/shared";
+  import SvelteMarkdown from "@humanspeak/svelte-markdown";
   import { goto } from "$app/navigation";
   import Button from "$lib/components/Button.svelte";
   import Card from "$lib/components/Card.svelte";
@@ -27,20 +27,6 @@
   }
 </script>
 
-{#snippet InlineContent(parts: GuideInline[])}
-  {#each parts as part, idx (idx)}
-    {#if part.type === "bold"}
-      <strong>{part.text}</strong>
-    {:else if part.type === "code"}
-      <code class="px-1 rounded bg-black/10 dark:bg-white/15 text-xs">
-        {part.text}
-      </code>
-    {:else}
-      {part.text}
-    {/if}
-  {/each}
-{/snippet}
-
 <div class="flex flex-col h-full overflow-hidden p-4 gap-3">
   <div class="flex flex-wrap gap-1.5 shrink-0">
     {#each guides as guide (guide.id)}
@@ -55,22 +41,8 @@
 
   <div class="flex-1 min-h-0 overflow-y-auto">
     <Card header={activeGuide.title}>
-      <div class="flex flex-col gap-2 text-sm">
-        {#each activeGuide.blocks as block, idx (idx)}
-          {#if block.type === "heading"}
-            <h5 class="font-bold text-sm mt-2 mb-0">{block.text}</h5>
-          {:else if block.type === "paragraph"}
-            <p class="mb-0 leading-snug">
-              {@render InlineContent(block.content)}
-            </p>
-          {:else if block.type === "list"}
-            <ul class="list-disc list-inside flex flex-col gap-1 mb-0 text-xs leading-snug">
-              {#each block.items as item, itemIdx (itemIdx)}
-                <li>{@render InlineContent(item)}</li>
-              {/each}
-            </ul>
-          {/if}
-        {/each}
+      <div class="guide-markdown text-sm">
+        <SvelteMarkdown source={activeGuide.source} />
       </div>
     </Card>
   </div>
@@ -79,3 +51,51 @@
     <Button class="w-full" onclick={handleBack}>Назад</Button>
   </div>
 </div>
+
+<style>
+  .guide-markdown :global(h2) {
+    font-weight: 700;
+    font-size: 0.9rem;
+    margin-top: 0.75rem;
+    margin-bottom: 0.35rem;
+  }
+
+  .guide-markdown :global(h3) {
+    font-weight: 700;
+    font-size: 0.85rem;
+    margin-top: 0.5rem;
+    margin-bottom: 0.25rem;
+  }
+
+  .guide-markdown :global(p) {
+    margin-bottom: 0.5rem;
+    line-height: 1.4;
+  }
+
+  .guide-markdown :global(ul),
+  .guide-markdown :global(ol) {
+    padding-left: 1.25rem;
+    margin-bottom: 0.5rem;
+    font-size: 0.8rem;
+    line-height: 1.4;
+  }
+
+  .guide-markdown :global(ul) {
+    list-style-type: disc;
+  }
+
+  .guide-markdown :global(ol) {
+    list-style-type: decimal;
+  }
+
+  .guide-markdown :global(li) {
+    margin-bottom: 0.25rem;
+  }
+
+  .guide-markdown :global(code) {
+    padding: 0.1rem 0.25rem;
+    border-radius: 0.25rem;
+    background-color: rgb(0 0 0 / 0.1);
+    font-size: 0.75rem;
+  }
+</style>
