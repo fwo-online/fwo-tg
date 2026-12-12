@@ -12,9 +12,24 @@
   let { children, data }: LayoutProps = $props();
   let redirecting = $state(false);
 
-  if (!data.character) {
+  const isHelpPage =
+    typeof window !== "undefined" &&
+    (window.location.hash === "#/help" ||
+      new URLSearchParams(window.location.search).get("page") === "help");
+
+  if (!data.character && !isHelpPage) {
     redirecting = true;
     goto("#/create", { replaceState: true }).finally(() => {
+      redirecting = false;
+    });
+  } else if (
+    !data.character &&
+    isHelpPage &&
+    typeof window !== "undefined" &&
+    window.location.hash !== "#/help"
+  ) {
+    redirecting = true;
+    goto("#/help", { replaceState: true }).finally(() => {
       redirecting = false;
     });
   }

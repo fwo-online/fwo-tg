@@ -4,7 +4,7 @@ import { page } from '$app/state';
 
 const rootPaths = ['#/', '#/character', '#/lobby', '#/agora'];
 
-export const useBackButton = () => {
+export const useBackButton = (fallbackPath = '#/character') => {
   function handleBack() {
     if (history.length > 1) {
       history.back();
@@ -13,7 +13,7 @@ export const useBackButton = () => {
       if (parts.length > 1) {
         goto(`#/${parts[0]}`);
       } else {
-        goto('#/character');
+        goto(fallbackPath);
       }
     }
   }

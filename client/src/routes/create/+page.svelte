@@ -75,6 +75,7 @@
       >
         Создать
       </Button>
+      <Button href="#/help">Помощь по игре</Button>
     </div>
   </Card>
 {:else}
