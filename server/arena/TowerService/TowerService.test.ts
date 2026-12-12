@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
 import {
   type Action,
   CharacterClass,
@@ -170,5 +170,48 @@ describe('TowerService help targeting and clans', () => {
     expect(game.orders.isValidOrderType(makeOrder(char2.id), player1, player2)).toBe(true);
     expect(game.orders.isValidOrderType(makeOrder(char1.id), player1, player1)).toBe(false);
     expect(game.orders.isValidOrderType(makeOrder(monster.id), player1, monster)).toBe(false);
+  });
+
+  it('emits players event from startFight after assigning both tower clans', async () => {
+    const char1 = await TestUtils.createCharacter({ prof: CharacterClass.Warrior });
+    const char2 = await TestUtils.createCharacter({ prof: CharacterClass.Archer });
+
+    const game = new GameService([char1.id, char2.id]);
+    const tower = new TowerService([char1.id, char2.id], 5);
+
+    const snapshots: Array<
+      Array<{ id: string; isBot: boolean; clanName?: string; clanId?: string }>
+    > = [];
+    game.on('players', (players) => {
+      snapshots.push(
+        players.map((p) => ({
+          id: p.id,
+          isBot: p.isBot,
+          clanName: p.clan?.name,
+          clanId: p.clan?.id,
+        })),
+      );
+    });
+
+    const gameHelper = await import('@/helpers/gameHelper');
+    const createTowerGameSpy = spyOn(gameHelper, 'createTowerGame').mockResolvedValueOnce(game);
+
+    try {
+      await tower.startFight(false);
+    } finally {
+      createTowerGameSpy.mockRestore();
+    }
+
+    expect(snapshots.length).toBeGreaterThanOrEqual(2);
+    const lastSnapshot = snapshots[snapshots.length - 1];
+    const nonBots = lastSnapshot.filter((p) => !p.isBot);
+    const bots = lastSnapshot.filter((p) => p.isBot);
+
+    expect(nonBots).toHaveLength(2);
+    expect(bots.length).toBeGreaterThan(0);
+    expect(nonBots.every((p) => p.clanName === playersClanName && Boolean(p.clanId))).toBe(true);
+    expect(new Set(nonBots.map((p) => p.clanId)).size).toBe(1);
+    expect(bots.every((p) => p.clanName === monstersClanName && Boolean(p.clanId))).toBe(true);
+    expect(new Set(bots.map((p) => p.clanId)).size).toBe(1);
   });
 });
