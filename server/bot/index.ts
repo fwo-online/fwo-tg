@@ -44,7 +44,29 @@ bot.command('help', async (ctx) => {
     return;
   }
 
-  ctx.reply('https://telegra.ph/Fight-Wold-Online-Help-11-05');
+  const appUrl = process.env.APP_URL;
+  let helpUrl: string | undefined;
+  if (appUrl) {
+    try {
+      const url = new URL(appUrl);
+      url.searchParams.set('page', 'help');
+      helpUrl = url.toString();
+    } catch {
+      helpUrl = undefined;
+    }
+  }
+
+  if (!helpUrl) {
+    await ctx.reply(
+      'Справочник по игре доступен внутри Mini App в разделе «Настройки → Помощь по игре».',
+    );
+    return;
+  }
+
+  const keyboard = new InlineKeyboard().webApp('Открыть помощь', helpUrl);
+  await ctx.reply('Справочник для новичков по классам, бою, режимам и кланам:', {
+    reply_markup: keyboard,
+  });
 });
 
 bot.command('clan', async (ctx) => {

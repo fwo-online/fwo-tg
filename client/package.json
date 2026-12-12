@@ -26,6 +26,7 @@
   "dependencies": {
     "@fwo/server": "workspace:^",
     "@fwo/shared": "workspace:^",
+    "@humanspeak/svelte-markdown": "^2.4.2",
     "@tma.js/sdk-svelte": "^1.0.23",
     "es-toolkit": "catalog:",
     "hono": "catalog:",

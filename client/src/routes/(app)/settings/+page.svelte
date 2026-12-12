@@ -54,6 +54,10 @@
 </script>
 
 <div class="h-full overflow-y-auto flex flex-col gap-4">
+  <Card header="Помощь">
+    <Button class="is-primary w-full" href="#/help">Помощь по игре</Button>
+  </Card>
+
   <Card header="Уведомления">
     <div class="flex flex-col gap-2">
       {#each notificationTypes as { key, label } (key)}
