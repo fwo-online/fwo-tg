@@ -263,6 +263,7 @@ export const createPracticeGame = async (player: string) => {
     monster.clan = clan;
     clan.players.push(arena.characters[monster.id].charObj);
   });
+  game.emit('players', game.players.players);
 
   game.on('startOrders', () => skeleton.ai.makeOrder(game));
 
@@ -299,6 +300,7 @@ export async function createForestGame(player: Player, enemy: Player) {
     bot.clan = clan;
     clan.players.push(arena.characters[bot.id].charObj);
   });
+  game.emit('players', game.players.players);
 
   // AI монстра делает ходы
   game.on('startOrders', () => {

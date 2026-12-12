@@ -149,6 +149,7 @@ export class TowerService extends EventEmitter<{
 
     this.createPlayersClan(game);
     this.createMonstersClan(game);
+    game.emit('players', game.players.players);
 
     game.on('end', () => {
       this.handleBattleEnd(

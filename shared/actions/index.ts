@@ -177,3 +177,4 @@ export function getAbilityState(
 }
 
 export * from './branches';
+export * from './getAvailableTargets';
