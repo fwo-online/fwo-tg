@@ -18,15 +18,15 @@
 - **Настройки (`#/settings`):** кнопка «Помощь по игре» ведёт на `#/help`.
 - **Экран создания персонажа (`#/create`):** при отсутствии персонажей отображается кнопка «Помощь по игре» (`#/help`), чтобы новичок мог ознакомиться с классами до создания персонажа.
 - **Telegram-бот (`/help` в `server/bot/index.ts`):**
-  - В личном чате формирует URL `APP_URL` с query-параметром `?page=help` и отправляет кнопку `webApp('Открыть помощь', helpUrl)`.
+  - В личном чате формирует URL `APP_URL` с launch-параметром `tgWebAppStartParam=help` и отправляет кнопку `webApp('Открыть помощь', helpUrl)`.
   - Если `APP_URL` не задан или некорректен, отправляет текстовую подсказку о разделе «Настройки → Помощь по игре».
 
 ## 4. Правила переходов и возврата
 Страница `client/src/routes/help/+page.svelte` размещена вне группы `(app)`, поэтому доступна как игрокам с персонажем, так и новичкам до создания персонажа:
 
-- **Deep-link `?page=help`:**
-  - В `client/src/routes/+layout.svelte` редирект на `#/create` при `!data.character` не срабатывает, если открыт `#/help` или передан `?page=help`; при `?page=help` и другом hash выполняется `goto('#/help', { replaceState: true })`.
-  - В `client/src/routes/+page.svelte` при `?page=help` выполняется `goto('#/help', { replaceState: true })` вместо перехода на `#/character`.
+- **Deep-link через `launchParams`:**
+  - В `client/src/hooks.client.ts` при `retrieveLaunchParams().startParam === 'help'` стартовый маршрут устанавливается на `/#/help` (вместо `/#`).
+  - В `client/src/routes/+layout.svelte` редирект на `#/create` при `!data.character` пропускается для `page.url.hash === '#/help'`.
 - **Возврат («Назад» и Telegram BackButton):**
   - `useBackButton(fallbackPath)` принимает опциональный `fallbackPath` (по умолчанию `'#/character'`).
   - На странице `#/help` для пользователей с персонажем используется fallback `'#/character'`, для пользователей без персонажа — `'#/create'`.

@@ -49,7 +49,7 @@ bot.command('help', async (ctx) => {
   if (appUrl) {
     try {
       const url = new URL(appUrl);
-      url.searchParams.set('page', 'help');
+      url.searchParams.set('tgWebAppStartParam', 'help');
       helpUrl = url.toString();
     } catch {
       helpUrl = undefined;
