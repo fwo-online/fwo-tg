@@ -23,18 +23,16 @@ class Attack extends PhysConstructor {
    * Кастомный обработчик атаки
    */
   run(ctx: BaseActionContext) {
-    const damage = effectService.damage(ctx);
+    effectService.damage(ctx);
 
-    if (damage > 0) {
-      ctx.target.affects.addEffect({
-        action: this.name,
-        initiator: ctx.initiator,
-        value: damage,
-        onBeforeAction(ctx, affect) {
-          attack.onBeforeAction(ctx, affect);
-        },
-      });
-    }
+    ctx.target.affects.addEffect({
+      action: this.name,
+      initiator: ctx.initiator,
+      value: ctx.status.effect,
+      onBeforeAction(ctx, affect) {
+        attack.onBeforeAction(ctx, affect);
+      },
+    });
   }
 
   onBeforeAction(ctx: BaseActionContext, affect: Affect) {

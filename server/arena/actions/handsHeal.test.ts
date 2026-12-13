@@ -79,18 +79,18 @@ describe('handsHeal', () => {
     expect(target.stats.val('hp')).toBeGreaterThan(1);
   });
 
-  it('should not be stopped when attack deals 0 damage', () => {
+  it('should still be stopped when attack lands with 0 damage', () => {
     const [attacker, target] = game.players.players;
     target.stats.set('hp', 1);
     target.stats.set('resists.physical', 0);
 
     attack.cast(attacker, target, game, { proc: 1 });
 
-    expect(target.affects.getEffectsByAction('attack')).toHaveLength(0);
+    expect(target.affects.getEffectsByAction('attack')).toHaveLength(1);
 
     handsHeal.cast(target, target, game, { proc: 1 });
 
-    expect(target.stats.val('hp')).toBeGreaterThan(1);
+    expect(target.stats.val('hp')).toBe(1);
   });
 
   it('should apply attack debuff to rescuer when intercepted by help', async () => {
