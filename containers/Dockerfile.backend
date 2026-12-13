@@ -1,8 +1,29 @@
-FROM oven/bun:latest
+# syntax=docker/dockerfile:1
 
+FROM oven/bun:1-slim AS deps
 WORKDIR /fwo
-COPY . ./
-RUN bun install
 
+COPY package.json bun.lock ./
+COPY server/package.json ./server/
+COPY shared/package.json ./shared/
+COPY client/package.json ./client/
+
+RUN --mount=type=cache,target=/root/.bun/install/cache \
+    bun install --omit=dev --filter './server' --filter './shared' \
+    && mkdir -p server/node_modules shared/node_modules
+
+FROM oven/bun:1-slim AS runner
+WORKDIR /fwo
+
+ENV NODE_ENV=production
+
+COPY --from=deps /fwo/node_modules ./node_modules
+COPY --from=deps /fwo/server/node_modules ./server/node_modules
+COPY --from=deps /fwo/shared/node_modules ./shared/node_modules
+COPY package.json ./
+COPY shared/ ./shared/
+COPY server/ ./server/
+
+USER bun
 EXPOSE 3000
-CMD ["bun","--smol","run", "start"]
+CMD ["bun", "--smol", "server/fwo.ts"]

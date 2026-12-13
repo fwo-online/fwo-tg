@@ -5,22 +5,41 @@ volumes:
     driver: local
 services:
   ui:
-    build: ./container/Dockerfile.frontend
+    build:
+      context: .
+      dockerfile: ./containers/Dockerfile.frontend
     env_file:
-    - .env
+      - .env
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
   server:
-    build: ./container/Dockerfile.backend
+    build:
+      context: .
+      dockerfile: ./containers/Dockerfile.backend
     env_file:
       - .env
     restart: always
     depends_on:
       db:
         condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
   db:
     image: mongo:8.0
     mem_limit: 512M
     cpu_percent: 60
     restart: always
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     command: ["mongod", "--replSet", "rs0"]
     # environment:
     #   MONGO_INITDB_ROOT_USERNAME: root
