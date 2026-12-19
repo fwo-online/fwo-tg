@@ -1,9 +1,18 @@
 import { error } from '@sveltejs/kit';
-import { client, createRequest, createWebSocket, socket } from '$lib/api';
+import { client, createRequest, createWebSocket } from '$lib/api';
 
 export const load = async ({ depends }) => {
   depends('app:character');
   const character = await createRequest(client.character.$get)({}).catch(() => {});
+
+  if (!character) {
+    return {
+      character: undefined,
+      socket: undefined,
+    };
+  }
+
+  const socket = await createWebSocket().catch(() => undefined);
 
   if (!character) {
     return {
