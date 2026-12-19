@@ -10,6 +10,7 @@ import { ItemModel } from '@/models/item';
 import { ItemSetModel } from '@/models/item-set';
 import { app } from '@/server';
 import { middleware, onConnection, onCreate } from '@/server/ws';
+import { announceStartupChangelog } from '@/services/changelog/startupChangelog';
 import { registerGlobals } from '@/utils/registerGlobals';
 
 console.log(`Starting Bun v${Bun.version} with ${process.env.NODE_ENV} mode`);
@@ -24,7 +25,9 @@ void connect(async () => {
   scheduleResetContracts();
   initAchievementSubscriber();
 
-  await initBot();
+  await initBot(() => {
+    void announceStartupChangelog();
+  });
 });
 
 registerGlobals();

@@ -1,6 +1,6 @@
 # Спецификация: Автоматическая публикация changelog в Telegram при обновлении сервера
 
-- **Статус:** На согласовании (Spec PR)
+- **Статус:** Реализовано
 - **Затрагиваемые слои:** `server`, `scripts`, `changelog.d/`, `CHANGELOG.md`, `AGENTS.md`, `.github/pull_request_template.md`, `.dockerignore`, `containers/Dockerfile.backend`, `.github/workflows/main.yml`
 
 ---

@@ -15,12 +15,15 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
 FROM oven/bun:1-slim AS runner
 WORKDIR /fwo
 
+ARG BUILD_SHA=""
 ENV NODE_ENV=production
+ENV BUILD_SHA=$BUILD_SHA
 
 COPY --from=deps /fwo/node_modules ./node_modules
 COPY --from=deps /fwo/server/node_modules ./server/node_modules
 COPY --from=deps /fwo/shared/node_modules ./shared/node_modules
 COPY package.json ./
+COPY CHANGELOG.md ./
 COPY shared/ ./shared/
 COPY server/ ./server/
 
