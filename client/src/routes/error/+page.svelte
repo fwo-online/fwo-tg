@@ -16,7 +16,7 @@
     {/if}
   </div>
   {#if action}
-    <div class="fixed bottom-4 left-2 right-2 flex flex-col">
+    <div class="fixed bottom-4 left-2 right-2 flex flex-col pb-content-safe-bottom">
       {@render action()}
     </div>
   {/if}

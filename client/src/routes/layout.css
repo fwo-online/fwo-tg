@@ -1,5 +1,46 @@
 @import 'tailwindcss';
 
+/* Safe-зоны: max из tg-инсетов (@tma.js) и env() WebView. */
+:root {
+  --safe-top: max(var(--tg-viewport-safe-area-inset-top, 0px), env(safe-area-inset-top, 0px));
+  --safe-right: max(var(--tg-viewport-safe-area-inset-right, 0px), env(safe-area-inset-right, 0px));
+  --safe-bottom: max(
+    var(--tg-viewport-safe-area-inset-bottom, 0px),
+    env(safe-area-inset-bottom, 0px)
+  );
+  --safe-left: max(var(--tg-viewport-safe-area-inset-left, 0px), env(safe-area-inset-left, 0px));
+
+  --content-safe-top: max(var(--tg-viewport-content-safe-area-inset-top, 0px), var(--safe-top));
+  --content-safe-right: max(
+    var(--tg-viewport-content-safe-area-inset-right, 0px),
+    var(--safe-right)
+  );
+  --content-safe-bottom: max(
+    var(--tg-viewport-content-safe-area-inset-bottom, 0px),
+    var(--safe-bottom)
+  );
+  --content-safe-left: max(var(--tg-viewport-content-safe-area-inset-left, 0px), var(--safe-left));
+
+  --app-height: var(--tg-viewport-height, 100dvh);
+  --app-stable-height: var(--tg-viewport-stable-height, 100dvh);
+
+  /* Нативные ✕/⚙ в fullscreen не покрываются клиентскими инсетами (iOS). */
+  --native-controls-height: 48px;
+  --fullscreen-extra-top: 0px;
+}
+
+/* Утилиты: pt-safe-top, pb-content-safe-bottom и т.д. */
+@theme {
+  --spacing-safe-top: var(--safe-top);
+  --spacing-safe-right: var(--safe-right);
+  --spacing-safe-bottom: var(--safe-bottom);
+  --spacing-safe-left: var(--safe-left);
+  --spacing-content-safe-top: var(--content-safe-top);
+  --spacing-content-safe-right: var(--content-safe-right);
+  --spacing-content-safe-bottom: var(--content-safe-bottom);
+  --spacing-content-safe-left: var(--content-safe-left);
+}
+
 @layer components {
   @import 'nes.css/css/nes-core.css';
 
@@ -88,8 +129,9 @@
 }
 
 body {
-  height: var(--tg-viewport-height, 100dvh);
-  padding: 0 0 16px 0;
+  height: var(--app-height);
+  padding: calc(var(--content-safe-top) + var(--fullscreen-extra-top)) var(--content-safe-right)
+    calc(16px + var(--content-safe-bottom)) var(--content-safe-left);
   margin: 0;
   overflow: hidden;
   font-family: 'PixeloidMono', monospace;

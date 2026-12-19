@@ -14,15 +14,28 @@ const socket = io(import.meta.env.VITE_API_URL, {
 });
 
 export const createWebSocket = async () => {
-  return new Promise<Socket<ServerToClientMessage, ClientToServerMessage>>((resolve) => {
+  return new Promise<Socket<ServerToClientMessage, ClientToServerMessage>>((resolve, reject) => {
     if (socket.connected) {
       resolve(socket);
-    } else {
-      socket.connect();
-      socket.io.on('open', () => {
-        resolve(socket);
-      });
+      return;
     }
+
+    const cleanup = () => {
+      socket.off('connect', onConnect);
+      socket.off('connect_error', onConnectError);
+    };
+    const onConnect = () => {
+      cleanup();
+      resolve(socket);
+    };
+    const onConnectError = (error: Error) => {
+      cleanup();
+      reject(error);
+    };
+
+    socket.on('connect', onConnect);
+    socket.on('connect_error', onConnectError);
+    socket.connect();
   });
 };
 

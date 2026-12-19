@@ -64,9 +64,16 @@ export async function initTMA(debug: boolean) {
       viewport.expand();
     }
 
-    // Отладочный трекинг смены режима для проверки на устройствах.
-    viewport.isFullscreen.sub((isFullscreen) => {
+    // Нативные ✕/⚙ в fullscreen не покрываются клиентскими инсетами — компенсируем.
+    const applyFullscreenInsets = (isFullscreen: boolean) => {
       console.info('[fullscreen] changed, isFullscreen =', isFullscreen);
-    });
+      document.documentElement.style.setProperty(
+        '--fullscreen-extra-top',
+        isFullscreen ? 'var(--native-controls-height)' : '0px',
+      );
+    };
+
+    applyFullscreenInsets(viewport.isFullscreen());
+    viewport.isFullscreen.sub(applyFullscreenInsets);
   });
 }

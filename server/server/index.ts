@@ -1,4 +1,3 @@
-import { isString } from 'es-toolkit';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
@@ -16,11 +15,9 @@ import { passiveSkill } from './passiveSkill';
 import { shop } from './shop';
 import { skill } from './skill';
 
-const origin = [process.env.APP_URL].filter(isString);
-
 export const app = new Hono()
   .use(logger())
-  .use(cors({ origin }))
+  .use(cors())
   .route('/character', character)
   .route('/inventory', inventory)
   .route('/shop', shop)

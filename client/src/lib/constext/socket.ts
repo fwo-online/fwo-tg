@@ -3,7 +3,9 @@ import type { Socket } from 'socket.io-client';
 
 export let socket: Socket<ServerToClientMessage, ClientToServerMessage> | undefined;
 
-export const setSocket = (value: Socket<ServerToClientMessage, ClientToServerMessage>) => {
+export const setSocket = (
+  value: Socket<ServerToClientMessage, ClientToServerMessage> | undefined,
+) => {
   socket = value;
 };
 
