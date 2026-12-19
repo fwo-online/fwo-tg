@@ -24,6 +24,36 @@ jobs:
         run: bun run test
         env:
           NODE_ENV: test
+  mergeChangelog:
+    needs: buildAndLint
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    outputs:
+      build_sha: ${{ steps.commit.outputs.build_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+      - name: Use Bun
+        uses: oven-sh/setup-bun@v2
+      - name: Merge changelog fragments
+        run: bun run changelog:merge --sha=${GITHUB_SHA::7}
+      - name: Commit updated CHANGELOG.md
+        id: commit
+        run: |
+          set -euo pipefail
+          if [ -z "$(git status --porcelain -- CHANGELOG.md changelog.d)" ]; then
+            echo "build_sha=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add CHANGELOG.md changelog.d
+          git commit -m "docs(changelog): update CHANGELOG.md"
+          git push
+          echo "build_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
   testContainerFrontend:
     environment: test
     needs: buildAndLint
@@ -55,6 +85,7 @@ jobs:
     if: github.ref != 'refs/heads/master'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
 
@@ -70,7 +101,10 @@ jobs:
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
+          context: .
           push: true
           file: "./containers/Dockerfile.backend"
+          build-args: |
+            BUILD_SHA=${{ github.sha }}
           tags: |
             ghcr.io/cathd/fwo-backend-test:latest
