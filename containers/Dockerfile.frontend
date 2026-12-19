@@ -1,10 +1,22 @@
-FROM oven/bun:1 AS builder
+# syntax=docker/dockerfile:1
 
-# Create app directory
-
+FROM oven/bun:1-slim AS builder
 WORKDIR /fwo
-COPY . ./
-RUN bun install && bun run build
 
-FROM nginx:latest
+COPY package.json bun.lock ./
+COPY client/package.json ./client/
+COPY server/package.json ./server/
+COPY shared/package.json ./shared/
+
+RUN --mount=type=cache,target=/root/.bun/install/cache \
+    bun install
+
+COPY shared/ ./shared/
+COPY server/ ./server/
+COPY docs/guide/ ./docs/guide/
+COPY client/ ./client/
+
+RUN bun run build
+
+FROM nginx:stable-alpine-slim
 COPY --from=builder /fwo/client/build /usr/share/nginx/html/
