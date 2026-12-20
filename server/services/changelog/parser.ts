@@ -1,312 +1,74 @@
-export type ChangelogCategoryKey = 'features' | 'balance' | 'ui' | 'fixes' | 'server';
-
-export interface ChangelogCategoryMeta {
-  key: ChangelogCategoryKey;
-  telegramHeading: string;
-  aliases: readonly string[];
-}
-
-export const CHANGELOG_CATEGORIES: readonly ChangelogCategoryMeta[] = [
-  {
-    aliases: ['новое', 'нововведения', 'важные изменения', 'added', 'feature', 'features'],
-    key: 'features',
-    telegramHeading: '✨ Новое',
-  },
-  {
-    aliases: ['баланс', 'balance'],
-    key: 'balance',
-    telegramHeading: '⚖️ Баланс',
-  },
-  {
-    aliases: ['интерфейс', 'ui', 'ux'],
-    key: 'ui',
-    telegramHeading: '🎨 Интерфейс',
-  },
-  {
-    aliases: ['исправления', 'fixed', 'fixes', 'bugfix', 'bugfixes'],
-    key: 'fixes',
-    telegramHeading: '🐛 Исправления',
-  },
-  {
-    aliases: ['серверная часть', 'техническое', 'прочее', 'changed', 'other'],
-    key: 'server',
-    telegramHeading: '⚙️ Серверная часть',
-  },
-];
-
-export type ChangelogCategoriesMap = Record<ChangelogCategoryKey, string[]>;
-
-export interface ChangelogSection {
-  id: string;
-  categories: ChangelogCategoriesMap;
-}
-
-export const MAX_BULLETS = 12;
-export const MAX_MESSAGE_LENGTH = 3500;
 export const FALLBACK_SERVER_LINE = 'Улучшена серверная часть и стабильность';
+export const MAX_BULLETS = 12;
+export type ChangelogSection = { id: string; body: string };
 
-const SEMVER_PATTERN = /^v?\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.-]+)?$/;
-const MAX_SINGLE_BULLET_LENGTH = 500;
+const HEADINGS = new Map([
+  ['Новое', '✨ Новое'],
+  ['Баланс', '⚖️ Баланс'],
+  ['Интерфейс', '🎨 Интерфейс'],
+  ['Исправления', '🐛 Исправления'],
+  ['Серверная часть', '⚙️ Серверная часть'],
+]);
 
-export function createEmptyCategories(): ChangelogCategoriesMap {
-  return {
-    balance: [],
-    features: [],
-    fixes: [],
-    server: [],
-    ui: [],
-  };
-}
+const toHtml = (s: string) =>
+  Bun.escapeHTML(s.length > 250 ? `${s.slice(0, 249)}…` : s).replace(
+    /`([^`]+)`/g,
+    '<code>$1</code>',
+  );
 
-export function normalizeCategoryHeading(heading: string): ChangelogCategoryKey {
-  const cleaned = heading
-    .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase();
-
-  return CHANGELOG_CATEGORIES.find((cat) => cat.aliases.includes(cleaned))?.key ?? 'features';
-}
-
-export function isSemverVersion(versionId: string): boolean {
-  return SEMVER_PATTERN.test(versionId.trim());
-}
-
-function parseSectionId(rawHeading: string): string | null {
-  const trimmed = rawHeading.trim();
-  if (!trimmed) {
-    return null;
-  }
-
-  const bracketMatch = /^\[([^\]]+)\]/.exec(trimmed);
-  if (bracketMatch) {
-    return bracketMatch[1].trim() || null;
-  }
-
-  const [firstPart] = trimmed.split(/\s+-\s+/);
-  return firstPart?.trim() || null;
-}
-
-function parseBullet(line: string): string | null {
-  const match = /^\s*[-*]\s+(.+)$/.exec(line);
-  if (!match) {
-    return null;
-  }
-  const text = match[1].trim();
-  return text.length > 0 ? text : null;
-}
-
-function appendUnique(target: string[], item: string): void {
-  if (!target.includes(item)) {
-    target.push(item);
-  }
-}
-
-export function parseChangelog(markdown: string): ChangelogSection[] {
-  const sections: ChangelogSection[] = [];
-  let currentSection: ChangelogSection | null = null;
-  let currentCategory: ChangelogCategoryKey = 'features';
-  let ignoreCurrentSection = false;
-
-  for (const rawLine of markdown.split(/\r?\n/)) {
-    const trimmed = rawLine.trim();
-
-    if (trimmed.startsWith('## ') && !trimmed.startsWith('### ')) {
-      const sectionId = parseSectionId(trimmed.slice(3));
-      if (!sectionId || sectionId.toLowerCase() === 'unreleased') {
-        currentSection = null;
-        ignoreCurrentSection = true;
-        continue;
-      }
-
-      ignoreCurrentSection = false;
-      currentCategory = 'features';
-      currentSection = {
-        categories: createEmptyCategories(),
-        id: sectionId,
-      };
-      sections.push(currentSection);
-      continue;
-    }
-
-    if (ignoreCurrentSection || !currentSection) {
-      continue;
-    }
-
-    if (trimmed.startsWith('### ')) {
-      currentCategory = normalizeCategoryHeading(trimmed.slice(4));
-      continue;
-    }
-
-    const bullet = parseBullet(rawLine);
-    if (bullet) {
-      appendUnique(currentSection.categories[currentCategory], bullet);
-    }
-  }
-
-  return sections;
+export function parseChangelog(md: string): ChangelogSection[] {
+  return md
+    .split(/^## \[/m)
+    .slice(1)
+    .map((chunk) => {
+      const [head, ...rest] = chunk.split(/\r?\n/);
+      const id = head.includes(']') ? head.split(']')[0].trim() : '';
+      return { body: rest.join('\n').trim(), id };
+    })
+    .filter((s) => s.id && s.id.toLowerCase() !== 'unreleased');
 }
 
 export function selectUnannouncedSections(
   sections: ChangelogSection[],
-  lastAnnouncedVersion: string | null,
-  isFirstRun: boolean,
-): ChangelogSection[] {
-  if (sections.length === 0) {
-    return [];
-  }
-
-  if (isFirstRun) {
-    return [sections[0]];
-  }
-
-  if (lastAnnouncedVersion === null) {
-    return sections;
-  }
-
-  const lastIndex = sections.findIndex((section) => section.id === lastAnnouncedVersion);
-  if (lastIndex === -1) {
-    return [sections[0]];
-  }
-
-  if (lastIndex === 0) {
-    return [];
-  }
-
-  return sections.slice(0, lastIndex);
-}
-
-export function mergeCategories(sections: ChangelogSection[]): ChangelogCategoriesMap {
-  const merged = createEmptyCategories();
-
-  for (const section of sections) {
-    for (const { key } of CHANGELOG_CATEGORIES) {
-      for (const bullet of section.categories[key]) {
-        appendUnique(merged[key], bullet);
-      }
-    }
-  }
-
-  return merged;
-}
-
-export function escapeHtml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
-export function formatInlineCodeToHtml(text: string): string {
-  const escaped = escapeHtml(text);
-  return escaped.replace(/`([^`]+)`/g, '<code>$1</code>');
-}
-
-function truncateBullet(text: string): string {
-  if (text.length <= MAX_SINGLE_BULLET_LENGTH) {
-    return text;
-  }
-  return `${text.slice(0, MAX_SINGLE_BULLET_LENGTH - 1).trimEnd()}…`;
-}
-
-function hasPlayerFacingChanges(categories: ChangelogCategoriesMap): boolean {
-  return (
-    categories.features.length > 0 ||
-    categories.balance.length > 0 ||
-    categories.ui.length > 0 ||
-    categories.fixes.length > 0
-  );
-}
-
-function renderWithLimits(
-  header: string,
-  blocks: Array<{ heading: string | null; bullets: string[] }>,
-): string {
-  const totalBullets = blocks.reduce((sum, block) => sum + block.bullets.length, 0);
-  const renderedBlocks: string[] = [];
-  let includedBullets = 0;
-  let currentLength = header.length;
-
-  const getFooterReserve = (remaining: number) =>
-    remaining > 0 ? `\n\n…и ещё ${remaining} изменений`.length : 0;
-
-  let limitReached = false;
-
-  for (const block of blocks) {
-    if (block.bullets.length === 0) {
-      continue;
-    }
-
-    const lines: string[] = [];
-    const headingLine = block.heading ? `<b>${escapeHtml(block.heading)}</b>` : null;
-
-    for (const rawBullet of block.bullets) {
-      if (includedBullets >= MAX_BULLETS) {
-        limitReached = true;
-        break;
-      }
-
-      const formattedBullet = `• ${formatInlineCodeToHtml(truncateBullet(rawBullet))}`;
-      const addedPrefixLength =
-        lines.length === 0
-          ? 2 + (headingLine ? headingLine.length + 1 : 0) + formattedBullet.length
-          : 1 + formattedBullet.length;
-
-      const remainingAfter = totalBullets - (includedBullets + 1);
-      if (
-        currentLength + addedPrefixLength + getFooterReserve(remainingAfter) >
-        MAX_MESSAGE_LENGTH
-      ) {
-        limitReached = true;
-        break;
-      }
-
-      if (lines.length === 0 && headingLine) {
-        lines.push(headingLine);
-      }
-      lines.push(formattedBullet);
-      currentLength += addedPrefixLength;
-      includedBullets += 1;
-    }
-
-    if (lines.length > 0) {
-      renderedBlocks.push(lines.join('\n'));
-    }
-
-    if (limitReached) {
-      break;
-    }
-  }
-
-  const omitted = totalBullets - includedBullets;
-  const parts = [header, ...renderedBlocks];
-  if (omitted > 0) {
-    parts.push(`…и ещё ${omitted} изменений`);
-  }
-
-  return parts.join('\n\n');
+  last: string | null,
+  firstRun: boolean,
+) {
+  if (!sections.length) return [];
+  if (firstRun) return [sections[0]];
+  const idx = last ? sections.findIndex((s) => s.id === last) : sections.length;
+  return idx === -1 ? [sections[0]] : sections.slice(0, idx);
 }
 
 export function formatChangelogHtml(sections: ChangelogSection[]): string {
-  const merged = mergeCategories(sections);
-  const isPlayerUpdate = hasPlayerFacingChanges(merged);
-
-  if (!isPlayerUpdate) {
-    const serverBullets = merged.server.length > 0 ? merged.server : [FALLBACK_SERVER_LINE];
-    return renderWithLimits('🛠 <b>Обновление сервера</b>', [
-      { bullets: serverBullets, heading: null },
-    ]);
+  const groups = new Map<string, Set<string>>();
+  for (const { body } of sections) {
+    let cat = 'Новое';
+    for (const line of body.split(/\r?\n/).map((l) => l.trim())) {
+      if (line.startsWith('### ')) {
+        const name = line.slice(4).trim();
+        cat = HEADINGS.has(name) ? name : 'Новое';
+      } else if (line.startsWith('- ')) {
+        groups.set(cat, (groups.get(cat) ?? new Set()).add(line.slice(2).trim()));
+      }
+    }
   }
-
-  const topVersionId = sections[0]?.id ?? '';
-  const displayVersion = isSemverVersion(topVersionId)
-    ? ` ${escapeHtml(topVersionId.replace(/^v/, ''))}`
-    : '';
-  const header = `🚀 <b>Вышло обновление${displayVersion}</b>`;
-
-  const blocks = CHANGELOG_CATEGORIES.filter(({ key }) => merged[key].length > 0).map(
-    ({ key, telegramHeading }) => ({
-      bullets: merged[key],
-      heading: telegramHeading,
-    }),
-  );
-
-  return renderWithLimits(header, blocks);
+  if (![...HEADINGS.keys()].some((k) => k !== 'Серверная часть' && groups.has(k))) {
+    const items = [...(groups.get('Серверная часть') ?? [FALLBACK_SERVER_LINE])].slice(
+      0,
+      MAX_BULLETS,
+    );
+    return `🛠 <b>Обновление сервера</b>\n\n${items.map((b) => `• ${toHtml(b)}`).join('\n')}`;
+  }
+  const ver = /^v?(\d+\.\d+(?:\.\d+)?)$/.exec(sections[0]?.id ?? '')?.[1];
+  const blocks = [`🚀 <b>Вышло обновление${ver ? ` ${ver}` : ''}</b>`];
+  let shown = 0;
+  for (const [key, title] of HEADINGS) {
+    const slice = [...(groups.get(key) ?? [])].slice(0, Math.max(0, MAX_BULLETS - shown));
+    if (!slice.length) continue;
+    shown += slice.length;
+    blocks.push(`<b>${title}</b>\n${slice.map((b) => `• ${toHtml(b)}`).join('\n')}`);
+  }
+  const total = [...groups.values()].reduce((n, s) => n + s.size, 0);
+  if (total > shown) blocks.push(`…и ещё ${total - shown} изменений`);
+  return blocks.join('\n\n');
 }

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { parseChangelog } from '../server/services/changelog/parser';
+import { formatChangelogHtml, parseChangelog } from '../server/services/changelog/parser';
 import { mergeChangelogFragments } from './merge-changelog';
 
 const tempDirs: string[] = [];
@@ -104,12 +104,13 @@ describe('mergeChangelogFragments', () => {
 
     const parsed = parseChangelog(content);
     expect(parsed.map((section) => section.id)).toEqual(['2026-12-19 (a1b2c3d)', '0.8.0']);
-    expect(parsed[0].categories.features).toEqual(['Добавлен справочник `/help`']);
-    expect(parsed[0].categories.balance).toEqual(['Снижена стоимость заклинания']);
-    expect(parsed[0].categories.fixes).toEqual([
-      'Исправлен баг лечения',
-      'Исправлена ошибка башни',
-    ]);
+
+    const html = formatChangelogHtml([parsed[0]]);
+    expect(html).toContain('<b>✨ Новое</b>\n• Добавлен справочник <code>/help</code>');
+    expect(html).toContain('<b>⚖️ Баланс</b>\n• Снижена стоимость заклинания');
+    expect(html).toContain(
+      '<b>🐛 Исправления</b>\n• Исправлен баг лечения\n• Исправлена ошибка башни',
+    );
 
     expect(existsSync(path.join(fragmentsDir, '01-help.md'))).toBe(false);
     expect(existsSync(path.join(fragmentsDir, '02-balance.md'))).toBe(false);
