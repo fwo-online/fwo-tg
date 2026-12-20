@@ -2,17 +2,37 @@ export type ChangelogCategoryKey = 'features' | 'balance' | 'ui' | 'fixes' | 'se
 
 export interface ChangelogCategoryMeta {
   key: ChangelogCategoryKey;
-  markdownHeading: string;
   telegramHeading: string;
+  aliases: readonly string[];
 }
 
 export const CHANGELOG_CATEGORIES: readonly ChangelogCategoryMeta[] = [
-  { key: 'features', markdownHeading: 'Новое', telegramHeading: '✨ Новое' },
-  { key: 'balance', markdownHeading: 'Баланс', telegramHeading: '⚖️ Баланс' },
-  { key: 'ui', markdownHeading: 'Интерфейс', telegramHeading: '🎨 Интерфейс' },
-  { key: 'fixes', markdownHeading: 'Исправления', telegramHeading: '🐛 Исправления' },
-  { key: 'server', markdownHeading: 'Серверная часть', telegramHeading: '⚙️ Серверная часть' },
-] as const;
+  {
+    aliases: ['новое', 'нововведения', 'важные изменения', 'added', 'feature', 'features'],
+    key: 'features',
+    telegramHeading: '✨ Новое',
+  },
+  {
+    aliases: ['баланс', 'balance'],
+    key: 'balance',
+    telegramHeading: '⚖️ Баланс',
+  },
+  {
+    aliases: ['интерфейс', 'ui', 'ux'],
+    key: 'ui',
+    telegramHeading: '🎨 Интерфейс',
+  },
+  {
+    aliases: ['исправления', 'fixed', 'fixes', 'bugfix', 'bugfixes'],
+    key: 'fixes',
+    telegramHeading: '🐛 Исправления',
+  },
+  {
+    aliases: ['серверная часть', 'техническое', 'прочее', 'changed', 'other'],
+    key: 'server',
+    telegramHeading: '⚙️ Серверная часть',
+  },
+];
 
 export type ChangelogCategoriesMap = Record<ChangelogCategoryKey, string[]>;
 
@@ -24,30 +44,6 @@ export interface ChangelogSection {
 export const MAX_BULLETS = 12;
 export const MAX_MESSAGE_LENGTH = 3500;
 export const FALLBACK_SERVER_LINE = 'Улучшена серверная часть и стабильность';
-
-const CATEGORY_ALIASES: Record<string, ChangelogCategoryKey> = {
-  added: 'features',
-  balance: 'balance',
-  bugfix: 'fixes',
-  bugfixes: 'fixes',
-  changed: 'server',
-  feature: 'features',
-  features: 'features',
-  fixed: 'fixes',
-  fixes: 'fixes',
-  other: 'server',
-  ui: 'ui',
-  ux: 'ui',
-  баланс: 'balance',
-  'важные изменения': 'features',
-  интерфейс: 'ui',
-  исправления: 'fixes',
-  нововведения: 'features',
-  новое: 'features',
-  прочее: 'server',
-  'серверная часть': 'server',
-  техническое: 'server',
-};
 
 const SEMVER_PATTERN = /^v?\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.-]+)?$/;
 const MAX_SINGLE_BULLET_LENGTH = 500;
@@ -69,7 +65,7 @@ export function normalizeCategoryHeading(heading: string): ChangelogCategoryKey 
     .trim()
     .toLowerCase();
 
-  return CATEGORY_ALIASES[cleaned] ?? 'features';
+  return CHANGELOG_CATEGORIES.find((cat) => cat.aliases.includes(cleaned))?.key ?? 'features';
 }
 
 export function isSemverVersion(versionId: string): boolean {
