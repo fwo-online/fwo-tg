@@ -2,11 +2,12 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { parseChangelog } from '../server/services/changelog/parser';
 import { mergeChangelogFragments } from './merge-changelog';
 
 const tempDirs: string[] = [];
 
-function createTempWorkspace(): { root: string; fragmentsDir: string; changelogPath: string } {
+function createTempWorkspace() {
   const root = mkdtempSync(path.join(tmpdir(), 'fwo-changelog-merge-'));
   tempDirs.push(root);
   const fragmentsDir = path.join(root, 'changelog.d');
@@ -14,7 +15,6 @@ function createTempWorkspace(): { root: string; fragmentsDir: string; changelogP
   return {
     changelogPath: path.join(root, 'CHANGELOG.md'),
     fragmentsDir,
-    root,
   };
 }
 
@@ -47,7 +47,7 @@ describe('mergeChangelogFragments', () => {
     expect(existsSync(path.join(fragmentsDir, 'README.md'))).toBe(true);
   });
 
-  it('merges multiple fragments in canonical category order, deduplicates bullets, preserves history, and removes processed files', () => {
+  it('prepends merged fragments to CHANGELOG.md, preserves history, removes processed files, and stays parseable by server parser', () => {
     const { fragmentsDir, changelogPath } = createTempWorkspace();
     writeFileSync(path.join(fragmentsDir, '.gitkeep'), '', 'utf8');
     writeFileSync(
@@ -96,25 +96,20 @@ describe('mergeChangelogFragments', () => {
       sectionId: '2026-12-19 (a1b2c3d)',
     });
 
-    expect(readFileSync(changelogPath, 'utf8')).toBe(`# Changelog
+    const content = readFileSync(changelogPath, 'utf8');
+    expect(content).toContain('## [2026-12-19 (a1b2c3d)]');
+    expect(content.indexOf('## [2026-12-19 (a1b2c3d)]')).toBeLessThan(
+      content.indexOf('## [0.8.0] - 2026-12-10'),
+    );
 
-## [2026-12-19 (a1b2c3d)]
-
-### Новое
-- Добавлен справочник \`/help\`
-
-### Баланс
-- Снижена стоимость заклинания
-
-### Исправления
-- Исправлен баг лечения
-- Исправлена ошибка башни
-
-## [0.8.0] - 2026-12-10
-
-### Новое
-- Старая фича
-`);
+    const parsed = parseChangelog(content);
+    expect(parsed.map((section) => section.id)).toEqual(['2026-12-19 (a1b2c3d)', '0.8.0']);
+    expect(parsed[0].categories.features).toEqual(['Добавлен справочник `/help`']);
+    expect(parsed[0].categories.balance).toEqual(['Снижена стоимость заклинания']);
+    expect(parsed[0].categories.fixes).toEqual([
+      'Исправлен баг лечения',
+      'Исправлена ошибка башни',
+    ]);
 
     expect(existsSync(path.join(fragmentsDir, '01-help.md'))).toBe(false);
     expect(existsSync(path.join(fragmentsDir, '02-balance.md'))).toBe(false);

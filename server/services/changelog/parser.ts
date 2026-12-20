@@ -106,30 +106,6 @@ function appendUnique(target: string[], item: string): void {
   }
 }
 
-export function parseFragment(markdown: string): ChangelogCategoriesMap {
-  const categories = createEmptyCategories();
-  let currentCategory: ChangelogCategoryKey = 'features';
-
-  for (const rawLine of markdown.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line) {
-      continue;
-    }
-
-    if (line.startsWith('### ')) {
-      currentCategory = normalizeCategoryHeading(line.slice(4));
-      continue;
-    }
-
-    const bullet = parseBullet(rawLine);
-    if (bullet) {
-      appendUnique(categories[currentCategory], bullet);
-    }
-  }
-
-  return categories;
-}
-
 export function parseChangelog(markdown: string): ChangelogSection[] {
   const sections: ChangelogSection[] = [];
   let currentSection: ChangelogSection | null = null;
@@ -232,10 +208,6 @@ function truncateBullet(text: string): string {
     return text;
   }
   return `${text.slice(0, MAX_SINGLE_BULLET_LENGTH - 1).trimEnd()}…`;
-}
-
-export function countCategoryBullets(categories: ChangelogCategoriesMap): number {
-  return CHANGELOG_CATEGORIES.reduce((sum, { key }) => sum + categories[key].length, 0);
 }
 
 function hasPlayerFacingChanges(categories: ChangelogCategoriesMap): boolean {
