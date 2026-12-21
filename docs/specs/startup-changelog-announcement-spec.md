@@ -118,8 +118,8 @@
 
 Чтобы сервер различал **выкат нового образа из GHCR** и **обычный рестарт того же контейнера**, используется `resolveBuildId()`:
 
-1. `process.env.BUILD_SHA?.trim()` — основной источник. Запекается в Docker-образ при сборке в CI через `ARG BUILD_SHA` / `ENV BUILD_SHA=$BUILD_SHA` (40-символьный git SHA нормализуется до первых 12 символов).
-2. Fallback (локальный запуск без `BUILD_SHA`): `sha256` (первые 12 hex-символов) от содержимого `CHANGELOG.md` + `package.json#version`.
+1. `process.env.BUILD_SHA?.trim()` — основной источник. Запекается в Docker-образ при сборке в CI через `ARG BUILD_SHA` / `ENV BUILD_SHA=$BUILD_SHA` (обрезается до первых 12 символов).
+2. Fallback (локальный запуск без `BUILD_SHA`): детерминированный `Bun.hash` от содержимого `CHANGELOG.md`.
 
 ---
 
