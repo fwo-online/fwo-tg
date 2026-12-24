@@ -234,10 +234,10 @@ export interface StartupChangelogMeta {
    - В `docker-compose.yml` пробросить `build.args.BUILD_SHA: ${BUILD_SHA:-}`.
 5. **`.github/workflows/main.yml`:**
    - Добавить job `mergeChangelog` (`needs: buildAndLint`, `if: github.event_name == 'push' && github.ref == 'refs/heads/master'`, `permissions: contents: write`):
-     - `actions/checkout@v4` с `ref: master` (чтобы коммит пушился в `master`);
+     - `actions/checkout@v4` с `ref: ${{ github.sha }}` (строго проверенный `buildAndLint` коммит, чтобы не подхватить непроверенный коммит с вершины `master`);
      - `oven-sh/setup-bun@v2`;
      - `bun run changelog:merge --sha=${GITHUB_SHA::7}`;
-     - если `CHANGELOG.md` изменился — закоммитить и запушить в `master` от `github-actions[bot]` (`docs(changelog): update CHANGELOG.md`);
+     - если `CHANGELOG.md` изменился — закоммитить и запушить fast-forward (`git push origin HEAD:refs/heads/master`) от `github-actions[bot]` (`docs(changelog): update CHANGELOG.md`);
      - экспортировать `outputs.build_sha` (SHA нового коммита, если был коммит, иначе `github.sha`).
    - Добавить prod-джобы `prodContainerFrontend` и `prodContainerBackend` (`environment: prod`, `needs: [buildAndLint, mergeChangelog]`, `if: github.event_name == 'push' && github.ref == 'refs/heads/master'`):
      - `actions/checkout@v4` с `ref: ${{ needs.mergeChangelog.outputs.build_sha }}`, чтобы в образы (`ghcr.io/cathd/fwo-ui:latest`, `ghcr.io/cathd/fwo-backend:latest`) гарантированно попал коммит со свежим `CHANGELOG.md`;
