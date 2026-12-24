@@ -234,15 +234,14 @@ export interface StartupChangelogMeta {
    - В `docker-compose.yml` пробросить `build.args.BUILD_SHA: ${BUILD_SHA:-}`.
 5. **`.github/workflows/main.yml`:**
    - Добавить job `mergeChangelog` (`needs: buildAndLint`, `if: github.event_name == 'push' && github.ref == 'refs/heads/master'`, `permissions: contents: write`):
-     - `actions/checkout@v4` с `ref: ${{ github.sha }}` (строго проверенный `buildAndLint` коммит, чтобы не подхватить непроверенный коммит с вершины `master`);
+     - `actions/checkout@v4` с `ref: ${{ github.sha }}` (строго проверенный `buildAndLint` коммит);
      - `oven-sh/setup-bun@v2`;
-     - `bun run changelog:merge --sha=${GITHUB_SHA::7}`;
-     - если `CHANGELOG.md` изменился — закоммитить и запушить fast-forward (`git push origin HEAD:refs/heads/master`) от `github-actions[bot]` (`docs(changelog): update CHANGELOG.md`);
-     - экспортировать `outputs.build_sha` (SHA нового коммита, если был коммит, иначе `github.sha`).
-   - Добавить prod-джобы `prodContainerFrontend` и `prodContainerBackend` (`environment: prod`, `needs: [buildAndLint, mergeChangelog]`, `if: github.event_name == 'push' && github.ref == 'refs/heads/master'`):
-     - `actions/checkout@v4` с `ref: ${{ needs.mergeChangelog.outputs.build_sha }}`, чтобы в образы (`ghcr.io/cathd/fwo-ui:latest`, `ghcr.io/cathd/fwo-backend:latest`) гарантированно попал коммит со свежим `CHANGELOG.md`;
-     - в `prodContainerBackend` передать `context: .` и `build-args: BUILD_SHA=${{ needs.mergeChangelog.outputs.build_sha }}`.
-   - В `testContainerBackend` (на PR / ветках != `master`) также передавать `context: .` и `BUILD_SHA=${{ github.sha }}`.
+     - `bun run changelog:merge --sha=${GITHUB_SHA::7} --date=<UTC commit date>`;
+     - если `CHANGELOG.md` изменился — закоммитить и запушить fast-forward (`git push origin HEAD:refs/heads/master`) от `github-actions[bot]`; если `origin/master` уже ушёл вперёд (ретрай или более новый коммит), корректно пропустить push без падения джобы.
+   - Добавить prod-джобы `prodContainerFrontend` и `prodContainerBackend` (`environment: prod`, `needs: buildAndLint`, `if: github.event_name == 'push' && github.ref == 'refs/heads/master'`):
+     - не зависят от `git push` в `mergeChangelog` (поэтому проверенный коммит всегда выпускается и перезапуск при сбое GHCR идемпотентен);
+     - чекаутят строго `ref: ${{ github.sha }}`;
+     - `prodContainerBackend` (и `testContainerBackend`) запускают `bun run changelog:merge --sha=${GITHUB_SHA::7} --date=<UTC commit date>` локально перед `docker/build-push-action@v6` и передают `context: .`, `BUILD_SHA=${{ github.sha }}`.
 6. **`AGENTS.md`, `.github/pull_request_template.md`, `changelog.d/.gitkeep` и `CHANGELOG.md`:**
    - Создать `changelog.d/.gitkeep` и базовый `CHANGELOG.md` в корне репозитория.
    - В `AGENTS.md` и `.github/pull_request_template.md` добавить правило: для PR с пользовательскими изменениями создавать фрагмент `changelog.d/<slug>.md`.

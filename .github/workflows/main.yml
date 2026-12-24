@@ -35,8 +35,6 @@ jobs:
     permissions:
       contents: write
     runs-on: ubuntu-latest
-    outputs:
-      build_sha: ${{ steps.commit.outputs.build_sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,21 +42,28 @@ jobs:
       - name: Use Bun
         uses: oven-sh/setup-bun@v2
       - name: Merge changelog fragments
-        run: bun run changelog:merge --sha=${GITHUB_SHA::7}
+        run: |
+          COMMIT_DATE=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%d HEAD)
+          bun run changelog:merge --sha=${GITHUB_SHA::7} --date="${COMMIT_DATE}"
       - name: Commit updated CHANGELOG.md
-        id: commit
         run: |
           set -euo pipefail
           if [ -z "$(git status --porcelain -- CHANGELOG.md changelog.d)" ]; then
-            echo "build_sha=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add CHANGELOG.md changelog.d
           git commit -m "docs(changelog): update CHANGELOG.md"
-          git push origin HEAD:refs/heads/master
-          echo "build_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if git push origin HEAD:refs/heads/master; then
+            exit 0
+          fi
+          git fetch origin master
+          if [ "$(git rev-parse origin/master)" != "${GITHUB_SHA}" ]; then
+            echo "::notice::Skipped changelog push: origin/master moved past ${GITHUB_SHA}"
+            exit 0
+          fi
+          exit 1
   testContainerFrontend:
     environment: test
     needs: buildAndLint
@@ -91,6 +96,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Use Bun
+        uses: oven-sh/setup-bun@v2
+      - name: Prepare CHANGELOG.md for image
+        run: |
+          COMMIT_DATE=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%d HEAD)
+          bun run changelog:merge --sha=${GITHUB_SHA::7} --date="${COMMIT_DATE}"
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
 
@@ -115,13 +126,13 @@ jobs:
             ghcr.io/cathd/fwo-backend-test:latest
   prodContainerFrontend:
     environment: prod
-    needs: [buildAndLint, mergeChangelog]
+    needs: buildAndLint
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.mergeChangelog.outputs.build_sha }}
+          ref: ${{ github.sha }}
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
       - name: Set up Docker Buildx
@@ -142,13 +153,19 @@ jobs:
             ghcr.io/cathd/fwo-ui:latest
   prodContainerBackend:
     environment: prod
-    needs: [buildAndLint, mergeChangelog]
+    needs: buildAndLint
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.mergeChangelog.outputs.build_sha }}
+          ref: ${{ github.sha }}
+      - name: Use Bun
+        uses: oven-sh/setup-bun@v2
+      - name: Prepare CHANGELOG.md for image
+        run: |
+          COMMIT_DATE=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%d HEAD)
+          bun run changelog:merge --sha=${GITHUB_SHA::7} --date="${COMMIT_DATE}"
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
       - name: Set up Docker Buildx
@@ -166,6 +183,6 @@ jobs:
           push: true
           file: "./containers/Dockerfile.backend"
           build-args: |
-            BUILD_SHA=${{ needs.mergeChangelog.outputs.build_sha }}
+            BUILD_SHA=${{ github.sha }}
           tags: |
             ghcr.io/cathd/fwo-backend:latest
