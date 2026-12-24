@@ -119,7 +119,8 @@
 Чтобы сервер различал **выкат нового образа из GHCR** и **обычный рестарт того же контейнера**, используется `resolveBuildId()`:
 
 1. `process.env.BUILD_SHA?.trim()` — основной источник. Запекается в Docker-образ при сборке в CI через `ARG BUILD_SHA` / `ENV BUILD_SHA=$BUILD_SHA` (обрезается до первых 12 символов).
-2. Fallback (локальный запуск без `BUILD_SHA`): детерминированный `Bun.hash` от содержимого `CHANGELOG.md`.
+2. Файл `.build-id` в корне образа — генерируется в `Dockerfile.backend` на этапе сборки (из `BUILD_SHA`, либо из sha256-хеша исходников `server/`, `shared/`, `CHANGELOG.md`, `package.json`, если `BUILD_SHA` не передан). Это позволяет отличать новую пересборку от рестарта даже без `BUILD_SHA` и без изменений в `CHANGELOG.md`.
+3. Fallback (локальный запуск без Docker и `BUILD_SHA`): детерминированный `Bun.hash` от содержимого `CHANGELOG.md`.
 
 ---
 
@@ -212,7 +213,7 @@ export interface StartupChangelogMeta {
 | `CHANGELOG_ENABLED` | `true` при `NODE_ENV === 'production'`, иначе `false` | Явное включение/отключение анонсов (`true` / `false`) |
 | `CHANGELOG_CHAT_ID` | `BOT_CHAT_ID` (`process.env.BOT_CHATID \|\| -1001483444452`) | ID чата/канала Telegram для публикации обновлений |
 | `CHANGELOG_THREAD_ID` | `undefined` | Опциональный `message_thread_id` топика форума; при невалидном значении (не положительное целое число) пишется warning и отправка идёт без `message_thread_id` |
-| `CHANGELOG_PATH` | `<cwd>/CHANGELOG.md` | Путь к файлу changelog |
+| `CHANGELOG_PATH` | `<repo-root>/CHANGELOG.md` (через `import.meta.dir`, fallback на `<cwd>/CHANGELOG.md`) | Путь к файлу changelog |
 | `BUILD_SHA` | *(запекается в образ через Docker `ARG` / fallback)* | Идентификатор текущего билда |
 
 Все новые переменные документируются в `server/.env.example`.
@@ -227,9 +228,10 @@ export interface StartupChangelogMeta {
    - Передать `() => { void announceStartupChangelog(); }` в `initBot(...)` после успешного подключения к БД и загрузки моделей.
 3. **`server/helpers/channelHelper.ts`:**
    - Добавить helper `broadcastRichMessage(richMessage: InputRichMessage, chat?: number | string, message_thread_id?: number)` поверх `bot.api.sendRichMessage` с пробросом ошибки наружу (в отличие от `broadcast`, который глотает ошибки), чтобы `StartupChangelogService` обновлял БД только после успешной доставки.
-4. **`.dockerignore` и `containers/Dockerfile.backend`:**
+4. **`.dockerignore`, `containers/Dockerfile.backend` и `docker-compose.yml`:**
    - В `.dockerignore` добавить исключение `!CHANGELOG.md` после правила `*.md`, чтобы `CHANGELOG.md` попадал в build-контекст (при этом `changelog.d/` в образ не копируется).
-   - В `containers/Dockerfile.backend` (в stage `runner`) добавить `ARG BUILD_SHA=""`, `ENV BUILD_SHA=$BUILD_SHA` и `COPY CHANGELOG.md ./`.
+   - В `containers/Dockerfile.backend` (в stage `runner`) добавить `ARG BUILD_SHA=""`, `ENV BUILD_SHA=$BUILD_SHA`, `COPY CHANGELOG.md ./` и генерацию `.build-id` (из `BUILD_SHA` или sha256 исходников).
+   - В `docker-compose.yml` пробросить `build.args.BUILD_SHA: ${BUILD_SHA:-}`.
 5. **`.github/workflows/main.yml`:**
    - Добавить job `mergeChangelog` (`needs: buildAndLint`, `if: github.event_name == 'push' && github.ref == 'refs/heads/master'`, `permissions: contents: write`):
      - `actions/checkout@v4` с `ref: master` (чтобы коммит пушился в `master`);
@@ -237,10 +239,10 @@ export interface StartupChangelogMeta {
      - `bun run changelog:merge --sha=${GITHUB_SHA::7}`;
      - если `CHANGELOG.md` изменился — закоммитить и запушить в `master` от `github-actions[bot]` (`docs(changelog): update CHANGELOG.md`);
      - экспортировать `outputs.build_sha` (SHA нового коммита, если был коммит, иначе `github.sha`).
-   - В job-ах сборки backend-образа (`docker/build-push-action@v6`):
-     - добавить `actions/checkout@v4` (с `ref: ${{ needs.mergeChangelog.outputs.build_sha || github.sha }}`, чтобы в образ гарантированно попал свежий `CHANGELOG.md`, даже если `mergeChangelog` только что запушил его в `master` с `GITHUB_TOKEN`, не триггеря повторный workflow);
-     - явно указать `context: .` и `build-args: BUILD_SHA=${{ needs.mergeChangelog.outputs.build_sha || github.sha }}`.
-   - Примечание: для `push` в `master` проверить/выровнять условие сборки prod-образа (сейчас `testContainerBackend` имеет `if: github.ref != 'refs/heads/master'` и пушит `ghcr.io/cathd/fwo-backend-test:latest` — если prod-образ собирается в этом же или отдельном workflow, он аналогично зависит от `mergeChangelog` и передаёт `BUILD_SHA`).
+   - Добавить prod-джобы `prodContainerFrontend` и `prodContainerBackend` (`environment: prod`, `needs: [buildAndLint, mergeChangelog]`, `if: github.event_name == 'push' && github.ref == 'refs/heads/master'`):
+     - `actions/checkout@v4` с `ref: ${{ needs.mergeChangelog.outputs.build_sha }}`, чтобы в образы (`ghcr.io/cathd/fwo-ui:latest`, `ghcr.io/cathd/fwo-backend:latest`) гарантированно попал коммит со свежим `CHANGELOG.md`;
+     - в `prodContainerBackend` передать `context: .` и `build-args: BUILD_SHA=${{ needs.mergeChangelog.outputs.build_sha }}`.
+   - В `testContainerBackend` (на PR / ветках != `master`) также передавать `context: .` и `BUILD_SHA=${{ github.sha }}`.
 6. **`AGENTS.md`, `.github/pull_request_template.md`, `changelog.d/.gitkeep` и `CHANGELOG.md`:**
    - Создать `changelog.d/.gitkeep` и базовый `CHANGELOG.md` в корне репозитория.
    - В `AGENTS.md` и `.github/pull_request_template.md` добавить правило: для PR с пользовательскими изменениями создавать фрагмент `changelog.d/<slug>.md`.

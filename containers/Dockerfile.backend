@@ -27,6 +27,16 @@ COPY CHANGELOG.md ./
 COPY shared/ ./shared/
 COPY server/ ./server/
 
+RUN if [ -n "$BUILD_SHA" ]; then \
+      printf '%s' "$BUILD_SHA" | cut -c1-12 > .build-id; \
+    else \
+      find server shared CHANGELOG.md package.json -type f -not -path '*/node_modules/*' -print0 \
+        | LC_ALL=C sort -z \
+        | xargs -0 sha256sum \
+        | sha256sum \
+        | cut -c1-12 > .build-id; \
+    fi
+
 USER bun
 EXPOSE 3000
 CMD ["bun", "--smol", "server/fwo.ts"]

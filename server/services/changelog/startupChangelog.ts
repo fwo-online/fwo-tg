@@ -9,6 +9,9 @@ import {
 } from '@/services/changelog/parser';
 
 export const STARTUP_CHANGELOG_META_ID = 'startup_changelog';
+const REPO_ROOT = path.resolve(import.meta.dir, '../../..');
+export const DEFAULT_CHANGELOG_PATH = path.join(REPO_ROOT, 'CHANGELOG.md');
+const DEFAULT_BUILD_ID_PATH = path.join(REPO_ROOT, '.build-id');
 
 function isEnabled(env: NodeJS.ProcessEnv): boolean {
   const flag = env.CHANGELOG_ENABLED?.trim().toLowerCase();
@@ -25,14 +28,29 @@ function parseThreadId(raw?: string): number | undefined {
   return undefined;
 }
 
-export const resolveBuildId = (content: string, env = process.env): string =>
-  env.BUILD_SHA?.trim().slice(0, 12) || Bun.hash(content).toString(16);
+export const resolveBuildId = (
+  content: string,
+  env = process.env,
+  buildIdPath = DEFAULT_BUILD_ID_PATH,
+): string => {
+  const fromEnv = env.BUILD_SHA?.trim().slice(0, 12);
+  if (fromEnv) return fromEnv;
+  if (existsSync(buildIdPath)) {
+    const fromFile = readFileSync(buildIdPath, 'utf8').trim().slice(0, 12);
+    if (fromFile) return fromFile;
+  }
+  return Bun.hash(content).toString(16);
+};
 
 export async function announceStartupChangelog(env = process.env): Promise<boolean> {
   if (!isEnabled(env)) return false;
 
   try {
-    const changelogPath = env.CHANGELOG_PATH?.trim() || path.resolve(process.cwd(), 'CHANGELOG.md');
+    const changelogPath =
+      env.CHANGELOG_PATH?.trim() ||
+      (existsSync(DEFAULT_CHANGELOG_PATH)
+        ? DEFAULT_CHANGELOG_PATH
+        : path.resolve(process.cwd(), 'CHANGELOG.md'));
     const content = existsSync(changelogPath) ? readFileSync(changelogPath, 'utf8') : '';
     const buildId = resolveBuildId(content, env);
 

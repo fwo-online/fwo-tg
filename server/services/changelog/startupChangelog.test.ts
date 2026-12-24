@@ -7,6 +7,7 @@ import { ServerMetaModel, type StartupChangelogMeta } from '@/models/server-meta
 import { FALLBACK_SERVER_LINE } from '@/services/changelog/parser';
 import {
   announceStartupChangelog,
+  DEFAULT_CHANGELOG_PATH,
   resolveBuildId,
   STARTUP_CHANGELOG_META_ID,
 } from '@/services/changelog/startupChangelog';
@@ -60,12 +61,27 @@ const sampleChangelog = `# Changelog
 `;
 
 describe('resolveBuildId', () => {
-  it('uses BUILD_SHA truncated to 12 chars and falls back to deterministic content hash', () => {
-    expect(resolveBuildId('', { BUILD_SHA: '0123456789abcdef0123456789abcdef01234567' })).toBe(
-      '0123456789ab',
-    );
-    expect(resolveBuildId('A', {})).toBe(resolveBuildId('A', {}));
-    expect(resolveBuildId('A', {})).not.toBe(resolveBuildId('B', {}));
+  it('uses BUILD_SHA truncated to 12 chars and falls back to .build-id file or content hash', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'fwo-build-id-'));
+    tempDirs.push(dir);
+    const buildIdFile = path.join(dir, '.build-id');
+    writeFileSync(buildIdFile, 'deadbeef12345678\n', 'utf8');
+
+    expect(
+      resolveBuildId('', { BUILD_SHA: '0123456789abcdef0123456789abcdef01234567' }, buildIdFile),
+    ).toBe('0123456789ab');
+    expect(resolveBuildId('same-changelog', {}, buildIdFile)).toBe('deadbeef1234');
+
+    writeFileSync(buildIdFile, 'cafebabe98765432\n', 'utf8');
+    expect(resolveBuildId('same-changelog', {}, buildIdFile)).toBe('cafebabe9876');
+
+    const missingFile = path.join(dir, 'missing-build-id');
+    expect(resolveBuildId('A', {}, missingFile)).toBe(resolveBuildId('A', {}, missingFile));
+    expect(resolveBuildId('A', {}, missingFile)).not.toBe(resolveBuildId('B', {}, missingFile));
+  });
+
+  it('resolves DEFAULT_CHANGELOG_PATH to repo root regardless of process.cwd()', () => {
+    expect(DEFAULT_CHANGELOG_PATH).toBe(path.resolve(import.meta.dir, '../../../CHANGELOG.md'));
   });
 });
 
