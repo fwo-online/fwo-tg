@@ -23,14 +23,14 @@ COPY --from=deps /fwo/node_modules ./node_modules
 COPY --from=deps /fwo/server/node_modules ./server/node_modules
 COPY --from=deps /fwo/shared/node_modules ./shared/node_modules
 COPY package.json ./
-COPY CHANGELOG.md ./
+COPY changelog.d/ ./changelog.d/
 COPY shared/ ./shared/
 COPY server/ ./server/
 
 RUN if [ -n "$BUILD_SHA" ]; then \
       printf '%s' "$BUILD_SHA" | cut -c1-12 > .build-id; \
     else \
-      find server shared CHANGELOG.md package.json -type f -not -path '*/node_modules/*' -print0 \
+      find server shared changelog.d package.json -type f -not -path '*/node_modules/*' -print0 \
         | LC_ALL=C sort -z \
         | xargs -0 sha256sum \
         | sha256sum \

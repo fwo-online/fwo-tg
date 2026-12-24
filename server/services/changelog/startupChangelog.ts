@@ -1,16 +1,16 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import * as channelHelper from '@/helpers/channelHelper';
 import { ServerMetaModel, type StartupChangelogMeta } from '@/models/server-meta';
 import {
+  type ChangelogFragment,
   formatChangelogMarkdown,
-  parseChangelog,
-  selectUnannouncedSections,
+  selectUnannouncedFragments,
 } from '@/services/changelog/parser';
 
 export const STARTUP_CHANGELOG_META_ID = 'startup_changelog';
 const REPO_ROOT = path.resolve(import.meta.dir, '../../..');
-export const DEFAULT_CHANGELOG_PATH = path.join(REPO_ROOT, 'CHANGELOG.md');
+export const DEFAULT_CHANGELOG_DIR = path.join(REPO_ROOT, 'changelog.d');
 const DEFAULT_BUILD_ID_PATH = path.join(REPO_ROOT, '.build-id');
 
 function isEnabled(env: NodeJS.ProcessEnv): boolean {
@@ -28,8 +28,26 @@ function parseThreadId(raw?: string): number | undefined {
   return undefined;
 }
 
+export function readChangelogFragments(dir: string): ChangelogFragment[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true })
+    .filter(
+      (entry) =>
+        entry.isFile() &&
+        !entry.name.startsWith('.') &&
+        entry.name.toLowerCase() !== 'readme.md' &&
+        entry.name.endsWith('.md'),
+    )
+    .map((entry) => entry.name)
+    .sort((a, b) => a.localeCompare(b))
+    .map((name) => ({
+      body: readFileSync(path.join(dir, name), 'utf8').trim(),
+      name,
+    }));
+}
+
 export const resolveBuildId = (
-  content: string,
+  fragments: ChangelogFragment[],
   env = process.env,
   buildIdPath = DEFAULT_BUILD_ID_PATH,
 ): string => {
@@ -39,32 +57,28 @@ export const resolveBuildId = (
     const fromFile = readFileSync(buildIdPath, 'utf8').trim().slice(0, 12);
     if (fromFile) return fromFile;
   }
-  return Bun.hash(content).toString(16);
+  const payload = fragments.map((f) => `${f.name}\0${f.body}`).join('\0');
+  return Bun.hash(payload).toString(16);
 };
 
 export async function announceStartupChangelog(env = process.env): Promise<boolean> {
   if (!isEnabled(env)) return false;
 
   try {
-    const changelogPath =
-      env.CHANGELOG_PATH?.trim() ||
-      (existsSync(DEFAULT_CHANGELOG_PATH)
-        ? DEFAULT_CHANGELOG_PATH
-        : path.resolve(process.cwd(), 'CHANGELOG.md'));
-    const content = existsSync(changelogPath) ? readFileSync(changelogPath, 'utf8') : '';
-    const buildId = resolveBuildId(content, env);
+    const changelogDir =
+      env.CHANGELOG_DIR?.trim() ||
+      (existsSync(DEFAULT_CHANGELOG_DIR)
+        ? DEFAULT_CHANGELOG_DIR
+        : path.resolve(process.cwd(), 'changelog.d'));
+    const fragments = readChangelogFragments(changelogDir);
+    const buildId = resolveBuildId(fragments, env);
 
     const meta = await ServerMetaModel.findById(
       STARTUP_CHANGELOG_META_ID,
     ).lean<StartupChangelogMeta | null>();
     if (meta?.lastBuildId === buildId) return false;
 
-    const sections = parseChangelog(content);
-    const unannounced = selectUnannouncedSections(
-      sections,
-      meta?.lastAnnouncedVersion ?? null,
-      !meta,
-    );
+    const unannounced = selectUnannouncedFragments(fragments, meta?.announcedFiles, Boolean(meta));
     const chatId =
       env.CHANGELOG_CHAT_ID?.trim() || env.BOT_CHATID?.trim() || channelHelper.BOT_CHAT_ID;
 
@@ -74,12 +88,16 @@ export async function announceStartupChangelog(env = process.env): Promise<boole
       parseThreadId(env.CHANGELOG_THREAD_ID),
     );
 
+    const announcedFiles = [
+      ...new Set([...(meta?.announcedFiles ?? []), ...fragments.map((f) => f.name)]),
+    ];
+
     await ServerMetaModel.updateOne(
       { _id: STARTUP_CHANGELOG_META_ID },
       {
         $set: {
+          announcedFiles,
           lastAnnouncedAt: new Date(),
-          lastAnnouncedVersion: sections[0]?.id ?? meta?.lastAnnouncedVersion ?? null,
           lastBuildId: buildId,
         },
       },

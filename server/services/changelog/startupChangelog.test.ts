@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import * as channelHelper from '@/helpers/channelHelper';
@@ -7,19 +7,21 @@ import { ServerMetaModel, type StartupChangelogMeta } from '@/models/server-meta
 import { FALLBACK_SERVER_LINE } from '@/services/changelog/parser';
 import {
   announceStartupChangelog,
-  DEFAULT_CHANGELOG_PATH,
+  DEFAULT_CHANGELOG_DIR,
+  readChangelogFragments,
   resolveBuildId,
   STARTUP_CHANGELOG_META_ID,
 } from '@/services/changelog/startupChangelog';
 
 const tempDirs: string[] = [];
 
-function createTempChangelog(content: string): string {
+function createTempChangelogDir(files: Record<string, string>): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'fwo-startup-changelog-'));
   tempDirs.push(dir);
-  const filePath = path.join(dir, 'CHANGELOG.md');
-  writeFileSync(filePath, content, 'utf8');
-  return filePath;
+  for (const [name, content] of Object.entries(files)) {
+    writeFileSync(path.join(dir, name), content, 'utf8');
+  }
+  return dir;
 }
 
 function mockMetaStore(initial: StartupChangelogMeta | null = null) {
@@ -49,39 +51,52 @@ afterEach(() => {
   }
 });
 
-const sampleChangelog = `# Changelog
+const sampleFragments = {
+  '2026-12-13-old.md': '### Новое\n- Старая фича\n',
+  '2026-12-19-new.md': '### Новое\n- Новая фича\n',
+};
 
-## [0.8.2] - 2026-12-19
-### Новое
-- Новая фича
+describe('readChangelogFragments', () => {
+  it('reads sorted .md files and ignores dotfiles, README.md, non-md files, and directories', () => {
+    const dir = createTempChangelogDir({
+      '.gitkeep': '',
+      '2026-12-20-b.md': '### Баланс\n- B\n',
+      '2026-12-10-a.md': '### Новое\n- A\n',
+      'notes.txt': 'ignored',
+      'README.md': '# Ignored',
+    });
+    mkdirSync(path.join(dir, 'subdir.md'));
 
-## [0.8.1] - 2026-12-13
-### Новое
-- Старая фича
-`;
+    const fragments = readChangelogFragments(dir);
+    expect(fragments.map((f) => f.name)).toEqual(['2026-12-10-a.md', '2026-12-20-b.md']);
+    expect(fragments[0].body).toBe('### Новое\n- A');
+  });
+});
 
 describe('resolveBuildId', () => {
-  it('uses BUILD_SHA truncated to 12 chars and falls back to .build-id file or content hash', () => {
+  it('uses BUILD_SHA truncated to 12 chars and falls back to .build-id file or fragment hash', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'fwo-build-id-'));
     tempDirs.push(dir);
     const buildIdFile = path.join(dir, '.build-id');
     writeFileSync(buildIdFile, 'deadbeef12345678\n', 'utf8');
 
     expect(
-      resolveBuildId('', { BUILD_SHA: '0123456789abcdef0123456789abcdef01234567' }, buildIdFile),
+      resolveBuildId([], { BUILD_SHA: '0123456789abcdef0123456789abcdef01234567' }, buildIdFile),
     ).toBe('0123456789ab');
-    expect(resolveBuildId('same-changelog', {}, buildIdFile)).toBe('deadbeef1234');
+    expect(resolveBuildId([{ body: 'A', name: 'a.md' }], {}, buildIdFile)).toBe('deadbeef1234');
 
     writeFileSync(buildIdFile, 'cafebabe98765432\n', 'utf8');
-    expect(resolveBuildId('same-changelog', {}, buildIdFile)).toBe('cafebabe9876');
+    expect(resolveBuildId([{ body: 'A', name: 'a.md' }], {}, buildIdFile)).toBe('cafebabe9876');
 
     const missingFile = path.join(dir, 'missing-build-id');
-    expect(resolveBuildId('A', {}, missingFile)).toBe(resolveBuildId('A', {}, missingFile));
-    expect(resolveBuildId('A', {}, missingFile)).not.toBe(resolveBuildId('B', {}, missingFile));
+    const fragA = [{ body: 'A', name: 'a.md' }];
+    const fragB = [{ body: 'B', name: 'b.md' }];
+    expect(resolveBuildId(fragA, {}, missingFile)).toBe(resolveBuildId(fragA, {}, missingFile));
+    expect(resolveBuildId(fragA, {}, missingFile)).not.toBe(resolveBuildId(fragB, {}, missingFile));
   });
 
-  it('resolves DEFAULT_CHANGELOG_PATH to repo root regardless of process.cwd()', () => {
-    expect(DEFAULT_CHANGELOG_PATH).toBe(path.resolve(import.meta.dir, '../../../CHANGELOG.md'));
+  it('resolves DEFAULT_CHANGELOG_DIR to repo root regardless of process.cwd()', () => {
+    expect(DEFAULT_CHANGELOG_DIR).toBe(path.resolve(import.meta.dir, '../../../changelog.d'));
   });
 });
 
@@ -89,15 +104,15 @@ describe('announceStartupChangelog', () => {
   it('skips when disabled via CHANGELOG_ENABLED or non-production NODE_ENV', async () => {
     const sendSpy = spyOn(channelHelper, 'broadcastRichMessage').mockResolvedValue();
     const { updateSpy } = mockMetaStore();
-    const changelogPath = createTempChangelog(sampleChangelog);
+    const changelogDir = createTempChangelogDir(sampleFragments);
 
-    expect(
-      await announceStartupChangelog({ CHANGELOG_PATH: changelogPath, NODE_ENV: 'test' }),
-    ).toBe(false);
+    expect(await announceStartupChangelog({ CHANGELOG_DIR: changelogDir, NODE_ENV: 'test' })).toBe(
+      false,
+    );
     expect(
       await announceStartupChangelog({
+        CHANGELOG_DIR: changelogDir,
         CHANGELOG_ENABLED: 'false',
-        CHANGELOG_PATH: changelogPath,
         NODE_ENV: 'production',
       }),
     ).toBe(false);
@@ -105,15 +120,15 @@ describe('announceStartupChangelog', () => {
     expect(updateSpy).not.toHaveBeenCalled();
   });
 
-  it('announces only the top section on first run using custom chat/thread and saves baseline', async () => {
+  it('announces only the latest fragment on first run and saves all files as baseline', async () => {
     const sendSpy = spyOn(channelHelper, 'broadcastRichMessage').mockResolvedValue();
     const { getSaved } = mockMetaStore(null);
-    const changelogPath = createTempChangelog(sampleChangelog);
+    const changelogDir = createTempChangelogDir(sampleFragments);
 
     const ok = await announceStartupChangelog({
       BUILD_SHA: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
       CHANGELOG_CHAT_ID: '-10012345',
-      CHANGELOG_PATH: changelogPath,
+      CHANGELOG_DIR: changelogDir,
       CHANGELOG_THREAD_ID: '77',
       NODE_ENV: 'production',
     });
@@ -123,12 +138,67 @@ describe('announceStartupChangelog', () => {
     const [richMessage, chatId, threadId] = sendSpy.mock.calls[0];
     expect(chatId).toBe('-10012345');
     expect(threadId).toBe(77);
-    expect(richMessage.markdown).toContain('Вышло обновление 0.8.2');
+    expect(richMessage.markdown).toContain('Вышло обновление');
     expect(richMessage.markdown).toContain('Новая фича');
     expect(richMessage.markdown).not.toContain('Старая фича');
     expect(getSaved()).toMatchObject({
-      lastAnnouncedVersion: '0.8.2',
+      announcedFiles: ['2026-12-13-old.md', '2026-12-19-new.md'],
       lastBuildId: 'aaaaaaaaaaaa',
+    });
+  });
+
+  it('announces only newly added fragments on subsequent deploys', async () => {
+    const sendSpy = spyOn(channelHelper, 'broadcastRichMessage').mockResolvedValue();
+    const { getSaved } = mockMetaStore({
+      _id: STARTUP_CHANGELOG_META_ID,
+      announcedFiles: ['2026-12-13-old.md'],
+      lastAnnouncedAt: new Date('2026-12-13T11:00:00Z'),
+      lastBuildId: 'oldbuild1234',
+    });
+    const changelogDir = createTempChangelogDir({
+      ...sampleFragments,
+      '2026-12-24-fix.md': '### Исправления\n- Починен баг\n',
+    });
+
+    const ok = await announceStartupChangelog({
+      BUILD_SHA: 'newbuild5678',
+      CHANGELOG_DIR: changelogDir,
+      NODE_ENV: 'production',
+    });
+
+    expect(ok).toBe(true);
+    const [richMessage] = sendSpy.mock.calls[0];
+    expect(richMessage.markdown).toContain('Новая фича');
+    expect(richMessage.markdown).toContain('Починен баг');
+    expect(richMessage.markdown).not.toContain('Старая фича');
+    expect(getSaved()).toMatchObject({
+      announcedFiles: ['2026-12-13-old.md', '2026-12-19-new.md', '2026-12-24-fix.md'],
+      lastBuildId: 'newbuild5678',
+    });
+  });
+
+  it('sends technical fallback and saves baseline when upgrading from legacy meta without announcedFiles', async () => {
+    const sendSpy = spyOn(channelHelper, 'broadcastRichMessage').mockResolvedValue();
+    const { getSaved } = mockMetaStore({
+      _id: STARTUP_CHANGELOG_META_ID,
+      lastAnnouncedAt: new Date('2026-12-19T11:00:00Z'),
+      lastBuildId: 'aaaaaaaaaaaa',
+    });
+    const changelogDir = createTempChangelogDir(sampleFragments);
+
+    const ok = await announceStartupChangelog({
+      BUILD_SHA: 'bbbbbbbbbbbb',
+      CHANGELOG_DIR: changelogDir,
+      NODE_ENV: 'production',
+    });
+
+    expect(ok).toBe(true);
+    expect(sendSpy.mock.calls[0][0]).toEqual({
+      markdown: `## 🛠 Обновление сервера\n\n- ${FALLBACK_SERVER_LINE}`,
+    });
+    expect(getSaved()).toMatchObject({
+      announcedFiles: ['2026-12-13-old.md', '2026-12-19-new.md'],
+      lastBuildId: 'bbbbbbbbbbbb',
     });
   });
 
@@ -136,12 +206,12 @@ describe('announceStartupChangelog', () => {
     const sendSpy = spyOn(channelHelper, 'broadcastRichMessage').mockResolvedValue();
     const warnSpy = spyOn(console, 'warn').mockImplementation(() => {});
     mockMetaStore(null);
-    const changelogPath = createTempChangelog(sampleChangelog);
+    const changelogDir = createTempChangelogDir(sampleFragments);
 
     const ok = await announceStartupChangelog({
       BUILD_SHA: 'abc123456789',
+      CHANGELOG_DIR: changelogDir,
       CHANGELOG_ENABLED: 'true',
-      CHANGELOG_PATH: changelogPath,
       CHANGELOG_THREAD_ID: 'bad-id',
       NODE_ENV: 'development',
     });
@@ -156,15 +226,15 @@ describe('announceStartupChangelog', () => {
     const sendSpy = spyOn(channelHelper, 'broadcastRichMessage').mockResolvedValue();
     const { updateSpy } = mockMetaStore({
       _id: STARTUP_CHANGELOG_META_ID,
+      announcedFiles: ['2026-12-13-old.md', '2026-12-19-new.md'],
       lastAnnouncedAt: new Date('2026-12-19T11:00:00Z'),
-      lastAnnouncedVersion: '0.8.2',
       lastBuildId: 'aaaaaaaaaaaa',
     });
-    const changelogPath = createTempChangelog(sampleChangelog);
+    const changelogDir = createTempChangelogDir(sampleFragments);
 
     const ok = await announceStartupChangelog({
       BUILD_SHA: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-      CHANGELOG_PATH: changelogPath,
+      CHANGELOG_DIR: changelogDir,
       NODE_ENV: 'production',
     });
 
@@ -173,19 +243,19 @@ describe('announceStartupChangelog', () => {
     expect(updateSpy).not.toHaveBeenCalled();
   });
 
-  it('sends technical fallback when buildId changed without new changelog sections', async () => {
+  it('sends technical fallback when buildId changed without new fragments', async () => {
     const sendSpy = spyOn(channelHelper, 'broadcastRichMessage').mockResolvedValue();
     const { getSaved } = mockMetaStore({
       _id: STARTUP_CHANGELOG_META_ID,
+      announcedFiles: ['2026-12-13-old.md', '2026-12-19-new.md'],
       lastAnnouncedAt: new Date('2026-12-19T11:00:00Z'),
-      lastAnnouncedVersion: '0.8.2',
       lastBuildId: 'aaaaaaaaaaaa',
     });
-    const changelogPath = createTempChangelog(sampleChangelog);
+    const changelogDir = createTempChangelogDir(sampleFragments);
 
     const ok = await announceStartupChangelog({
       BUILD_SHA: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
-      CHANGELOG_PATH: changelogPath,
+      CHANGELOG_DIR: changelogDir,
       NODE_ENV: 'production',
     });
 
@@ -194,7 +264,7 @@ describe('announceStartupChangelog', () => {
       markdown: `## 🛠 Обновление сервера\n\n- ${FALLBACK_SERVER_LINE}`,
     });
     expect(getSaved()).toMatchObject({
-      lastAnnouncedVersion: '0.8.2',
+      announcedFiles: ['2026-12-13-old.md', '2026-12-19-new.md'],
       lastBuildId: 'bbbbbbbbbbbb',
     });
   });
@@ -204,15 +274,15 @@ describe('announceStartupChangelog', () => {
     const errorSpy = spyOn(console, 'error').mockImplementation(() => {});
     const { updateSpy } = mockMetaStore({
       _id: STARTUP_CHANGELOG_META_ID,
+      announcedFiles: ['2026-12-13-old.md'],
       lastAnnouncedAt: new Date('2026-12-19T11:00:00Z'),
-      lastAnnouncedVersion: '0.8.1',
       lastBuildId: 'oldbuild1234',
     });
-    const changelogPath = createTempChangelog(sampleChangelog);
+    const changelogDir = createTempChangelogDir(sampleFragments);
 
     const ok = await announceStartupChangelog({
       BUILD_SHA: 'newbuild5678',
-      CHANGELOG_PATH: changelogPath,
+      CHANGELOG_DIR: changelogDir,
       NODE_ENV: 'production',
     });
 
