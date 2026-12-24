@@ -3,129 +3,94 @@ import {
   FALLBACK_SERVER_LINE,
   formatChangelogMarkdown,
   MAX_BULLETS,
-  parseChangelog,
-  selectUnannouncedSections,
+  selectUnannouncedFragments,
 } from '@/services/changelog/parser';
 
-describe('changelog parser', () => {
-  it('parses bracketed sections and ignores [Unreleased]', () => {
-    const markdown = `# Changelog
+describe('selectUnannouncedFragments', () => {
+  const fragments = [
+    { body: '### Новое\n- Старая фича', name: '2026-12-15-old.md' },
+    { body: '### Исправления\n- Фикс 2', name: '2026-12-19-fix.md' },
+    { body: '### Новое\n- Новая фича', name: '2026-12-24-new.md' },
+  ];
 
-## [Unreleased]
-
-### Новое
-- Черновик, который не должен попасть в анонс
-
-## [2026-12-19 (a1b2c3d)]
-
-### Новое
-- Добавлен справочник \`/help\`
-
-## [0.8.1] - 2026-12-13
-
-### Баланс
-- Скорректирован урон огненного шара
-`;
-
-    const sections = parseChangelog(markdown);
-
-    expect(sections.map((section) => section.id)).toEqual(['2026-12-19 (a1b2c3d)', '0.8.1']);
-    expect(sections[0].body).toContain('Добавлен справочник `/help`');
-    expect(sections[1].body).toContain('Скорректирован урон огненного шара');
+  it('returns empty array when there are no fragments', () => {
+    expect(selectUnannouncedFragments([], undefined, false)).toEqual([]);
+    expect(selectUnannouncedFragments([], [], true)).toEqual([]);
   });
 
-  it('selects only the top section on first run to avoid spamming history', () => {
-    const sections = parseChangelog(`# Changelog
-
-## [0.8.2] - 2026-12-15
-### Новое
-- Новая фича
-
-## [0.8.1] - 2026-12-13
-### Новое
-- Старая фича
-`);
-
-    expect(selectUnannouncedSections(sections, null, true).map((s) => s.id)).toEqual(['0.8.2']);
-  });
-
-  it('groups all unannounced sections above lastAnnouncedVersion and falls back safely if missing', () => {
-    const sections = parseChangelog(`# Changelog
-
-## [0.8.3] - 2026-12-19
-### Новое
-- Фича 3
-
-## [0.8.2] - 2026-12-16
-### Исправления
-- Фикс 2
-
-## [0.8.1] - 2026-12-13
-### Новое
-- Уже анонсированная фича
-`);
-
-    expect(selectUnannouncedSections(sections, '0.8.1', false).map((s) => s.id)).toEqual([
-      '0.8.3',
-      '0.8.2',
+  it('selects only the latest fragment on first run to avoid spamming history', () => {
+    expect(selectUnannouncedFragments(fragments, undefined, false).map((f) => f.name)).toEqual([
+      '2026-12-24-new.md',
     ]);
-    expect(selectUnannouncedSections(sections, '0.7.0', false).map((s) => s.id)).toEqual(['0.8.3']);
-    expect(selectUnannouncedSections(sections, '0.8.3', false)).toEqual([]);
+  });
+
+  it('returns empty array when upgrading from legacy meta without announcedFiles', () => {
+    expect(selectUnannouncedFragments(fragments, undefined, true)).toEqual([]);
+  });
+
+  it('returns only fragments whose filenames are not in announcedFiles', () => {
+    expect(
+      selectUnannouncedFragments(fragments, ['2026-12-15-old.md'], true).map((f) => f.name),
+    ).toEqual(['2026-12-19-fix.md', '2026-12-24-new.md']);
+
+    expect(
+      selectUnannouncedFragments(
+        fragments,
+        ['2026-12-15-old.md', '2026-12-19-fix.md', '2026-12-24-new.md'],
+        true,
+      ),
+    ).toEqual([]);
   });
 });
 
 describe('formatChangelogMarkdown', () => {
-  it('shows semver in header and hides auto-generated date/SHA section ids', () => {
-    const semverMd = formatChangelogMarkdown(
-      parseChangelog(`# Changelog
+  it('groups multiple fragments by category and deduplicates identical bullets', () => {
+    const md = formatChangelogMarkdown([
+      {
+        body: '### Новое\n- Справочник `/help`\n\n### Исправления\n- Исправлен баг лечения',
+        name: '2026-12-24-help.md',
+      },
+      {
+        body: '### Баланс\n- Снижена стоимость заклинания\n\n### Исправления\n- Исправлен баг лечения\n- Исправлена ошибка башни',
+        name: '2026-12-25-balance.md',
+      },
+    ]);
 
-## [v0.8.1] - 2026-12-13
-### Новое
+    expect(md).toBe(
+      `## 🚀 Вышло обновление
+
+### ✨ Новое
 - Справочник \`/help\`
-`),
-    );
-    expect(semverMd).toContain('## 🚀 Вышло обновление 0.8.1');
-    expect(semverMd).toContain('### ✨ Новое');
-    expect(semverMd).toContain('- Справочник `/help`');
 
-    const dateShaMd = formatChangelogMarkdown(
-      parseChangelog(`# Changelog
+### ⚖️ Баланс
+- Снижена стоимость заклинания
 
-## [2026-12-19 (a1b2c3d)]
-### Новое
-- Справочник \`/help\`
-`),
+### 🐛 Исправления
+- Исправлен баг лечения
+- Исправлена ошибка башни`,
     );
-    expect(dateShaMd.startsWith('## 🚀 Вышло обновление')).toBe(true);
-    expect(dateShaMd).not.toContain('a1b2c3d');
   });
 
-  it('formats fallback message when there are no new sections or only server changes', () => {
+  it('formats fallback message when there are no new fragments or only server changes', () => {
     expect(formatChangelogMarkdown([])).toBe(
       `## 🛠 Обновление сервера\n\n- ${FALLBACK_SERVER_LINE}`,
     );
 
-    const serverOnlyMd = formatChangelogMarkdown(
-      parseChangelog(`# Changelog
-
-## [2026-12-19 (a1b2c3d)]
-### Серверная часть
-- Оптимизирован Docker-образ
-`),
-    );
+    const serverOnlyMd = formatChangelogMarkdown([
+      { body: '### Серверная часть\n- Оптимизирован Docker-образ', name: '2026-12-24-docker.md' },
+    ]);
     expect(serverOnlyMd).toBe('## 🛠 Обновление сервера\n\n- Оптимизирован Docker-образ');
   });
 
   it('preserves GitHub-flavored markdown formatting and asterisk bullets for Telegram Rich Messages', () => {
-    const md = formatChangelogMarkdown(
-      parseChangelog(`# Changelog
-
-## [0.8.2] - 2026-12-19
-### Исправления
-* Проверка \`max_hp < 0 && min_hp > 0\` для **воина** (v2)
-`),
-    );
+    const md = formatChangelogMarkdown([
+      {
+        body: '### Исправления\n* Проверка `max_hp < 0 && min_hp > 0` для **воина** (v2)\n-   ',
+        name: '2026-12-24-fix.md',
+      },
+    ]);
     expect(md).toContain('- Проверка `max_hp < 0 && min_hp > 0` для **воина** (v2)');
+    expect(md).not.toContain('\n-\n');
   });
 
   it('truncates output at MAX_BULLETS and caps long bullets safely', () => {
@@ -134,14 +99,9 @@ describe('formatChangelogMarkdown', () => {
       (_, i) => `- Пункт ${i + 1}: ${'А'.repeat(300)}`,
     ).join('\n');
 
-    const md = formatChangelogMarkdown(
-      parseChangelog(`# Changelog
-
-## [0.8.2] - 2026-12-19
-### Новое
-${bullets}
-`),
-    );
+    const md = formatChangelogMarkdown([
+      { body: `### Новое\n${bullets}`, name: '2026-12-24-big.md' },
+    ]);
 
     expect(md).toContain(`- Пункт ${MAX_BULLETS}:`);
     expect(md).not.toContain(`- Пункт ${MAX_BULLETS + 1}:`);
