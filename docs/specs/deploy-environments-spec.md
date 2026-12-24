@@ -47,10 +47,15 @@ flowchart TD
 
 > **Примечание по `mergeChangelog`:** чтобы коммит `docs(changelog): update CHANGELOG.md` не запускал лишний цикл деплоя, `GITHUB_TOKEN` по умолчанию не триггерит новые workflow runs, а `buildImages` формирует актуальный `CHANGELOG.md` тем же скриптом `bun run changelog:merge` (как уже сделано в `main.yml`).
 >
-> **Примечание по `concurrency`:** нельзя оставлять `concurrency` на уровне всего workflow для `master` с `cancel-in-progress: false`, иначе один запуск, ожидающий аппрува для `prod`, заблокирует выкладку всех следующих коммитов в `test`. Вместо этого `concurrency` задаётся **на уровне отдельных джобов**:
-> - `deployTest`: `group: deploy-test`, `cancel-in-progress: false`
-> - `deployProd`: `group: deploy-prod`, `cancel-in-progress: false`
-> - Для `pull_request` — отдельный `concurrency` на уровне `buildAndLint` по `github.ref` с `cancel-in-progress: true`.
+> **Примечание по `concurrency` и защите от подтверждения устаревшего релиза:**
+> Нельзя оставлять `concurrency` на уровне всего workflow для `master` с `cancel-in-progress: false`, иначе один запуск, ожидающий аппрува для `prod`, заблокирует выкладку всех следующих коммитов в `test`. При этом для `deployProd` также нельзя ставить `cancel-in-progress: true`, иначе новый коммит может прервать уже идущий деплой на `prod` (включая `mongodump` и миграции).
+>
+> Поэтому используются два механизма вместе:
+> 1. `concurrency` задаётся **на уровне отдельных джобов** с `cancel-in-progress: false`:
+>    - `deployTest`: `group: deploy-test`, `cancel-in-progress: false`
+>    - `deployProd`: `group: deploy-prod`, `cancel-in-progress: false`
+>    - Для `pull_request` — `concurrency` на уровне `buildAndLint` по `github.ref` с `cancel-in-progress: true`.
+> 2. **Защита от устаревшего аппрува (stale release guard) в `deployProd`:** в начале `deployProd` (кроме ручного отката через `workflow_dispatch` с `target: prod-only`) скрипт сверяет деплоимый `IMAGE_TAG` с текущим `IMAGE_TAG` из `/opt/fwo-test/.env.release`. Если на `test` уже выкачен более новый релиз B, `deployProd` завершается с ошибкой до любых изменений на `prod` (`Stale release: test is running <B>, refusing to deploy <A>`). Так ревьюер физически не сможет выкатить старый релиз A после проверки B на `test`, а уже запущенный прод-деплой никогда не будет прерван.
 
 ---
 
@@ -135,7 +140,7 @@ flowchart TD
 - `ui` использует `image: ghcr.io/cathd/fwo-ui:${IMAGE_TAG:?IMAGE_TAG is required}`, пробрасывает `127.0.0.1:${UI_PORT}:80`, получает `VITE_API_URL` и `VITE_CHANNEL_URL` из `.env`.
 - `server` использует `image: ghcr.io/cathd/fwo-backend:${IMAGE_TAG:?IMAGE_TAG is required}`, пробрасывает `127.0.0.1:${SERVER_PORT}:3000`, `depends_on: db (service_healthy)`.
 - `db` использует `image: mongo:8.0`, запускается с `command: ["mongod", "--replSet", "rs0"]` (обязательно для транзакций MongoDB, например `CharacterQuests.claimContract()`), volume `db:/data/db` и логирование `json-file` (`max-size: 10m`, `max-file: 3`).
-- `healthcheck` для `db` проверяет не просто доступность процесса, а готовность replica set и наличие `primary` (и при первичном старте пустого volume инициализирует `rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "db:27017" }] })` — через init-скрипт или one-shot шаг деплоя до `up -d --wait db`).
+- `healthcheck` для `db` проверяет готовность replica set и наличие `primary` (`rs.hello().isWritablePrimary === true`). Чтобы избежать циклической зависимости на чистом volume (когда `healthcheck` ждёт `PRIMARY`, а `rs.initiate()` ещё не вызывался), инициализация `rs0` выполняется отдельным идемпотентным шагом после `docker compose ... up -d db` (без `--wait`) и до ожидания `PRIMARY`.
 
 ---
 
@@ -168,33 +173,37 @@ flowchart TD
 На каждом окружении деплой выполняет шаги строго в следующем порядке (с `set -euo pipefail`):
 
 1. **Авторизация в GHCR** (`docker login ghcr.io`).
-2. **Обновление `docker-compose.yml`** (копируется актуальный `docker-compose.deploy.yml` из репозитория) и запись `IMAGE_TAG=<tag>` в `.env.release`.
-3. **Загрузка образов:** `docker compose --env-file .env --env-file .env.release pull`.
-4. **Запуск и ожидание готовности MongoDB (в обоих окружениях — `test` и `prod`):**
-   ```bash
-   docker compose --env-file .env --env-file .env.release up -d --wait db
-   ```
-   Гарантирует, что даже при первом деплое в чистое окружение контейнер `db` запущен и прошёл `healthcheck` (replica set `rs0` в состоянии `PRIMARY`) до бэкапа и миграций.
-5. **Бэкап БД (только `prod`):**
+2. **Обновление `docker-compose.yml`** (копируется актуальный `docker-compose.deploy.yml` из репозитория), запись `IMAGE_TAG=<tag>` в `.env.release` и экспорт `export IMAGE_TAG="<tag>"` в текущей оболочке скрипта (чтобы `set -u` не падал при обращении к `${IMAGE_TAG}` в Bash).
+3. *(Только `prod`, если не `target: prod-only`)* **Проверка актуальности релиза:** чтение `TEST_TAG` из `/opt/fwo-test/.env.release` и проверка `[ "${IMAGE_TAG}" = "${TEST_TAG}" ]`.
+4. **Загрузка образов:** `docker compose --env-file .env --env-file .env.release pull`.
+5. **Запуск MongoDB, идемпотентная инициализация `rs0` и ожидание `PRIMARY` (в обоих окружениях — `test` и `prod`):**
+   - `docker compose --env-file .env --env-file .env.release up -d db` (без `--wait`).
+   - Ожидание ответа `mongod` (`mongosh --quiet --eval "db.runCommand({ ping: 1 }).ok"`, таймаут ~30s).
+   - Идемпотентная инициализация replica set: если `rs.status()` возвращает ошибку `NotYetInitialized` (код `94`), выполняется `rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "db:27017" }] })`; если уже инициализирован — шаг пропускается без ошибки.
+   - Ожидание готовности `PRIMARY` (`rs.hello().isWritablePrimary === true`, таймаут ~30s).
+6. **Бэкап БД (только `prod`):**
    ```bash
    mkdir -p backups
+   DUMP_FILE=""
+   trap '[ -n "${DUMP_FILE:-}" ] && rm -f "${DUMP_FILE}.tmp"' EXIT
    DUMP_FILE="backups/dump-$(date -u +%Y%m%dT%H%M%SZ)-${IMAGE_TAG}.gz"
    docker compose --env-file .env --env-file .env.release exec -T db \
      mongodump --archive --gzip > "${DUMP_FILE}.tmp"
    mv "${DUMP_FILE}.tmp" "${DUMP_FILE}"
+   DUMP_FILE=""
    ls -1t backups/dump-*.gz | tail -n +6 | xargs -r rm -f
    ```
-   Использование `--env-file .env --env-file .env.release` обеспечивает подстановку `IMAGE_TAG`, а запись во временный файл `*.tmp` с последующим `mv` гарантирует, что при сбое `mongodump` в `backups/` не останется пустой или битый архив (при ошибке временный файл удаляется в `trap`).
-6. **Прогон миграций в новом образе до перезапуска приложения:**
+   Использование `--env-file .env --env-file .env.release` и экспортированного `IMAGE_TAG` исключает ошибку `set -u`, а запись во временный файл `*.tmp` с очисткой в `trap` (безопасной для `set -u`) и последующим `mv` гарантирует, что при сбое `mongodump` в `backups/` не останется пустой или битый архив.
+7. **Прогон миграций в новом образе до перезапуска приложения:**
    ```bash
    docker compose --env-file .env --env-file .env.release run --rm --no-deps server bun run migrate
    ```
    Если миграция падает — шаг возвращает ненулевой код, workflow завершается с ошибкой, а **старый контейнер `server` продолжает работать**.
-7. **Обновление сервисов:**
+8. **Обновление сервисов:**
    ```bash
    docker compose --env-file .env --env-file .env.release up -d --remove-orphans
    ```
-8. **Базовая проверка запуска:** проверка, что контейнеры `server` и `ui` в состоянии `running` (и при наличии `/health` — HTTP 200).
+9. **Базовая проверка запуска:** проверка, что контейнеры `server` и `ui` в состоянии `running` (и при наличии `/health` — HTTP 200).
 
 ---
 
