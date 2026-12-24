@@ -1,6 +1,6 @@
 # Спецификация: Автоматическая публикация changelog в Telegram при обновлении сервера
 
-- **Статус:** На согласовании (Spec PR)
+- **Статус:** Реализовано
 - **Затрагиваемые слои:** `server`, `scripts`, `changelog.d/`, `CHANGELOG.md`, `AGENTS.md`, `.github/pull_request_template.md`, `.dockerignore`, `containers/Dockerfile.backend`, `.github/workflows/main.yml`
 
 ---
@@ -66,12 +66,11 @@
 
 Добавляется скрипт `scripts/merge-changelog.ts` (npm-скрипт `bun run changelog:merge`):
 1. Сканирует `changelog.d/*.md` в алфавитном порядке (игнорируя `README.md` и скрытые файлы вроде `.gitkeep`).
-2. Если фрагментов нет — завершается без изменений (exit 0).
-3. Парсит пункты и категории из всех фрагментов, группирует их в каноническом порядке категорий с дедупликацией точных повторов.
-4. Добавляет новую секцию в начало `CHANGELOG.md` (сразу под `# Changelog`) с заголовком:
+2. Если непустых фрагментов нет — завершается без изменений (exit 0).
+3. Склеивает содержимое фрагментов в одну новую секцию и вставляет её в начало `CHANGELOG.md` (сразу под `# Changelog`) с заголовком:
    - `## [<version>] - <YYYY-MM-DD>` — если передан `--version <v>`;
    - `## [<YYYY-MM-DD> (<short-sha>)]` — по умолчанию в CI (короткий SHA гарантирует уникальность идентификатора секции даже при нескольких мёржах за один день).
-5. Удаляет обработанные файлы из `changelog.d/`.
+4. Удаляет обработанные файлы из `changelog.d/`. Группировку и дедупликацию категорий при отправке в Telegram выполняет серверный парсер (`parser.ts`).
 
 #### Формат `CHANGELOG.md`
 
@@ -99,19 +98,19 @@
 - Отображение найденного лута во время похода в лес
 ```
 
-#### Маппинг категорий
+#### Категории
 
-Парсер (общий для `merge-changelog.ts` и сервера) приводит названия подзаголовков `### ...` (без учёта регистра и эмодзи) к каноническим группам в фиксированном порядке отображения:
+Используется строгий фиксированный набор заголовков (закрепляется в `AGENTS.md` для локальных LLM и авторов PR) в заданном порядке отображения:
 
-| Каноническая группа | Заголовок в Telegram | Распознаваемые подзаголовки |
-|---|---|---|
-| `features` | `✨ Новое` | `Новое`, `Нововведения`, `Added`, `Features` |
-| `balance` | `⚖️ Баланс` | `Баланс`, `Balance` |
-| `ui` | `🎨 Интерфейс` | `Интерфейс`, `UI`, `UX` |
-| `fixes` | `🐛 Исправления` | `Исправления`, `Fixed`, `Fixes`, `Bugfixes` |
-| `server` | `⚙️ Серверная часть` | `Серверная часть`, `Техническое`, `Прочее`, `Changed`, `Other` |
+| Подзаголовок в `CHANGELOG.md` / `changelog.d/` | Заголовок в Telegram |
+|---|---|
+| `### Новое` | `✨ Новое` |
+| `### Баланс` | `⚖️ Баланс` |
+| `### Интерфейс` | `🎨 Интерфейс` |
+| `### Исправления` | `🐛 Исправления` |
+| `### Серверная часть` | `⚙️ Серверная часть` |
 
-Пункты секции без явного подзаголовка `### ...` попадают в группу `features`.
+Секции в `CHANGELOG.md` оформляются строго заголовком `## [<id>]` (например `## [2026-12-19 (a1b2c3d)]` или `## [0.8.1] - 2026-12-13`), пункты — маркированным списком `- ...`. Пункты без заголовка категории попадают в `Новое`.
 
 ---
 
@@ -119,8 +118,9 @@
 
 Чтобы сервер различал **выкат нового образа из GHCR** и **обычный рестарт того же контейнера**, используется `resolveBuildId()`:
 
-1. `process.env.BUILD_SHA?.trim()` — основной источник. Запекается в Docker-образ при сборке в CI через `ARG BUILD_SHA` / `ENV BUILD_SHA=$BUILD_SHA` (40-символьный git SHA нормализуется до первых 12 символов).
-2. Fallback (локальный запуск без `BUILD_SHA`): `sha256` (первые 12 hex-символов) от содержимого `CHANGELOG.md` + `package.json#version`.
+1. `process.env.BUILD_SHA?.trim()` — основной источник. Запекается в Docker-образ при сборке в CI через `ARG BUILD_SHA` / `ENV BUILD_SHA=$BUILD_SHA` (обрезается до первых 12 символов).
+2. Файл `.build-id` в корне образа — генерируется в `Dockerfile.backend` на этапе сборки (из `BUILD_SHA`, либо из sha256-хеша исходников `server/`, `shared/`, `CHANGELOG.md`, `package.json`, если `BUILD_SHA` не передан). Это позволяет отличать новую пересборку от рестарта даже без `BUILD_SHA` и без изменений в `CHANGELOG.md`.
+3. Fallback (локальный запуск без Docker и `BUILD_SHA`): детерминированный `Bun.hash` от содержимого `CHANGELOG.md`.
 
 ---
 
@@ -163,47 +163,46 @@ export interface StartupChangelogMeta {
 
 ### 3.4. Формат сообщения в Telegram
 
-Отправка выполняется с `parse_mode: 'HTML'` и `link_preview_options: { is_disabled: true }`.
+Отправка выполняется через **Telegram Rich Messages** (Bot API 10.1+): метод `bot.api.sendRichMessage(chatId, { markdown }, { message_thread_id })`.
 
-**Почему `HTML`, а не Markdown:** Telegram Bot API не принимает произвольный GitHub Markdown «как есть» — legacy `Markdown` падает с `400 Bad Request` на одиночных `_`, `*`, `[`, `` ` `` (например, названиях параметров/команд), а `MarkdownV2` требует экранировать 18 спецсимволов, включая обычные `.`, `-`, `(`, `)`, `!`. В режиме `HTML` достаточно экранировать всего 3 символа (`&`, `<`, `>`), плюс легко поддержать inline-код `` `...` `` → `<code>...</code>`.
+**Почему `sendRichMessage({ markdown })`, а не legacy `sendMessage` с HTML/Markdown:** Rich Messages нативно поддерживают GitHub Flavored Markdown (заголовки `##` / `###`, списки `- ...`, `` `inline code` ``, `**жирный**`, `_курсив_` и т.д., лимит до 32 768 символов) — не требуется ручная конвертация Markdown → HTML и хрупкое экранирование символов как в `MarkdownV2`.
 
 #### Вариант 1: обновление с пользовательскими изменениями
 
 - Заголовок:
-  - если ID самой верхней из новых секций — semver-версия (например `0.8.1` или `v0.8.1`): `🚀 <b>Вышло обновление 0.8.1</b>`;
-  - если ID секции — автосгенерированная дата/SHA (`2026-12-19 (a1b2c3d)`): `🚀 <b>Вышло обновление</b>` (не показываем игрокам технический git SHA).
-- Тело: непустые категории с буллетами `• ...`.
+  - если ID самой верхней из новых секций — semver-версия (например `0.8.1` или `v0.8.1`): `## 🚀 Вышло обновление 0.8.1`;
+  - если ID секции — автосгенерированная дата/SHA (`2026-12-19 (a1b2c3d)`): `## 🚀 Вышло обновление` (не показываем игрокам технический git SHA).
+- Тело: непустые категории под заголовками `### ...` со списками `- ...`.
 
 Пример:
 
-```text
-🚀 Вышло обновление
+```markdown
+## 🚀 Вышло обновление
 
-✨ Новое
-• Добавлен внутриигровой справочник /help
+### ✨ Новое
+- Добавлен внутриигровой справочник `/help`
 
-🐛 Исправления
-• Дебафф блокировки лечения больше не накладывается при промахе
+### 🐛 Исправления
+- Дебафф блокировки лечения больше не накладывается при промахе
 
-⚙️ Серверная часть
-• Улучшена серверная часть и стабильность
+### ⚙️ Серверная часть
+- Улучшена серверная часть и стабильность
 ```
 
 #### Вариант 2: чисто техническое обновление
 
 Если новых секций в `CHANGELOG.md` нет (или в новой секции только категория `Серверная часть` без пользовательских пунктов):
 
-```text
-🛠 Обновление сервера
+```markdown
+## 🛠 Обновление сервера
 
-• Улучшена серверная часть и стабильность
+- Улучшена серверная часть и стабильность
 ```
 
 #### Ограничение размера («короткий changelog»)
 
-- `MAX_BULLETS = 12` — максимум пунктов в одном сообщении.
-- `MAX_MESSAGE_LENGTH = 3500` символов (с запасом под лимит Telegram 4096 символов).
-- При превышении любого из лимитов оставшиеся пункты обрезаются, в конец добавляется строка `…и ещё N изменений`.
+- `MAX_BULLETS = 12` — максимум пунктов в одном сообщении, каждый пункт ограничен 250 символами.
+- При превышении лимита оставшиеся пункты обрезаются, в конец добавляется строка `…и ещё N изменений`.
 
 ---
 
@@ -214,7 +213,7 @@ export interface StartupChangelogMeta {
 | `CHANGELOG_ENABLED` | `true` при `NODE_ENV === 'production'`, иначе `false` | Явное включение/отключение анонсов (`true` / `false`) |
 | `CHANGELOG_CHAT_ID` | `BOT_CHAT_ID` (`process.env.BOT_CHATID \|\| -1001483444452`) | ID чата/канала Telegram для публикации обновлений |
 | `CHANGELOG_THREAD_ID` | `undefined` | Опциональный `message_thread_id` топика форума; при невалидном значении (не положительное целое число) пишется warning и отправка идёт без `message_thread_id` |
-| `CHANGELOG_PATH` | `<cwd>/CHANGELOG.md` | Путь к файлу changelog |
+| `CHANGELOG_PATH` | `<repo-root>/CHANGELOG.md` (через `import.meta.dir`, fallback на `<cwd>/CHANGELOG.md`) | Путь к файлу changelog |
 | `BUILD_SHA` | *(запекается в образ через Docker `ARG` / fallback)* | Идентификатор текущего билда |
 
 Все новые переменные документируются в `server/.env.example`.
@@ -228,21 +227,21 @@ export interface StartupChangelogMeta {
 2. **`server/fwo.ts`:**
    - Передать `() => { void announceStartupChangelog(); }` в `initBot(...)` после успешного подключения к БД и загрузки моделей.
 3. **`server/helpers/channelHelper.ts`:**
-   - Добавить helper `broadcastHtml(html: string, chat?: number | string, message_thread_id?: number)` с пробросом ошибки наружу (в отличие от `broadcast`, который глотает ошибки), чтобы `StartupChangelogService` обновлял БД только после успешной доставки.
-4. **`.dockerignore` и `containers/Dockerfile.backend`:**
+   - Добавить helper `broadcastRichMessage(richMessage: InputRichMessage, chat?: number | string, message_thread_id?: number)` поверх `bot.api.sendRichMessage` с пробросом ошибки наружу (в отличие от `broadcast`, который глотает ошибки), чтобы `StartupChangelogService` обновлял БД только после успешной доставки.
+4. **`.dockerignore`, `containers/Dockerfile.backend` и `docker-compose.yml`:**
    - В `.dockerignore` добавить исключение `!CHANGELOG.md` после правила `*.md`, чтобы `CHANGELOG.md` попадал в build-контекст (при этом `changelog.d/` в образ не копируется).
-   - В `containers/Dockerfile.backend` (в stage `runner`) добавить `ARG BUILD_SHA=""`, `ENV BUILD_SHA=$BUILD_SHA` и `COPY CHANGELOG.md ./`.
+   - В `containers/Dockerfile.backend` (в stage `runner`) добавить `ARG BUILD_SHA=""`, `ENV BUILD_SHA=$BUILD_SHA`, `COPY CHANGELOG.md ./` и генерацию `.build-id` (из `BUILD_SHA` или sha256 исходников).
+   - В `docker-compose.yml` пробросить `build.args.BUILD_SHA: ${BUILD_SHA:-}`.
 5. **`.github/workflows/main.yml`:**
    - Добавить job `mergeChangelog` (`needs: buildAndLint`, `if: github.event_name == 'push' && github.ref == 'refs/heads/master'`, `permissions: contents: write`):
-     - `actions/checkout@v4` с `ref: master` (чтобы коммит пушился в `master`);
+     - `actions/checkout@v4` с `ref: ${{ github.sha }}` (строго проверенный `buildAndLint` коммит);
      - `oven-sh/setup-bun@v2`;
-     - `bun run changelog:merge --sha=${GITHUB_SHA::7}`;
-     - если `CHANGELOG.md` изменился — закоммитить и запушить в `master` от `github-actions[bot]` (`docs(changelog): update CHANGELOG.md`);
-     - экспортировать `outputs.build_sha` (SHA нового коммита, если был коммит, иначе `github.sha`).
-   - В job-ах сборки backend-образа (`docker/build-push-action@v6`):
-     - добавить `actions/checkout@v4` (с `ref: ${{ needs.mergeChangelog.outputs.build_sha || github.sha }}`, чтобы в образ гарантированно попал свежий `CHANGELOG.md`, даже если `mergeChangelog` только что запушил его в `master` с `GITHUB_TOKEN`, не триггеря повторный workflow);
-     - явно указать `context: .` и `build-args: BUILD_SHA=${{ needs.mergeChangelog.outputs.build_sha || github.sha }}`.
-   - Примечание: для `push` в `master` проверить/выровнять условие сборки prod-образа (сейчас `testContainerBackend` имеет `if: github.ref != 'refs/heads/master'` и пушит `ghcr.io/cathd/fwo-backend-test:latest` — если prod-образ собирается в этом же или отдельном workflow, он аналогично зависит от `mergeChangelog` и передаёт `BUILD_SHA`).
+     - `bun run changelog:merge --sha=${GITHUB_SHA::7} --date=<UTC commit date>`;
+     - если `CHANGELOG.md` изменился — закоммитить и запушить fast-forward (`git push origin HEAD:refs/heads/master`) от `github-actions[bot]`; если `origin/master` уже ушёл вперёд (ретрай или более новый коммит), корректно пропустить push без падения джобы.
+   - Добавить prod-джобы `prodContainerFrontend` и `prodContainerBackend` (`environment: prod`, `needs: buildAndLint`, `if: github.event_name == 'push' && github.ref == 'refs/heads/master'`):
+     - не зависят от `git push` в `mergeChangelog` (поэтому проверенный коммит всегда выпускается и перезапуск при сбое GHCR идемпотентен);
+     - чекаутят строго `ref: ${{ github.sha }}`;
+     - `prodContainerBackend` (и `testContainerBackend`) запускают `bun run changelog:merge --sha=${GITHUB_SHA::7} --date=<UTC commit date>` локально перед `docker/build-push-action@v6` и передают `context: .`, `BUILD_SHA=${{ github.sha }}`.
 6. **`AGENTS.md`, `.github/pull_request_template.md`, `changelog.d/.gitkeep` и `CHANGELOG.md`:**
    - Создать `changelog.d/.gitkeep` и базовый `CHANGELOG.md` в корне репозитория.
    - В `AGENTS.md` и `.github/pull_request_template.md` добавить правило: для PR с пользовательскими изменениями создавать фрагмент `changelog.d/<slug>.md`.
@@ -254,9 +253,9 @@ export interface StartupChangelogMeta {
 - `scripts/merge-changelog.ts` + `scripts/merge-changelog.test.ts` — скрипт склейки `changelog.d/*.md` → `CHANGELOG.md` и его тесты.
 - `changelog.d/.gitkeep`, `CHANGELOG.md` — базовая структура changelog в репозитории.
 - `server/models/server-meta.ts` — Mongoose-модель `ServerMetaModel` (`server_meta`).
-- `server/services/changelog/parser.ts` — чистые функции парсинга `CHANGELOG.md`, выбора неопубликованных секций и форматирования в Telegram HTML.
-- `server/services/changelog/startupChangelog.ts` — сервис `announceStartupChangelog()`, чтение env-конфига, `resolveBuildId()`, чтение/сохранение `ServerMetaModel` и отправка через `broadcastHtml`.
-- `server/services/changelog/parser.test.ts` — unit-тесты парсера и HTML-форматтера.
+- `server/services/changelog/parser.ts` — чистые функции парсинга `CHANGELOG.md`, выбора неопубликованных секций и форматирования в Markdown для Telegram Rich Messages.
+- `server/services/changelog/startupChangelog.ts` — сервис `announceStartupChangelog()`, чтение env-конфига, `resolveBuildId()`, чтение/сохранение `ServerMetaModel` и отправка через `broadcastRichMessage`.
+- `server/services/changelog/parser.test.ts` — unit-тесты парсера и Markdown-форматтера.
 - `server/services/changelog/startupChangelog.test.ts` — тесты жизненного цикла, первого запуска, повторного рестарта, технического апдейта и ошибок Telegram API.
 
 ---
@@ -274,7 +273,7 @@ export interface StartupChangelogMeta {
    - Группировка нескольких неопубликованных секций с момента `lastAnnouncedVersion` в единый список по категориям.
    - Защита от спама историей при отсутствии `lastAnnouncedVersion` в файле (берётся только верхняя секция).
    - Fallback «Улучшена серверная часть и стабильность» при пустом/отсутствующем `CHANGELOG.md` или отсутствии новых секций.
-   - Корректное HTML-экранирование (`<`, `>`, `&`, `_`, `*`, `[`, `` `code` ``) и обрезка по `MAX_BULLETS` / `MAX_MESSAGE_LENGTH`.
+   - Сохранение GFM-разметки (`` `code` ``, `**bold**`, списки `-` / `*`) для Telegram Rich Messages и обрезка по `MAX_BULLETS` / лимиту длины пункта.
 3. **Сервис публикации (`startupChangelog.test.ts`):**
    - Пропуск при `CHANGELOG_ENABLED=false` и по умолчанию в `NODE_ENV=test` / `development`.
    - Первый запуск при пустой БД: отправляется только верхняя секция, в БД сохраняется `lastBuildId` + `lastAnnouncedVersion`.

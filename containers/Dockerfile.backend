@@ -15,14 +15,27 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
 FROM oven/bun:1-slim AS runner
 WORKDIR /fwo
 
+ARG BUILD_SHA=""
 ENV NODE_ENV=production
+ENV BUILD_SHA=$BUILD_SHA
 
 COPY --from=deps /fwo/node_modules ./node_modules
 COPY --from=deps /fwo/server/node_modules ./server/node_modules
 COPY --from=deps /fwo/shared/node_modules ./shared/node_modules
 COPY package.json ./
+COPY CHANGELOG.md ./
 COPY shared/ ./shared/
 COPY server/ ./server/
+
+RUN if [ -n "$BUILD_SHA" ]; then \
+      printf '%s' "$BUILD_SHA" | cut -c1-12 > .build-id; \
+    else \
+      find server shared CHANGELOG.md package.json -type f -not -path '*/node_modules/*' -print0 \
+        | LC_ALL=C sort -z \
+        | xargs -0 sha256sum \
+        | sha256sum \
+        | cut -c1-12 > .build-id; \
+    fi
 
 USER bun
 EXPOSE 3000

@@ -9,6 +9,11 @@ on:
     branches:
       - main
       - master
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
 jobs:
   buildAndLint:
     runs-on: ubuntu-latest
@@ -24,6 +29,41 @@ jobs:
         run: bun run test
         env:
           NODE_ENV: test
+  mergeChangelog:
+    needs: buildAndLint
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Use Bun
+        uses: oven-sh/setup-bun@v2
+      - name: Merge changelog fragments
+        run: |
+          COMMIT_DATE=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%d HEAD)
+          bun run changelog:merge --sha=${GITHUB_SHA::7} --date="${COMMIT_DATE}"
+      - name: Commit updated CHANGELOG.md
+        run: |
+          set -euo pipefail
+          if [ -z "$(git status --porcelain -- CHANGELOG.md changelog.d)" ]; then
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add CHANGELOG.md changelog.d
+          git commit -m "docs(changelog): update CHANGELOG.md"
+          if git push origin HEAD:refs/heads/master; then
+            exit 0
+          fi
+          git fetch origin master
+          if [ "$(git rev-parse origin/master)" != "${GITHUB_SHA}" ]; then
+            echo "::notice::Skipped changelog push: origin/master moved past ${GITHUB_SHA}"
+            exit 0
+          fi
+          exit 1
   testContainerFrontend:
     environment: test
     needs: buildAndLint
@@ -55,6 +95,13 @@ jobs:
     if: github.ref != 'refs/heads/master'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - name: Use Bun
+        uses: oven-sh/setup-bun@v2
+      - name: Prepare CHANGELOG.md for image
+        run: |
+          COMMIT_DATE=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%d HEAD)
+          bun run changelog:merge --sha=${GITHUB_SHA::7} --date="${COMMIT_DATE}"
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
 
@@ -70,7 +117,72 @@ jobs:
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
+          context: .
           push: true
           file: "./containers/Dockerfile.backend"
+          build-args: |
+            BUILD_SHA=${{ github.sha }}
           tags: |
             ghcr.io/cathd/fwo-backend-test:latest
+  prodContainerFrontend:
+    environment: prod
+    needs: buildAndLint
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Login to Github Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: catHD
+          password: ${{ secrets.ghcr_token }}
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          file: "./containers/Dockerfile.frontend"
+          tags: |
+            ghcr.io/cathd/fwo-ui:latest
+  prodContainerBackend:
+    environment: prod
+    needs: buildAndLint
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Use Bun
+        uses: oven-sh/setup-bun@v2
+      - name: Prepare CHANGELOG.md for image
+        run: |
+          COMMIT_DATE=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%d HEAD)
+          bun run changelog:merge --sha=${GITHUB_SHA::7} --date="${COMMIT_DATE}"
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Login to Github Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: catHD
+          password: ${{ secrets.ghcr_token }}
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          file: "./containers/Dockerfile.backend"
+          build-args: |
+            BUILD_SHA=${{ github.sha }}
+          tags: |
+            ghcr.io/cathd/fwo-backend:latest
