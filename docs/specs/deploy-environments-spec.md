@@ -46,6 +46,11 @@ flowchart TD
 | `workflow_dispatch` | Ручной запуск с параметрами: `image_tag` (опционально — если указан, шаг `buildImages` пропускается и деплоится существующий тег) и `target` (`test-and-prod` \| `test-only` \| `prod-only`). |
 
 > **Примечание по `mergeChangelog`:** чтобы коммит `docs(changelog): update CHANGELOG.md` не запускал лишний цикл деплоя, `GITHUB_TOKEN` по умолчанию не триггерит новые workflow runs, а `buildImages` формирует актуальный `CHANGELOG.md` тем же скриптом `bun run changelog:merge` (как уже сделано в `main.yml`).
+>
+> **Примечание по `concurrency`:** нельзя оставлять `concurrency` на уровне всего workflow для `master` с `cancel-in-progress: false`, иначе один запуск, ожидающий аппрува для `prod`, заблокирует выкладку всех следующих коммитов в `test`. Вместо этого `concurrency` задаётся **на уровне отдельных джобов**:
+> - `deployTest`: `group: deploy-test`, `cancel-in-progress: false`
+> - `deployProd`: `group: deploy-prod`, `cancel-in-progress: false`
+> - Для `pull_request` — отдельный `concurrency` на уровне `buildAndLint` по `github.ref` с `cancel-in-progress: true`.
 
 ---
 
@@ -119,15 +124,18 @@ flowchart TD
 | Порт UI (localhost) | `127.0.0.1:8081` | `127.0.0.1:8080` |
 | Порт Backend (localhost) | `127.0.0.1:3001` | `127.0.0.1:3000` |
 | Порт MongoDB | не публикуется наружу (только внутри compose-сети) | не публикуется наружу |
-| Telegram Bot | отдельный test-бот | основной prod-бот |
+| Telegram Bot | отдельный test-бот (`BOT_TOKEN`, `BOT_CHATID`, `CHANGELOG_CHAT_ID`) | основной prod-бот (`BOT_TOKEN`, `BOT_CHATID`, `CHANGELOG_CHAT_ID`) |
 | `VITE_API_URL` / `VITE_CHANNEL_URL` | test-домен / test-канал | prod-домен / prod-канал |
+
+> **Важно по серверным переменным бота:** `server/helpers/channelHelper.ts` и `server/bot/index.ts` используют `BOT_CHATID` (для проверки подписки на канал) и `CHANGELOG_CHAT_ID` (для автопубликации changelog). Для `test`-окружения обе переменные должны указывать на тестовый чат/канал, чтобы тестовый бот не обращался к продакшен-каналу.
 
 ### `docker-compose.deploy.yml`
 
 В репозиторий добавляется `docker-compose.deploy.yml` (отдельно от локального `docker-compose.yml` с `build:`):
 - `ui` использует `image: ghcr.io/cathd/fwo-ui:${IMAGE_TAG:?IMAGE_TAG is required}`, пробрасывает `127.0.0.1:${UI_PORT}:80`, получает `VITE_API_URL` и `VITE_CHANNEL_URL` из `.env`.
 - `server` использует `image: ghcr.io/cathd/fwo-backend:${IMAGE_TAG:?IMAGE_TAG is required}`, пробрасывает `127.0.0.1:${SERVER_PORT}:3000`, `depends_on: db (service_healthy)`.
-- `db` использует `image: mongo:8.0`, volume `db:/data/db`, healthcheck и логирование `json-file` (`max-size: 10m`, `max-file: 3`).
+- `db` использует `image: mongo:8.0`, запускается с `command: ["mongod", "--replSet", "rs0"]` (обязательно для транзакций MongoDB, например `CharacterQuests.claimContract()`), volume `db:/data/db` и логирование `json-file` (`max-size: 10m`, `max-file: 3`).
+- `healthcheck` для `db` проверяет не просто доступность процесса, а готовность replica set и наличие `primary` (и при первичном старте пустого volume инициализирует `rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "db:27017" }] })` — через init-скрипт или one-shot шаг деплоя до `up -d --wait db`).
 
 ---
 
@@ -147,37 +155,46 @@ flowchart TD
    { _id: string /* id миграции */, appliedAt: Date }
    ```
 5. Скрипт-раннер `server/cli/migrate.ts` (команда `bun run migrate` в корневом и `server/package.json`):
-   - Подключается к MongoDB через существующий `connectDB()`.
+   - Подключается к MongoDB напрямую через `await mongoose.connect(uri)` (не используя `connect()` из `server/models/index.ts`, который логирует и проглатывает ошибку подключения) с явным `serverSelectionTimeoutMS` и fail-fast пробросом ошибки, чтобы CLI не зависал на буферизации запросов Mongoose.
    - Считывает уже применённые `_id` из `_migrations`.
    - Последовательно запускает только неприменённые миграции.
    - После успешного `up()` записывает документ в `_migrations`.
-   - Если любая миграция выбрасывает ошибку — немедленно завершает процесс с кодом `1` (не записывая её в `_migrations`).
+   - В блоке `finally` корректно закрывает соединение через `await mongoose.disconnect()` (не используя `closeDatabase()`, которая удаляет базу).
+   - Если подключение или любая миграция выбрасывает ошибку — немедленно завершает процесс с кодом `1` (не записывая упавшую миграцию в `_migrations`).
    - Если новых миграций нет — логирует `No pending migrations` и завершается с кодом `0`.
 
 ### Порядок выполнения при деплое
 
-На каждом окружении деплой выполняет шаги строго в следующем порядке:
+На каждом окружении деплой выполняет шаги строго в следующем порядке (с `set -euo pipefail`):
 
 1. **Авторизация в GHCR** (`docker login ghcr.io`).
 2. **Обновление `docker-compose.yml`** (копируется актуальный `docker-compose.deploy.yml` из репозитория) и запись `IMAGE_TAG=<tag>` в `.env.release`.
 3. **Загрузка образов:** `docker compose --env-file .env --env-file .env.release pull`.
-4. **Бэкап БД (только `prod`):**
+4. **Запуск и ожидание готовности MongoDB (в обоих окружениях — `test` и `prod`):**
+   ```bash
+   docker compose --env-file .env --env-file .env.release up -d --wait db
+   ```
+   Гарантирует, что даже при первом деплое в чистое окружение контейнер `db` запущен и прошёл `healthcheck` (replica set `rs0` в состоянии `PRIMARY`) до бэкапа и миграций.
+5. **Бэкап БД (только `prod`):**
    ```bash
    mkdir -p backups
-   docker compose exec -T db mongodump --archive --gzip > "backups/dump-$(date -u +%Y%m%dT%H%M%SZ)-${IMAGE_TAG}.gz"
+   DUMP_FILE="backups/dump-$(date -u +%Y%m%dT%H%M%SZ)-${IMAGE_TAG}.gz"
+   docker compose --env-file .env --env-file .env.release exec -T db \
+     mongodump --archive --gzip > "${DUMP_FILE}.tmp"
+   mv "${DUMP_FILE}.tmp" "${DUMP_FILE}"
    ls -1t backups/dump-*.gz | tail -n +6 | xargs -r rm -f
    ```
-   *(Если `db` ещё не запущен при первичном деплое, сначала выполняется `docker compose up -d db` и ожидание `healthy`.)*
-5. **Прогон миграций в новом образе до перезапуска приложения:**
+   Использование `--env-file .env --env-file .env.release` обеспечивает подстановку `IMAGE_TAG`, а запись во временный файл `*.tmp` с последующим `mv` гарантирует, что при сбое `mongodump` в `backups/` не останется пустой или битый архив (при ошибке временный файл удаляется в `trap`).
+6. **Прогон миграций в новом образе до перезапуска приложения:**
    ```bash
    docker compose --env-file .env --env-file .env.release run --rm --no-deps server bun run migrate
    ```
    Если миграция падает — шаг возвращает ненулевой код, workflow завершается с ошибкой, а **старый контейнер `server` продолжает работать**.
-6. **Обновление сервисов:**
+7. **Обновление сервисов:**
    ```bash
    docker compose --env-file .env --env-file .env.release up -d --remove-orphans
    ```
-7. **Базовая проверка запуска:** проверка, что контейнеры `server` и `ui` в состоянии `running` (и при наличии `/health` — HTTP 200).
+8. **Базовая проверка запуска:** проверка, что контейнеры `server` и `ui` в состоянии `running` (и при наличии `/health` — HTTP 200).
 
 ---
 
