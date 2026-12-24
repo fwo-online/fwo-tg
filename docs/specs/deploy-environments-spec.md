@@ -173,11 +173,11 @@ flowchart TD
 На каждом окружении деплой выполняет шаги строго в следующем порядке (с `set -euo pipefail`):
 
 1. **Авторизация в GHCR** (`docker login ghcr.io`).
-2. **Обновление `docker-compose.yml`** (копируется актуальный `docker-compose.deploy.yml` из репозитория), запись `IMAGE_TAG=<tag>` в `.env.release` и экспорт `export IMAGE_TAG="<tag>"` в текущей оболочке скрипта (чтобы `set -u` не падал при обращении к `${IMAGE_TAG}` в Bash).
+2. **Обновление `docker-compose.yml`** (копируется актуальный `docker-compose.deploy.yml` из репозитория) и экспорт `export IMAGE_TAG="<tag>"` в текущей оболочке скрипта (Compose и Bash берут `IMAGE_TAG` из окружения, а `.env.release` обновляется только после успешного запуска новых контейнеров).
 3. *(Только `prod`, если не `target: prod-only`)* **Проверка актуальности релиза:** чтение `TEST_TAG` из `/opt/fwo-test/.env.release` и проверка `[ "${IMAGE_TAG}" = "${TEST_TAG}" ]`.
-4. **Загрузка образов:** `docker compose --env-file .env --env-file .env.release pull`.
+4. **Загрузка образов:** `docker compose --env-file .env pull`.
 5. **Запуск MongoDB, идемпотентная инициализация `rs0` и ожидание `PRIMARY` (в обоих окружениях — `test` и `prod`):**
-   - `docker compose --env-file .env --env-file .env.release up -d db` (без `--wait`).
+   - `docker compose --env-file .env up -d db` (без `--wait`).
    - Ожидание ответа `mongod` (`mongosh --quiet --eval "db.runCommand({ ping: 1 }).ok"`, таймаут ~30s).
    - Идемпотентная инициализация replica set: если `rs.status()` возвращает ошибку `NotYetInitialized` (код `94`), выполняется `rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "db:27017" }] })`; если уже инициализирован — шаг пропускается без ошибки.
    - Ожидание готовности `PRIMARY` (`rs.hello().isWritablePrimary === true`, таймаут ~30s).
@@ -187,22 +187,24 @@ flowchart TD
    DUMP_FILE=""
    trap '[ -n "${DUMP_FILE:-}" ] && rm -f "${DUMP_FILE}.tmp"' EXIT
    DUMP_FILE="backups/dump-$(date -u +%Y%m%dT%H%M%SZ)-${IMAGE_TAG}.gz"
-   docker compose --env-file .env --env-file .env.release exec -T db \
+   docker compose --env-file .env exec -T db \
      mongodump --archive --gzip > "${DUMP_FILE}.tmp"
    mv "${DUMP_FILE}.tmp" "${DUMP_FILE}"
    DUMP_FILE=""
    ls -1t backups/dump-*.gz | tail -n +6 | xargs -r rm -f
    ```
-   Использование `--env-file .env --env-file .env.release` и экспортированного `IMAGE_TAG` исключает ошибку `set -u`, а запись во временный файл `*.tmp` с очисткой в `trap` (безопасной для `set -u`) и последующим `mv` гарантирует, что при сбое `mongodump` в `backups/` не останется пустой или битый архив.
+   Экспортированный `IMAGE_TAG` доступен и Bash, и Compose, а запись во временный файл `*.tmp` с очисткой в `trap` (безопасной для `set -u`) и последующим `mv` гарантирует, что при сбое `mongodump` в `backups/` не останется пустой или битый архив.
 7. **Прогон миграций в новом образе до перезапуска приложения:**
    ```bash
-   docker compose --env-file .env --env-file .env.release run --rm --no-deps server bun run migrate
+   docker compose --env-file .env run --rm --no-deps server bun run migrate
    ```
-   Если миграция падает — шаг возвращает ненулевой код, workflow завершается с ошибкой, а **старый контейнер `server` продолжает работать**.
-8. **Обновление сервисов:**
+   Если миграция падает — шаг возвращает ненулевой код, workflow завершается с ошибкой, а **старый контейнер `server` и `.env.release` остаются без изменений**.
+8. **Обновление сервисов и фиксация релиза:**
    ```bash
-   docker compose --env-file .env --env-file .env.release up -d --remove-orphans
+   docker compose --env-file .env up -d --remove-orphans
+   printf 'IMAGE_TAG=%s\n' "${IMAGE_TAG}" > .env.release
    ```
+   Запись `.env.release` выполняется только после успешного `up -d`, поэтому файл всегда отражает реально запущенный релиз.
 9. **Базовая проверка запуска:** проверка, что контейнеры `server` и `ui` в состоянии `running` (и при наличии `/health` — HTTP 200).
 
 ---
@@ -232,7 +234,8 @@ flowchart TD
 3. Подтвердить деплой в `environment: prod`.
 4. При необходимости восстановления данных БД — на сервере выполнить:
    ```bash
-   docker compose exec -T db mongorestore --archive --gzip --drop < backups/dump-<timestamp>-<tag>.gz
+   docker compose --env-file .env --env-file .env.release exec -T db \
+     mongorestore --archive --gzip --drop < backups/dump-<timestamp>-<tag>.gz
    ```
 
 ---
