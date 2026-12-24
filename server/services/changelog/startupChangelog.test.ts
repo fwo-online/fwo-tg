@@ -71,7 +71,7 @@ describe('resolveBuildId', () => {
 
 describe('announceStartupChangelog', () => {
   it('skips when disabled via CHANGELOG_ENABLED or non-production NODE_ENV', async () => {
-    const sendSpy = spyOn(channelHelper, 'broadcastHtml').mockResolvedValue();
+    const sendSpy = spyOn(channelHelper, 'broadcastRichMessage').mockResolvedValue();
     const { updateSpy } = mockMetaStore();
     const changelogPath = createTempChangelog(sampleChangelog);
 
@@ -90,7 +90,7 @@ describe('announceStartupChangelog', () => {
   });
 
   it('announces only the top section on first run using custom chat/thread and saves baseline', async () => {
-    const sendSpy = spyOn(channelHelper, 'broadcastHtml').mockResolvedValue();
+    const sendSpy = spyOn(channelHelper, 'broadcastRichMessage').mockResolvedValue();
     const { getSaved } = mockMetaStore(null);
     const changelogPath = createTempChangelog(sampleChangelog);
 
@@ -104,12 +104,12 @@ describe('announceStartupChangelog', () => {
 
     expect(ok).toBe(true);
     expect(sendSpy).toHaveBeenCalledTimes(1);
-    const [html, chatId, threadId] = sendSpy.mock.calls[0];
+    const [richMessage, chatId, threadId] = sendSpy.mock.calls[0];
     expect(chatId).toBe('-10012345');
     expect(threadId).toBe(77);
-    expect(html).toContain('Вышло обновление 0.8.2');
-    expect(html).toContain('Новая фича');
-    expect(html).not.toContain('Старая фича');
+    expect(richMessage.markdown).toContain('Вышло обновление 0.8.2');
+    expect(richMessage.markdown).toContain('Новая фича');
+    expect(richMessage.markdown).not.toContain('Старая фича');
     expect(getSaved()).toMatchObject({
       lastAnnouncedVersion: '0.8.2',
       lastBuildId: 'aaaaaaaaaaaa',
@@ -117,7 +117,7 @@ describe('announceStartupChangelog', () => {
   });
 
   it('falls back to BOT_CHAT_ID and warns when CHANGELOG_THREAD_ID is invalid', async () => {
-    const sendSpy = spyOn(channelHelper, 'broadcastHtml').mockResolvedValue();
+    const sendSpy = spyOn(channelHelper, 'broadcastRichMessage').mockResolvedValue();
     const warnSpy = spyOn(console, 'warn').mockImplementation(() => {});
     mockMetaStore(null);
     const changelogPath = createTempChangelog(sampleChangelog);
@@ -137,7 +137,7 @@ describe('announceStartupChangelog', () => {
   });
 
   it('does not re-announce on restart with the same buildId', async () => {
-    const sendSpy = spyOn(channelHelper, 'broadcastHtml').mockResolvedValue();
+    const sendSpy = spyOn(channelHelper, 'broadcastRichMessage').mockResolvedValue();
     const { updateSpy } = mockMetaStore({
       _id: STARTUP_CHANGELOG_META_ID,
       lastAnnouncedAt: new Date('2026-12-19T11:00:00Z'),
@@ -158,7 +158,7 @@ describe('announceStartupChangelog', () => {
   });
 
   it('sends technical fallback when buildId changed without new changelog sections', async () => {
-    const sendSpy = spyOn(channelHelper, 'broadcastHtml').mockResolvedValue();
+    const sendSpy = spyOn(channelHelper, 'broadcastRichMessage').mockResolvedValue();
     const { getSaved } = mockMetaStore({
       _id: STARTUP_CHANGELOG_META_ID,
       lastAnnouncedAt: new Date('2026-12-19T11:00:00Z'),
@@ -174,9 +174,9 @@ describe('announceStartupChangelog', () => {
     });
 
     expect(ok).toBe(true);
-    expect(sendSpy.mock.calls[0][0]).toBe(
-      `🛠 <b>Обновление сервера</b>\n\n• ${FALLBACK_SERVER_LINE}`,
-    );
+    expect(sendSpy.mock.calls[0][0]).toEqual({
+      markdown: `## 🛠 Обновление сервера\n\n- ${FALLBACK_SERVER_LINE}`,
+    });
     expect(getSaved()).toMatchObject({
       lastAnnouncedVersion: '0.8.2',
       lastBuildId: 'bbbbbbbbbbbb',
@@ -184,7 +184,7 @@ describe('announceStartupChangelog', () => {
   });
 
   it('does not update DB state and does not throw when Telegram API fails', async () => {
-    spyOn(channelHelper, 'broadcastHtml').mockRejectedValue(new Error('Telegram 502'));
+    spyOn(channelHelper, 'broadcastRichMessage').mockRejectedValue(new Error('Telegram 502'));
     const errorSpy = spyOn(console, 'error').mockImplementation(() => {});
     const { updateSpy } = mockMetaStore({
       _id: STARTUP_CHANGELOG_META_ID,

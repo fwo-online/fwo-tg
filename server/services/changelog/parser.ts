@@ -10,11 +10,7 @@ const HEADINGS = new Map([
   ['Серверная часть', '⚙️ Серверная часть'],
 ]);
 
-const toHtml = (s: string) =>
-  Bun.escapeHTML(s.length > 250 ? `${s.slice(0, 249)}…` : s).replace(
-    /`([^`]+)`/g,
-    '<code>$1</code>',
-  );
+const capBullet = (s: string) => (s.length > 250 ? `${s.slice(0, 249)}…` : s);
 
 export function parseChangelog(md: string): ChangelogSection[] {
   return md
@@ -39,7 +35,7 @@ export function selectUnannouncedSections(
   return idx === -1 ? [sections[0]] : sections.slice(0, idx);
 }
 
-export function formatChangelogHtml(sections: ChangelogSection[]): string {
+export function formatChangelogMarkdown(sections: ChangelogSection[]): string {
   const groups = new Map<string, Set<string>>();
   for (const { body } of sections) {
     let cat = 'Новое';
@@ -47,7 +43,7 @@ export function formatChangelogHtml(sections: ChangelogSection[]): string {
       if (line.startsWith('### ')) {
         const name = line.slice(4).trim();
         cat = HEADINGS.has(name) ? name : 'Новое';
-      } else if (line.startsWith('- ')) {
+      } else if (line.startsWith('- ') || line.startsWith('* ')) {
         groups.set(cat, (groups.get(cat) ?? new Set()).add(line.slice(2).trim()));
       }
     }
@@ -57,16 +53,16 @@ export function formatChangelogHtml(sections: ChangelogSection[]): string {
       0,
       MAX_BULLETS,
     );
-    return `🛠 <b>Обновление сервера</b>\n\n${items.map((b) => `• ${toHtml(b)}`).join('\n')}`;
+    return `## 🛠 Обновление сервера\n\n${items.map((b) => `- ${capBullet(b)}`).join('\n')}`;
   }
   const ver = /^v?(\d+\.\d+(?:\.\d+)?)$/.exec(sections[0]?.id ?? '')?.[1];
-  const blocks = [`🚀 <b>Вышло обновление${ver ? ` ${ver}` : ''}</b>`];
+  const blocks = [`## 🚀 Вышло обновление${ver ? ` ${ver}` : ''}`];
   let shown = 0;
   for (const [key, title] of HEADINGS) {
     const slice = [...(groups.get(key) ?? [])].slice(0, Math.max(0, MAX_BULLETS - shown));
     if (!slice.length) continue;
     shown += slice.length;
-    blocks.push(`<b>${title}</b>\n${slice.map((b) => `• ${toHtml(b)}`).join('\n')}`);
+    blocks.push(`### ${title}\n${slice.map((b) => `- ${capBullet(b)}`).join('\n')}`);
   }
   const total = [...groups.values()].reduce((n, s) => n + s.size, 0);
   if (total > shown) blocks.push(`…и ещё ${total - shown} изменений`);

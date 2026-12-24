@@ -1,3 +1,4 @@
+import type { InputRichMessage } from 'grammy/types';
 import arena from '@/arena';
 import { bot } from '@/bot';
 import { profsData } from '@/data/profs';
@@ -52,16 +53,12 @@ export async function broadcast(
   }
 }
 
-export async function broadcastHtml(
-  html: string,
+export async function broadcastRichMessage(
+  richMessage: InputRichMessage,
   chat: number | string = BOT_CHAT_ID,
   message_thread_id?: number,
 ): Promise<void> {
-  await bot.api.sendMessage(chat, html, {
-    link_preview_options: { is_disabled: true },
-    message_thread_id,
-    parse_mode: 'HTML',
-  });
+  await bot.api.sendRichMessage(chat, richMessage, { message_thread_id });
 }
 
 export async function createTopic(name: string) {

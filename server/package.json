@@ -22,7 +22,7 @@
     "@socket.io/bun-engine": "^0.1.2",
     "@tma.js/init-data-node": "^2.0.6",
     "es-toolkit": "catalog:",
-    "grammy": "^1.41.1",
+    "grammy": "^1.48.0",
     "hono": "catalog:",
     "mongoose": "^9.9.1",
     "socket.io": "^4.8.3",

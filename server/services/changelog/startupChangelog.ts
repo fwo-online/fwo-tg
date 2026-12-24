@@ -3,7 +3,7 @@ import path from 'node:path';
 import * as channelHelper from '@/helpers/channelHelper';
 import { ServerMetaModel, type StartupChangelogMeta } from '@/models/server-meta';
 import {
-  formatChangelogHtml,
+  formatChangelogMarkdown,
   parseChangelog,
   selectUnannouncedSections,
 } from '@/services/changelog/parser';
@@ -50,8 +50,8 @@ export async function announceStartupChangelog(env = process.env): Promise<boole
     const chatId =
       env.CHANGELOG_CHAT_ID?.trim() || env.BOT_CHATID?.trim() || channelHelper.BOT_CHAT_ID;
 
-    await channelHelper.broadcastHtml(
-      formatChangelogHtml(unannounced),
+    await channelHelper.broadcastRichMessage(
+      { markdown: formatChangelogMarkdown(unannounced) },
       chatId,
       parseThreadId(env.CHANGELOG_THREAD_ID),
     );

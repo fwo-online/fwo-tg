@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import {
   FALLBACK_SERVER_LINE,
-  formatChangelogHtml,
+  formatChangelogMarkdown,
   MAX_BULLETS,
   parseChangelog,
   selectUnannouncedSections,
@@ -74,9 +74,9 @@ describe('changelog parser', () => {
   });
 });
 
-describe('formatChangelogHtml', () => {
+describe('formatChangelogMarkdown', () => {
   it('shows semver in header and hides auto-generated date/SHA section ids', () => {
-    const semverHtml = formatChangelogHtml(
+    const semverMd = formatChangelogMarkdown(
       parseChangelog(`# Changelog
 
 ## [v0.8.1] - 2026-12-13
@@ -84,11 +84,11 @@ describe('formatChangelogHtml', () => {
 - Справочник \`/help\`
 `),
     );
-    expect(semverHtml).toContain('🚀 <b>Вышло обновление 0.8.1</b>');
-    expect(semverHtml).toContain('<b>✨ Новое</b>');
-    expect(semverHtml).toContain('• Справочник <code>/help</code>');
+    expect(semverMd).toContain('## 🚀 Вышло обновление 0.8.1');
+    expect(semverMd).toContain('### ✨ Новое');
+    expect(semverMd).toContain('- Справочник `/help`');
 
-    const dateShaHtml = formatChangelogHtml(
+    const dateShaMd = formatChangelogMarkdown(
       parseChangelog(`# Changelog
 
 ## [2026-12-19 (a1b2c3d)]
@@ -96,16 +96,16 @@ describe('formatChangelogHtml', () => {
 - Справочник \`/help\`
 `),
     );
-    expect(dateShaHtml.startsWith('🚀 <b>Вышло обновление</b>')).toBe(true);
-    expect(dateShaHtml).not.toContain('a1b2c3d');
+    expect(dateShaMd.startsWith('## 🚀 Вышло обновление')).toBe(true);
+    expect(dateShaMd).not.toContain('a1b2c3d');
   });
 
   it('formats fallback message when there are no new sections or only server changes', () => {
-    expect(formatChangelogHtml([])).toBe(
-      `🛠 <b>Обновление сервера</b>\n\n• ${FALLBACK_SERVER_LINE}`,
+    expect(formatChangelogMarkdown([])).toBe(
+      `## 🛠 Обновление сервера\n\n- ${FALLBACK_SERVER_LINE}`,
     );
 
-    const serverOnlyHtml = formatChangelogHtml(
+    const serverOnlyMd = formatChangelogMarkdown(
       parseChangelog(`# Changelog
 
 ## [2026-12-19 (a1b2c3d)]
@@ -113,30 +113,28 @@ describe('formatChangelogHtml', () => {
 - Оптимизирован Docker-образ
 `),
     );
-    expect(serverOnlyHtml).toBe('🛠 <b>Обновление сервера</b>\n\n• Оптимизирован Docker-образ');
+    expect(serverOnlyMd).toBe('## 🛠 Обновление сервера\n\n- Оптимизирован Docker-образ');
   });
 
-  it('escapes HTML entities via Bun.escapeHTML and preserves markdown punctuation safely', () => {
-    const html = formatChangelogHtml(
+  it('preserves GitHub-flavored markdown formatting and asterisk bullets for Telegram Rich Messages', () => {
+    const md = formatChangelogMarkdown(
       parseChangelog(`# Changelog
 
 ## [0.8.2] - 2026-12-19
 ### Исправления
-- Проверка \`max_hp < 0 && min_hp > 0\` для [warrior] *crit* (v2)
+* Проверка \`max_hp < 0 && min_hp > 0\` для **воина** (v2)
 `),
     );
-    expect(html).toContain(
-      '• Проверка <code>max_hp &lt; 0 &amp;&amp; min_hp &gt; 0</code> для [warrior] *crit* (v2)',
-    );
+    expect(md).toContain('- Проверка `max_hp < 0 && min_hp > 0` для **воина** (v2)');
   });
 
-  it('truncates output at MAX_BULLETS and caps long bullets safely under Telegram limit', () => {
+  it('truncates output at MAX_BULLETS and caps long bullets safely', () => {
     const bullets = Array.from(
       { length: MAX_BULLETS + 4 },
       (_, i) => `- Пункт ${i + 1}: ${'А'.repeat(300)}`,
     ).join('\n');
 
-    const html = formatChangelogHtml(
+    const md = formatChangelogMarkdown(
       parseChangelog(`# Changelog
 
 ## [0.8.2] - 2026-12-19
@@ -145,9 +143,9 @@ ${bullets}
 `),
     );
 
-    expect(html).toContain(`• Пункт ${MAX_BULLETS}:`);
-    expect(html).not.toContain(`• Пункт ${MAX_BULLETS + 1}:`);
-    expect(html).toContain('…и ещё 4 изменений');
-    expect(html.length).toBeLessThan(3500);
+    expect(md).toContain(`- Пункт ${MAX_BULLETS}:`);
+    expect(md).not.toContain(`- Пункт ${MAX_BULLETS + 1}:`);
+    expect(md).toContain('…и ещё 4 изменений');
+    expect(md.length).toBeLessThan(3500);
   });
 });
