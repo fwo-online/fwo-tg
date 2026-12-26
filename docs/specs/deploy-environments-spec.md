@@ -186,8 +186,8 @@ flowchart TD
 
 Единые имена репозиториев образов для обоих окружений:
 
-- `ghcr.io/cathd/fwo-backend`
-- `ghcr.io/cathd/fwo-ui`
+- `ghcr.io/fwo-online/fwo-tg/backend`
+- `ghcr.io/fwo-online/fwo-tg/ui`
 
 Теги при сборке коммита `<sha>` (первые 7 символов — `<short_sha>`):
 
@@ -260,8 +260,8 @@ flowchart TD
 ### `docker-compose.deploy.yml`
 
 В репозиторий добавляется `docker-compose.deploy.yml` (отдельно от локального `docker-compose.yml` с `build:`):
-- `ui` использует `image: ghcr.io/cathd/fwo-ui:${IMAGE_TAG:?IMAGE_TAG is required}`, пробрасывает `127.0.0.1:${UI_PORT}:80`, получает `VITE_API_URL` и `VITE_CHANNEL_URL` из `.env`.
-- `server` использует `image: ghcr.io/cathd/fwo-backend:${IMAGE_TAG:?IMAGE_TAG is required}`, пробрасывает `127.0.0.1:${SERVER_PORT}:3000`, `depends_on: db (service_healthy)`.
+- `ui` использует `image: ghcr.io/fwo-online/fwo-tg/ui:${IMAGE_TAG:?IMAGE_TAG is required}`, пробрасывает `127.0.0.1:${UI_PORT}:80`, получает `VITE_API_URL` и `VITE_CHANNEL_URL` из `.env`.
+- `server` использует `image: ghcr.io/fwo-online/fwo-tg/backend:${IMAGE_TAG:?IMAGE_TAG is required}`, пробрасывает `127.0.0.1:${SERVER_PORT}:3000`, `depends_on: db (service_healthy)`.
 - `db` использует `image: mongo:8.0`, запускается с `command: ["mongod", "--replSet", "rs0"]` (обязательно для транзакций MongoDB, например `CharacterQuests.claimContract()`), volume `db:/data/db` и логирование `json-file` (`max-size: 10m`, `max-file: 3`).
 - `healthcheck` для `db` проверяет готовность replica set и наличие `primary` (`rs.hello().isWritablePrimary === true`). Инициализация `rs0` выполняется отдельным идемпотентным шагом после `docker compose ... up -d db` (без `--wait`) и до ожидания `PRIMARY`.
 
@@ -342,9 +342,10 @@ flowchart TD
 | `prod` | Без `Required reviewers` (опц.: deployment branch `master`) | `SSH_HOST`, `SSH_USER`, `SSH_KEY`, `SSH_PORT` (опц., default `22`), `DEPLOY_PATH` (`/opt/fwo-prod`) |
 
 Общие секреты репозитория:
-- `GHCR_TOKEN` (или `secrets.ghcr_token`) — токен с правами `read:packages` / `write:packages`.
 - `TG_DEPLOY_BOT_TOKEN` — токен `prod`-бота для отправки уведомлений о деплое и кнопки промоушена.
 - `TG_DEPLOY_CHAT_ID` — числовой Telegram ID админа для получения уведомлений о деплое.
+
+Для работы с GHCR (`ghcr.io/fwo-online/fwo-tg/*`) используется встроенный `GITHUB_TOKEN` (`packages: write` в `buildImages`, `packages: read` в `deployTest` / `deployProd`) — отдельный `GHCR_TOKEN` не нужен.
 
 Для деплоя по SSH используется отдельный сервисный пользователь на сервере (в группе `docker`, без `sudo`), с выделенным SSH-ключом только для CI/CD.
 

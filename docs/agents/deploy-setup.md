@@ -32,9 +32,10 @@
 - **`prod`**: секреты `SSH_HOST`, `SSH_USER`, `SSH_KEY`, опционально `SSH_PORT` (`22`) и `DEPLOY_PATH` (`/opt/fwo-prod`).
 
 Общие секреты репозитория (**Settings → Secrets and variables → Actions**):
-- `GHCR_TOKEN` (или существующий `ghcr_token`) — токен с правами `read:packages` и `write:packages`.
 - `TG_DEPLOY_BOT_TOKEN` — токен `prod`-бота (для отправки кнопки промоушена и итогов деплоя).
 - `TG_DEPLOY_CHAT_ID` — числовой Telegram ID админа.
+
+Для публикации и скачивания образов (`ghcr.io/fwo-online/fwo-tg/backend`, `ghcr.io/fwo-online/fwo-tg/ui`) используется встроенный `GITHUB_TOKEN` (отдельный `GHCR_TOKEN` не требуется).
 
 ## 4. Первичный запуск (Bootstrap)
 

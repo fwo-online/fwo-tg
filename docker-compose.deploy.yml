@@ -4,7 +4,7 @@ volumes:
 
 services:
   ui:
-    image: ghcr.io/cathd/fwo-ui:${IMAGE_TAG:?IMAGE_TAG is required}
+    image: ghcr.io/fwo-online/fwo-tg/ui:${IMAGE_TAG:?IMAGE_TAG is required}
     restart: always
     ports:
       - 127.0.0.1:${UI_PORT:-8080}:80
@@ -18,7 +18,7 @@ services:
         max-file: "3"
 
   server:
-    image: ghcr.io/cathd/fwo-backend:${IMAGE_TAG:?IMAGE_TAG is required}
+    image: ghcr.io/fwo-online/fwo-tg/backend:${IMAGE_TAG:?IMAGE_TAG is required}
     restart: always
     ports:
       - 127.0.0.1:${SERVER_PORT:-3000}:3000
