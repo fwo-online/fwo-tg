@@ -40,6 +40,7 @@
         "@hono/valibot-validator": "^0.6.1",
         "@socket.io/bun-engine": "^0.1.2",
         "@tma.js/init-data-node": "^2.0.6",
+        "csvtojson": "^2.0.14",
         "es-toolkit": "catalog:",
         "grammy": "^1.48.0",
         "hono": "catalog:",
@@ -50,7 +51,6 @@
       "devDependencies": {
         "@types/bun": "^1.4.0",
         "@types/node": "^25.5.0",
-        "csvtojson": "^2.0.14",
       },
     },
     "shared": {
