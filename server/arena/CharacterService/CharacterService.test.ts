@@ -38,7 +38,7 @@ describe('CharacterService', () => {
     const result = await CharacterService.createCharacter({
       nickname: 'Novice',
       prof: CharacterClass.Warrior,
-      sex: 'male',
+      sex: 'm',
       owner: 'owner-1',
       harks: { str: 5, dex: 5, wis: 5, int: 5, con: 5 },
       magics: {},
