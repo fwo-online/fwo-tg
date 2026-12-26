@@ -19,6 +19,8 @@ permissions:
 jobs:
   deployProd:
     environment: prod
+    # Temporarily disabled: container builds only (prod deploy blocked)
+    if: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -134,12 +134,15 @@ jobs:
     permissions:
       contents: read
       packages: read
-    if: >-
-      always() && !cancelled() && github.ref == 'refs/heads/master' && (
-        (github.event_name == 'push' && needs.buildImages.result == 'success') ||
-        (github.event_name == 'workflow_dispatch' && inputs.image_tag != '' && needs.check.result == 'skipped' && needs.buildImages.result == 'skipped') ||
-        (github.event_name == 'workflow_dispatch' && inputs.image_tag == '' && needs.buildImages.result == 'success')
-      )
+    # Temporarily disabled: container builds only (no automatic test deploy)
+    if: false
+    # Previous condition:
+    # if: >-
+    #   always() && !cancelled() && github.ref == 'refs/heads/master' && (
+    #     (github.event_name == 'push' && needs.buildImages.result == 'success') ||
+    #     (github.event_name == 'workflow_dispatch' && inputs.image_tag != '' && needs.check.result == 'skipped' && needs.buildImages.result == 'skipped') ||
+    #     (github.event_name == 'workflow_dispatch' && inputs.image_tag == '' && needs.buildImages.result == 'success')
+    #   )
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
