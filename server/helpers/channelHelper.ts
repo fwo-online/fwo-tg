@@ -1,3 +1,4 @@
+import type { InputRichMessage } from 'grammy/types';
 import arena from '@/arena';
 import { bot } from '@/bot';
 import { profsData } from '@/data/profs';
@@ -42,14 +43,22 @@ export async function broadcast(
   try {
     if (Array.isArray(data)) {
       for (const chunk of chunkMessages(data)) {
-        await bot.api.sendMessage(chat, chunk, { parse_mode: 'Markdown', message_thread_id });
+        await bot.api.sendMessage(chat, chunk, { message_thread_id, parse_mode: 'Markdown' });
       }
     } else {
-      await bot.api.sendMessage(chat, data, { parse_mode: 'Markdown', message_thread_id });
+      await bot.api.sendMessage(chat, data, { message_thread_id, parse_mode: 'Markdown' });
     }
   } catch (e) {
     console.error(`error: broadcast: ${e.message} for ${chat}`);
   }
+}
+
+export async function broadcastRichMessage(
+  richMessage: InputRichMessage,
+  chat: number | string = BOT_CHAT_ID,
+  message_thread_id?: number,
+): Promise<void> {
+  await bot.api.sendRichMessage(chat, richMessage, { message_thread_id });
 }
 
 export async function createTopic(name: string) {

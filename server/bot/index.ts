@@ -190,8 +190,8 @@ bot.on(':refunded_payment', async (ctx) => {
 //   );
 // });
 
-export const initBot = () => {
-  return bot.start();
+export const initBot = (onStart?: () => void) => {
+  return bot.start(onStart ? { onStart } : undefined);
 };
 
 export const checkUserHasCharacter = async (userID: string | number) => {

@@ -28,6 +28,8 @@ containers
 LICENSE
 biome.json
 *.md
+!changelog.d
+!changelog.d/**
 client/README.md
 
 docs/*

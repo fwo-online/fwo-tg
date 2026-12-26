@@ -19,6 +19,8 @@ services:
     build:
       context: .
       dockerfile: ./containers/Dockerfile.backend
+      args:
+        BUILD_SHA: ${BUILD_SHA:-}
     env_file:
       - .env
     restart: always
