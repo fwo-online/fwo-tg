@@ -1,10 +1,15 @@
+# Пример docker-compose.yml для чистого VPS.
+# CI НЕ перезаписывает docker-compose.yml на сервере — серверную конфигурацию
+# (Traefik/Nginx, внешние сети, MongoDB keyFile/ресурсы) настраивайте локально на VDS.
+# Обязательный контракт для CI: сервисы ui, server, db и тег ${IMAGE_TAG:-latest}.
+
 volumes:
   db:
     driver: local
 
 services:
   ui:
-    image: ghcr.io/fwo-online/fwo-tg/ui:${IMAGE_TAG:?IMAGE_TAG is required}
+    image: ghcr.io/fwo-online/fwo-tg/ui:${IMAGE_TAG:-latest}
     restart: always
     ports:
       - 127.0.0.1:${UI_PORT:-8080}:80
@@ -18,7 +23,7 @@ services:
         max-file: "3"
 
   server:
-    image: ghcr.io/fwo-online/fwo-tg/backend:${IMAGE_TAG:?IMAGE_TAG is required}
+    image: ghcr.io/fwo-online/fwo-tg/backend:${IMAGE_TAG:-latest}
     restart: always
     ports:
       - 127.0.0.1:${SERVER_PORT:-3000}:3000

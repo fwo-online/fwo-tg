@@ -61,11 +61,9 @@ jobs:
           trap 'rm -f ~/.ssh/id_deploy' EXIT
 
           SSH_OPTS=(-i ~/.ssh/id_deploy -p "${SSH_PORT}" -o StrictHostKeyChecking=accept-new -o BatchMode=yes)
-          SCP_OPTS=(-i ~/.ssh/id_deploy -P "${SSH_PORT}" -o StrictHostKeyChecking=accept-new -o BatchMode=yes)
 
           printf '%s' "${GHCR_TOKEN}" | ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" \
             "docker login ghcr.io -u fwo-online --password-stdin"
-          scp "${SCP_OPTS[@]}" docker-compose.deploy.yml "${SSH_USER}@${SSH_HOST}:${DEPLOY_PATH}/docker-compose.yml"
           ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" \
             "IMAGE_TAG='${IMAGE_TAG}' DEPLOY_PATH='${DEPLOY_PATH}' DEPLOY_ENV='prod' bash -s" \
             < scripts/deploy-remote.sh

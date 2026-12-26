@@ -22,6 +22,11 @@ fi
 
 cd "${DEPLOY_PATH}"
 
+if [[ ! -f docker-compose.yml && ! -f docker-compose.yaml && ! -f compose.yml && ! -f compose.yaml ]]; then
+  echo "Missing compose file (docker-compose.yml / compose.yml) in ${DEPLOY_PATH}" >&2
+  exit 1
+fi
+
 if [[ ! -f .env ]]; then
   echo "Missing .env in ${DEPLOY_PATH}" >&2
   exit 1
@@ -29,8 +34,16 @@ fi
 
 export IMAGE_TAG
 
-SERVER_PORT=$(grep -E '^SERVER_PORT=' .env | tail -n 1 | cut -d= -f2- | tr -d '[:space:]"' || true)
-SERVER_PORT="${SERVER_PORT:-3000}"
+run_mongosh() {
+  local script="$1"
+  docker compose --env-file .env exec -T db sh -eu -c '
+    if [ -n "${MONGO_INITDB_ROOT_USERNAME:-}" ] && [ -n "${MONGO_INITDB_ROOT_PASSWORD:-}" ]; then
+      exec mongosh --quiet -u "${MONGO_INITDB_ROOT_USERNAME}" -p "${MONGO_INITDB_ROOT_PASSWORD}" --authenticationDatabase admin --eval "$1"
+    else
+      exec mongosh --quiet --eval "$1"
+    fi
+  ' _ "${script}"
+}
 
 echo "==> Pulling images for ${IMAGE_TAG} (${DEPLOY_ENV})"
 docker compose --env-file .env pull
@@ -40,8 +53,7 @@ docker compose --env-file .env up -d db
 
 ping_ok=false
 for _ in $(seq 1 30); do
-  if docker compose --env-file .env exec -T db \
-    mongosh --quiet --eval "db.runCommand({ ping: 1 }).ok" 2>/dev/null | grep -q "1"; then
+  if run_mongosh "db.runCommand({ ping: 1 }).ok" 2>/dev/null | grep -q "1"; then
     ping_ok=true
     break
   fi
@@ -52,14 +64,12 @@ if [[ "${ping_ok}" != "true" ]]; then
   exit 1
 fi
 
-rs_code=$(docker compose --env-file .env exec -T db \
-  mongosh --quiet --eval "try { rs.status(); print(0); } catch (e) { print(e.code || 1); }" \
+rs_code=$(run_mongosh "try { rs.status(); print(0); } catch (e) { print(e.code || 1); }" \
   | tail -n 1 | tr -d '\r[:space:]')
 
 if [[ "${rs_code}" == "94" ]]; then
   echo "==> Initializing replica set rs0"
-  docker compose --env-file .env exec -T db \
-    mongosh --quiet --eval 'rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "db:27017" }] })'
+  run_mongosh 'rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "db:27017" }] })'
 elif [[ "${rs_code}" != "0" ]]; then
   echo "Unexpected rs.status() error code: ${rs_code}" >&2
   exit 1
@@ -67,8 +77,7 @@ fi
 
 primary_ok=false
 for _ in $(seq 1 30); do
-  if docker compose --env-file .env exec -T db \
-    mongosh --quiet --eval "quit(rs.hello().isWritablePrimary ? 0 : 1)" >/dev/null 2>&1; then
+  if run_mongosh "quit(rs.hello().isWritablePrimary ? 0 : 1)" >/dev/null 2>&1; then
     primary_ok=true
     break
   fi
@@ -85,8 +94,13 @@ if [[ "${DEPLOY_ENV}" == "prod" ]]; then
   DUMP_FILE=""
   trap '[ -n "${DUMP_FILE:-}" ] && rm -f "${DUMP_FILE}.tmp"' EXIT
   DUMP_FILE="backups/dump-$(date -u +%Y%m%dT%H%M%SZ)-${IMAGE_TAG}.gz"
-  docker compose --env-file .env exec -T db \
-    mongodump --archive --gzip > "${DUMP_FILE}.tmp"
+  docker compose --env-file .env exec -T db sh -eu -c '
+    if [ -n "${MONGO_INITDB_ROOT_USERNAME:-}" ] && [ -n "${MONGO_INITDB_ROOT_PASSWORD:-}" ]; then
+      exec mongodump --archive --gzip -u "${MONGO_INITDB_ROOT_USERNAME}" -p "${MONGO_INITDB_ROOT_PASSWORD}" --authenticationDatabase admin
+    else
+      exec mongodump --archive --gzip
+    fi
+  ' > "${DUMP_FILE}.tmp"
   mv "${DUMP_FILE}.tmp" "${DUMP_FILE}"
   DUMP_FILE=""
   ls -1t backups/dump-*.gz | tail -n +6 | xargs -r rm -f
@@ -109,19 +123,20 @@ for svc in server ui; do
   fi
 done
 
-if command -v curl >/dev/null 2>&1; then
-  health_ok=false
-  for _ in $(seq 1 15); do
-    if curl -fsS "http://127.0.0.1:${SERVER_PORT}/health" >/dev/null 2>&1; then
-      health_ok=true
-      break
-    fi
-    sleep 1
-  done
-  if [[ "${health_ok}" != "true" ]]; then
-    echo "Health check failed on http://127.0.0.1:${SERVER_PORT}/health" >&2
-    exit 1
+echo "==> Checking server /health endpoint inside container"
+health_ok=false
+for _ in $(seq 1 15); do
+  if docker compose --env-file .env exec -T server \
+    bun -e 'const r = await fetch("http://127.0.0.1:3000/health"); process.exit(r.ok ? 0 : 1)' \
+    >/dev/null 2>&1; then
+    health_ok=true
+    break
   fi
+  sleep 1
+done
+if [[ "${health_ok}" != "true" ]]; then
+  echo "Health check failed on server:3000/health" >&2
+  exit 1
 fi
 
 echo "==> Deploy complete: ${DEPLOY_ENV} is now running ${IMAGE_TAG}"

@@ -232,12 +232,12 @@ flowchart TD
 
 ```text
 /opt/fwo-test/
-├── docker-compose.yml    # копируется из репозитория (docker-compose.deploy.yml)
+├── docker-compose.yml    # управляется локально на VDS (Traefik/сети/MongoDB), CI не перезаписывает
 ├── .env                  # секреты и конфиг test-окружения (без GITHUB_DEPLOY_TOKEN)
 └── .env.release          # IMAGE_TAG=sha-xxxxxxx (обновляется при деплое)
 
 /opt/fwo-prod/
-├── docker-compose.yml    # копируется из репозитория (docker-compose.deploy.yml)
+├── docker-compose.yml    # управляется локально на VDS (Traefik/сети/MongoDB), CI не перезаписывает
 ├── .env                  # секреты и конфиг prod-окружения (+ DEPLOY_ADMIN_IDS, GITHUB_DEPLOY_TOKEN)
 ├── .env.release          # IMAGE_TAG=sha-xxxxxxx (обновляется при деплое)
 └── backups/              # дампы MongoDB перед миграциями (ротация: 5 последних)
@@ -257,13 +257,14 @@ flowchart TD
 
 > **Важно по серверным переменным бота:** `server/helpers/channelHelper.ts` и `server/bot/index.ts` используют `BOT_CHATID` (для проверки подписки на канал) и `CHANGELOG_CHAT_ID` (для автопубликации changelog). Для `test`-окружения обе переменные должны указывать на тестовый чат/канал, чтобы тестовый бот не обращался к продакшен-каналу.
 
-### `docker-compose.deploy.yml`
+### `docker-compose.deploy.yml` (пример) и контракт серверного `docker-compose.yml`
 
-В репозиторий добавляется `docker-compose.deploy.yml` (отдельно от локального `docker-compose.yml` с `build:`):
-- `ui` использует `image: ghcr.io/fwo-online/fwo-tg/ui:${IMAGE_TAG:?IMAGE_TAG is required}`, пробрасывает `127.0.0.1:${UI_PORT}:80`, получает `VITE_API_URL` и `VITE_CHANNEL_URL` из `.env`.
-- `server` использует `image: ghcr.io/fwo-online/fwo-tg/backend:${IMAGE_TAG:?IMAGE_TAG is required}`, пробрасывает `127.0.0.1:${SERVER_PORT}:3000`, `depends_on: db (service_healthy)`.
-- `db` использует `image: mongo:8.0`, запускается с `command: ["mongod", "--replSet", "rs0"]` (обязательно для транзакций MongoDB, например `CharacterQuests.claimContract()`), volume `db:/data/db` и логирование `json-file` (`max-size: 10m`, `max-file: 3`).
-- `healthcheck` для `db` проверяет готовность replica set и наличие `primary` (`rs.hello().isWritablePrimary === true`). Инициализация `rs0` выполняется отдельным идемпотентным шагом после `docker compose ... up -d db` (без `--wait`) и до ожидания `PRIMARY`.
+`docker-compose.yml` ведётся локально на VDS (CI его не перезаписывает, чтобы не смешивать сервер-специфичные Traefik-лейблы, внешние сети и параметры MongoDB `--keyFile` / `GLIBC_TUNABLES` с репозиторием). В репозитории лежит справочный пример `docker-compose.deploy.yml`.
+
+Контракт серверного `docker-compose.yml` для CI:
+- `ui` использует `image: ghcr.io/fwo-online/fwo-tg/ui:${IMAGE_TAG:-latest}` и получает `VITE_API_URL` и `VITE_CHANNEL_URL` из `.env`.
+- `server` использует `image: ghcr.io/fwo-online/fwo-tg/backend:${IMAGE_TAG:-latest}` и `env_file: [.env]`.
+- `db` запускается с `--replSet rs0` (обязательно для транзакций MongoDB, например `CharacterQuests.claimContract()`); если включена авторизация (`MONGO_INITDB_ROOT_USERNAME` / `MONGO_INITDB_ROOT_PASSWORD`), `scripts/deploy-remote.sh` автоматически передаёт их в `mongosh` и `mongodump`.
 
 ---
 
@@ -298,12 +299,13 @@ flowchart TD
 1. **Валидация `IMAGE_TAG` и защита от Re-run старого пуша:**
    - проверка `[[ "${IMAGE_TAG}" =~ ^sha-[0-9a-f]{7,40}$ ]]` до любых SSH-команд;
    - *(только `deployTest` при `github.event_name == 'push'`)* проверка, что `${GITHUB_SHA}` равен актуальному `HEAD` (`git ls-remote origin refs/heads/master`) — если перезапущен устаревший `push`-run, выкладка на `test` и отправка кнопки в Telegram пропускаются.
-2. **Авторизация в GHCR** (`docker login ghcr.io`).
-3. **Обновление `docker-compose.yml`** (копируется актуальный `docker-compose.deploy.yml` из репозитория) и экспорт `export IMAGE_TAG="<tag>"` в текущей оболочке скрипта (`.env.release` обновляется только после успешного запуска новых контейнеров).
+2. **Авторизация в GHCR** (`docker login ghcr.io` через `GITHUB_TOKEN`).
+3. **Проверка наличия локального `docker-compose.yml` и `.env` в `${DEPLOY_PATH}`** и экспорт `export IMAGE_TAG="<tag>"` в текущей оболочке скрипта (`.env.release` обновляется только после успешного запуска новых контейнеров; `docker-compose.yml` на сервере не перезаписывается).
 4. **Загрузка образов:** `docker compose --env-file .env pull` (если указанного тега нет в GHCR — деплой падает на этом шаге до любых изменений на сервере).
 5. **Запуск MongoDB, идемпотентная инициализация `rs0` и ожидание `PRIMARY` (в `test` и `prod`):**
    - `docker compose --env-file .env up -d db` (без `--wait`).
-   - Ожидание ответа `mongod` (`mongosh --quiet --eval "db.runCommand({ ping: 1 }).ok"`, таймаут ~30s).
+   - Все вызовы `mongosh` и `mongodump` выполняются внутри контейнера `db` и автоматически используют `-u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin`, если эти переменные заданы в контейнере `db`.
+   - Ожидание ответа `mongod` (`db.runCommand({ ping: 1 }).ok`, таймаут ~30s).
    - Идемпотентная инициализация replica set: если `rs.status()` возвращает `NotYetInitialized` (код `94`), выполняется `rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "db:27017" }] })`; если уже инициализирован — шаг пропускается без ошибки.
    - Ожидание готовности `PRIMARY` (`rs.hello().isWritablePrimary === true`, таймаут ~30s).
 6. **Бэкап БД (только `prod`):**
@@ -328,7 +330,7 @@ flowchart TD
    docker compose --env-file .env up -d --remove-orphans
    printf 'IMAGE_TAG=%s\n' "${IMAGE_TAG}" > .env.release
    ```
-9. **Базовая проверка запуска:** проверка, что контейнеры `server` и `ui` в состоянии `running` (и при наличии `/health` — HTTP 200).
+9. **Базовая проверка запуска:** проверка, что контейнеры `server` и `ui` в состоянии `running`, и проверка `http://127.0.0.1:3000/health` внутри контейнера `server` (работает и за Traefik без проброса портов на хост).
 
 ---
 
