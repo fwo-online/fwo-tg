@@ -131,7 +131,7 @@
 
 ## 6. Оружейные пассивки: `eagleEye` и `lacerate`
 
-Обе способности переносятся в `server/arena/weaponMastery/` и добавляются в `hiddenFromCatalog` (`server/arena/PassiveSkillService.ts`), т.е. скрываются из списков каталога (`GET /passiveSkill`), но остаются доступны по прямому id — как существующие weapon mastery сейчас.
+Обе способности переносятся в `server/arena/weaponMastery/` и добавляются в `hiddenFromCatalog` (`server/arena/PassiveSkillService.ts`), т.е. скрываются из списков каталога (`GET /passiveSkill`), а также из `getPassiveSkillListByClass`/дерева способностей (`AbilityTreeService`), но остаются доступны по прямому id — как существующие weapon mastery сейчас. Выдача и отображение описаны в разделе 6.3.
 
 ### 6.1. `eagleEye`
 
@@ -147,6 +147,20 @@
 - **Механика сохраняется:** `weaponTypes` по доке приводятся к `['cut', 'thrust']` (сейчас в коде только `['cut']`), `actionTypes: ['phys']`, `chance: [15, 20, 30]`, `effect: [100, 100, 100]`, `bonusCost: []`, накладывает `bleeding` (эффект сохраняется).
 - Ветки нет (`branches` не задаётся; в документации убрать привязку `duelist`).
 - Не покупается за бонусы (`bonusCost: []`); выдаётся монстрам как раньше. В перспективе встраивается в автопрогресс оружейных пассивок.
+
+### 6.3. Выдача и отображение (неизучаемые оружейные пассивки)
+
+`eagleEye` и `lacerate` не изучаются в UI как ветвевые умения и не должны попадать в дерево способностей:
+
+| Аспект | `eagleEye` | `lacerate` |
+|---|---|---|
+| Каталог `GET /passiveSkill` | Скрыт (`hiddenFromCatalog`) | Скрыт (`hiddenFromCatalog`) |
+| Дерево (`AbilityTreeService`) | Не попадает: `getPassiveSkillList()` отсекает по `hiddenFromCatalog`, а `getPassiveSkillListByClass` требует `bonusCost.length > 0 && classList[prof] > 0` | Не попадает по тем же причинам (плюс `bonusCost: []`) |
+| Выдача | Прямой `POST /passiveSkill/eagleEye` сохраняет прежнее поведение (`profList: { l: 1 }`, `bonusCost: [10, 20, 30]`, без требования ветки); будущий автопрогресс за использование оружия — существующий TODO | `bonusCost: []` — покупка недоступна; ранги выдаются монстрам (`MonsterService/monsters/alpha.ts` — 3, `wolf.ts` — 1); игрокам — в будущем по автопрогрессу оружия (TODO) |
+| Сохранённые уровни в `character.passiveSkills` | Продолжают работать в бою | Продолжают работать в бою |
+| Отображение в UI | В каталоге/дереве не показывается; информационный раздел «постоянные эффекты» — существующий TODO вне рамок PR | Аналогично |
+
+Инвариант: `eagleEye`/`lacerate` не возвращаются `getPassiveSkillListByClass` (иначе появятся в дереве без цены/ранга); при этом прямой доступ по id и боевые эффекты для сохранённых уровней не ломаются.
 
 ---
 
@@ -192,7 +206,7 @@
 - `server/arena/PassiveSkillService.ts` — добавить `'eagleEye'`, `'lacerate'` в `hiddenFromCatalog`.
 - `server/arena/skills/disarm.ts` — `branches: ['duelist']` (убрать `branch`).
 - `server/arena/passiveSkills/huntersMark.ts` — `branches: ['marksman']` (убрать `branch`).
-- `server/arena/passiveSkills/sweepingBlow.ts` — добавить `branches: ['berserker']` (сейчас без ветки).
+- `server/arena/passiveSkills/sweepingBlow.ts` — сделать полноценной изучаемой ветвевой пассивкой: добавить `branches: ['berserker']`, `profList: { w: 1 }` (Воин с 1 уровня), `bonusCost: [10, 20, 30]` (3 ранга, как у остальных ветвевых пассивок). `chance`/`effect` и `weaponTypes: ['cut']` не меняются. Без `profList` и непустого `bonusCost` `getPassiveSkillListByClass` (`bonusCost.length > 0 && classList[prof] > 0`) не вернёт способность, и ветка `berserker` останется без пассивки в дереве.
 - `eagleEye` и `lacerate` — ветки убрать полностью (`branches` не задаётся).
 - Запланированные `shieldBash`, `bloodthirst`, `weightyArgument`, `riposte` (при их появлении) должны иметь `branches: ['guardian']`, `['berserker']`, `['guardian']`, `['duelist']` соответственно.
 
@@ -212,7 +226,8 @@
 - `server/arena/actions/handsHeal.test.ts` — тест перехвата через `help` удалить/переписать (перехват `help` больше не существует).
 - `server/arena/TowerService/TowerService.test.ts` — набор «help targeting» убрать/переписать.
 - `server/arena/SkillService.test.ts` — удалить тест «hybrid through its first-class branch».
-- `server/arena/AbilityTreeService.test.ts` — убрать/обновить тест про гибридные пассивки в нескольких ветках; убедиться, что дерево отдаёт по 2 актива + 1 пассивку на ветку.
+- `server/arena/AbilityTreeService.test.ts` — убрать/обновить тест про гибридные пассивки в нескольких ветках; убедиться, что дерево отдаёт по 2 актива + 1 пассивку на ветку (в частности, `sweepingBlow` есть в дереве `berserker`, а `eagleEye`/`lacerate` — нет).
+- `server/arena/PassiveSkillService.test.ts` — дополнительно проверить: `getPassiveSkillListByClass(CharacterClass.Warrior)` содержит `sweepingBlow`; `eagleEye`/`lacerate` отсутствуют в каталоге; прямой `learnPassiveSkill` для `eagleEye` без выбранной ветки работает.
 - Снапшоты списков/дерева — перегенерировать.
 
 ### 8.2. Shared (`shared/actions/*`)
@@ -269,7 +284,7 @@
 1. Удалить файлы способностей и их тесты/снапшоты; обновить `skills/index.ts`, `passiveSkills/index.ts`.
 2. Убрать стадии `help`, `cripplingShot`, `poisonArrow` из `server/arena/config.ts`.
 3. Перенести `eagleEye` и `lacerate` в `weaponMastery/`, добавить в `weaponMastery/index.ts` и `hiddenFromCatalog`; убрать ветки у `eagleEye`.
-4. Удалить поле `branch` из конструкторов, shared-типов, сериализаторов и всех определений способностей; перевести хелперы и клиент только на `branches`. Обновить `branches` у `disarm`, `huntersMark`, `sweepingBlow`; описания в `shared/actions/branches.ts`.
+4. Удалить поле `branch` из конструкторов, shared-типов, сериализаторов и всех определений способностей; перевести хелперы и клиент только на `branches`. Обновить `branches` у `disarm`, `huntersMark`; `sweepingBlow` сделать изучаемой пассивкой `berserker` (`branches: ['berserker']`, `profList: { w: 1 }`, `bonusCost: [10, 20, 30]`); описания в `shared/actions/branches.ts`.
 5. Обновить затронутые тесты (`PassiveSkillService.test.ts`, `SkillService.test.ts`, `AbilityTreeService.test.ts`, `handsHeal.test.ts`, `TowerService.test.ts`, снапшоты).
 6. Добавить идемпотентную миграцию возврата бонусов/чистки удалённых id.
 7. Обновить документацию (`docs/agents/*`, `docs/specs/*`).
@@ -306,7 +321,8 @@
 ## 11. Критерии приёмки
 
 - [ ] Каждая ветка Воина и Лучника содержит ровно 2 активных умения и 1 пассивку.
-- [ ] Удалены 10 перечисленных способностей (5 активных + 5 пассивных); `eagleEye` и `lacerate` сохранены как оружейные пассивки без ветки.
+- [ ] Удалены 10 перечисленных способностей (5 активных + 5 пассивных); `eagleEye` и `lacerate` сохранены как оружейные пассивки без ветки; их выдача/отображение соответствует разделу 6.3 (скрыты из каталога и дерева, прямой id/сохранённые уровни работают).
+- [ ] `sweepingBlow` — изучаемая пассивка ветки `berserker` (`profList: { w: 1 }`, `bonusCost: [10, 20, 30]`, `branches: ['berserker']`), видна в `AbilityTreeService` у Воина.
 - [ ] Гибридных способностей и множественных привязок к веткам не осталось (`branches.length <= 1`).
 - [ ] Поле `branch` удалено из конструкторов, shared-типов, сериализации, определений способностей и хелперов; везде используется только `branches`, без фолбэков совместимости.
 - [ ] `poison`/`burning` и их стадии работают; `fireArrow` накладывает `burning`.
