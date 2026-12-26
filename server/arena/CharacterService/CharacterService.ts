@@ -4,14 +4,15 @@ import {
   type CharacterClass,
   type CharacterPublic,
   type ItemComponent,
+  ItemWear,
   MAGIC_BRANCHES,
 } from '@fwo/shared';
 import type { UpdateQuery } from 'mongoose';
 import {
   activateAnyCharacter,
   activateCharacter,
-  deactivateOtherCharacters,
   createCharacter,
+  deactivateOtherCharacters,
   findCharacter,
   findCharacters,
   removeCharacter,
@@ -26,7 +27,7 @@ import { toPublicObject } from '@/arena/CharacterService/utils/toPublicObject';
 import { ClanService } from '@/arena/ClanService';
 import config from '@/arena/config';
 import type { Char } from '@/models/character';
-import { ItemModel, type Item } from '@/models/item';
+import { type Item, ItemModel } from '@/models/item';
 import { mergeNumbersWith } from '@/utils/mergeNumbersWith';
 import { CharacterInventory } from './CharacterInventory';
 import { CharacterResources } from './CharacterResources';

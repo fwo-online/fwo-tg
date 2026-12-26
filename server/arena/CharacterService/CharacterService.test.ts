@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, it, spyOn } from 'bun:test';
-import { CharacterClass, QuestType } from '@fwo/shared';
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
+import { CharacterClass, ItemWear, QuestType } from '@fwo/shared';
+import * as characterApi from '@/api/character';
 import { profsData } from '@/data/profs';
+import { ItemModel } from '@/models/item';
 import TestUtils from '@/utils/testUtils';
 import { CharacterService } from './CharacterService';
 
@@ -16,6 +18,37 @@ describe('CharacterService', () => {
     character = await CharacterService.getCharacterById(char.id);
     // @ts-expect-error
     spyOn(character, 'saveToDb').mockImplementation(async () => character.charObj);
+  });
+
+  afterEach(() => {
+    mock.restore();
+  });
+
+  it('should create character and equip starter weapon in MainHand', async () => {
+    const starterItem = { _id: 'item-1', code: 'wooden_sword' } as any;
+    const createdChar = { id: 'char-new-1', owner: 'owner-1' } as any;
+    const finalChar = { ...createdChar, items: [starterItem] } as any;
+
+    spyOn(characterApi, 'deactivateOtherCharacters').mockResolvedValue(undefined as any);
+    spyOn(characterApi, 'createCharacter').mockResolvedValue(createdChar);
+    spyOn(ItemModel, 'firstCreate').mockResolvedValue(starterItem);
+    const updateSpy = spyOn(characterApi, 'updateCharacter').mockResolvedValue(undefined as any);
+    spyOn(characterApi, 'findCharacter').mockResolvedValue(finalChar);
+
+    const result = await CharacterService.createCharacter({
+      nickname: 'Novice',
+      prof: CharacterClass.Warrior,
+      sex: 'm',
+      owner: 'owner-1',
+      harks: { str: 5, dex: 5, wis: 5, int: 5, con: 5 },
+      magics: {},
+    });
+
+    expect(updateSpy).toHaveBeenCalledWith('char-new-1', {
+      items: [starterItem],
+      equipment: { [ItemWear.MainHand]: starterItem },
+    });
+    expect(result).toBe(finalChar);
   });
 
   it('should add free correctly', async () => {
