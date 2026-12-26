@@ -20,10 +20,9 @@ class Disarm extends Skill {
       aoeType: 'target',
       chance: [70, 75, 80, 85, 90, 95],
       effect: [1.1, 1.2, 1.3, 1.4, 1.5, 1.6],
-      profList: { w: 3, l: 5 },
+      profList: { w: 3 },
       bonusCost: [10, 20, 30, 40, 60, 80],
-      branch: 'scout',
-      branches: ['duelist', 'scout'],
+      branches: ['duelist'],
     });
   }
 

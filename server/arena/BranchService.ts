@@ -43,7 +43,7 @@ export default class BranchService {
 
   static hasSelectedBranch(
     character: CharacterService,
-    action: { branch?: BranchKey; branches?: readonly BranchKey[] | BranchKey[] },
+    action: { branches?: readonly BranchKey[] | BranchKey[] },
   ) {
     return hasSelectedBranchForProf(character.prof, character.branches, action);
   }

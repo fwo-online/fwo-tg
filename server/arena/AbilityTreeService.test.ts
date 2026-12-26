@@ -99,7 +99,7 @@ describe('read-only ability tree', () => {
     expect(JSON.stringify(mage)).toBe(before);
   });
 
-  it('includes each branched catalog ability in every matching branch including hybrid passives', () => {
+  it('includes each branched catalog ability in matching branches and hides removed abilities', () => {
     const tree = AbilityTreeService.getTree(character('w'));
     const entries = allAbilities(tree);
     for (const magic of [
@@ -119,6 +119,7 @@ describe('read-only ability tree', () => {
       ...SkillService.getSkillListByProf('w'),
       ...SkillService.getSkillListByProf('l'),
     ]) {
+      expect(skill.branches?.length ?? 0).toBeLessThanOrEqual(1);
       for (const branch of skill.branches ?? []) {
         expect(
           Object.values(tree)
@@ -134,6 +135,7 @@ describe('read-only ability tree', () => {
       ...PassiveSkillService.getPassiveSkillListByClass(CharacterClass.Mage),
       ...PassiveSkillService.getPassiveSkillListByClass(CharacterClass.Priest),
     ]) {
+      expect(passive.branches?.length ?? 0).toBeLessThanOrEqual(1);
       for (const branch of passive.branches ?? []) {
         expect(
           Object.values(tree)
@@ -143,6 +145,26 @@ describe('read-only ability tree', () => {
         ).toBe(true);
       }
     }
+
+    const physicalEntries = entries.filter((ability) => ability.kind !== 'magic');
+    const physicalKeys = physicalEntries.map((ability) => `${ability.kind}:${ability.name}`);
+    expect(new Set(physicalKeys).size).toBe(physicalKeys.length);
+
+    const berserker = tree[CharacterClass.Warrior]?.branches.find(
+      (branch) => branch.id === 'berserker',
+    );
+    expect(
+      berserker?.abilities.some(
+        (ability) => ability.kind === 'passive' && ability.name === 'sweepingBlow',
+      ),
+    ).toBe(true);
+    expect(
+      Object.values(tree)
+        .flatMap((group) => group.branches)
+        .flatMap((branch) => branch.abilities)
+        .find((ability) => ability.name === 'sweepingBlow')?.branches,
+    ).toEqual(['berserker']);
+
     for (const name of [
       'chopWeapon',
       'cutWeapon',
@@ -152,6 +174,17 @@ describe('read-only ability tree', () => {
       'thrustWeapon',
       'fatesMiss',
       'divineWill',
+      'eagleEye',
+      'lacerate',
+      'ricochet',
+      'survivalInstinct',
+      'help',
+      'cripplingShot',
+      'poisonArrow',
+      'shakeUp',
+      'vitalStrike',
+      'unyielding',
+      'desperateFury',
     ]) {
       expect(entries.some((ability) => ability.name === name)).toBe(false);
     }

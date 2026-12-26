@@ -25,7 +25,6 @@ class Step extends Skill {
       effect: [0.6, 0.55, 0.5, 0.45, 0.4, 0.35],
       profList: { l: 3 },
       bonusCost: [10, 20, 30, 40, 60, 80],
-      branch: 'scout',
       branches: ['scout'],
     });
   }

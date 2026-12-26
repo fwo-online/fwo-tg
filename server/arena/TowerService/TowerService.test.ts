@@ -8,9 +8,7 @@ import {
   type Player,
   playersClanName,
 } from '@fwo/shared';
-import { keyBy } from 'es-toolkit';
 import arena from '@/arena';
-import { ActionService } from '@/arena/ActionService';
 import GameService from '@/arena/GameService';
 import TestUtils from '@/utils/testUtils';
 import { TowerService } from './TowerService';
@@ -113,8 +111,8 @@ describe('getAvailableTargets', () => {
   });
 });
 
-describe('TowerService help targeting and clans', () => {
-  it('allows selecting another tower player for help without overwriting real character clans', async () => {
+describe('TowerService clan assignment', () => {
+  it('shares a temporary tower clan without overwriting real character clans', async () => {
     const char1 = await TestUtils.createCharacter({ prof: CharacterClass.Warrior });
     const char2 = await TestUtils.createCharacter({ prof: CharacterClass.Archer });
     const realClan = await TestUtils.createClan(char1, { name: 'RealClan' });
@@ -143,33 +141,6 @@ describe('TowerService help targeting and clans', () => {
     expect(player1.clan?.name).toBe(playersClanName);
     expect(player1.clan?.id).toBe(player2.clan?.id);
     expect(monster.clan?.name).toBe(monstersClanName);
-
-    // Client target selection for help (TeamExceptSelf) selects only the alive tower ally
-    const serializedPlayers = keyBy(
-      game.players.players.map((p) => p.toObject()),
-      ({ id }) => id,
-    );
-    const helpAction = ActionService.toObject('help');
-    const available = getAvailableTargets({
-      action: helpAction,
-      players: serializedPlayers,
-      characterID: char1.id,
-    });
-
-    expect(available.map((p) => p.id)).toEqual([char2.id]);
-
-    // Server validation accepts help on tower ally and rejects self / monster
-    const makeOrder = (target: string) => ({
-      id: 'order-1',
-      action: 'help' as const,
-      initiator: char1.id,
-      target,
-      proc: 15,
-    });
-
-    expect(game.orders.isValidOrderType(makeOrder(char2.id), player1, player2)).toBe(true);
-    expect(game.orders.isValidOrderType(makeOrder(char1.id), player1, player1)).toBe(false);
-    expect(game.orders.isValidOrderType(makeOrder(monster.id), player1, monster)).toBe(false);
   });
 
   it('emits players event from startFight after assigning both tower clans', async () => {

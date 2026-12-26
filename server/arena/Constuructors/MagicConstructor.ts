@@ -227,7 +227,6 @@ export abstract class Magic extends BaseAction {
       orderType: this.orderType,
       bonusCost: Array.from({ length: MAX_MAGIC_LVL }, () => cost),
       classList,
-      branch: this.branches[0],
       branches: this.branches,
     };
   }

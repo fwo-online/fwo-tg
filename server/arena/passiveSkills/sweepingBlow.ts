@@ -16,7 +16,9 @@ class SweepingBlow extends PassiveSkillConstructor {
       description: 'Атака по цели имеет шанс нанести урон другой цели',
       chance: [10, 25, 50],
       effect: [25, 50, 75],
-      bonusCost: [],
+      profList: { w: 1 },
+      bonusCost: [10, 20, 30],
+      branches: ['berserker'],
       weaponTypes: ['cut'],
       actionTypes: ['phys'],
     });

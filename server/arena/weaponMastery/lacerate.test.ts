@@ -4,7 +4,7 @@ import type GameService from '@/arena/GameService';
 import TestUtils from '@/utils/testUtils';
 import { lacerate } from './lacerate';
 
-// npm t server/arena/passiveSkills/lacerate.test.ts
+// npm t server/arena/weaponMastery/lacerate.test.ts
 
 describe('lacerate', () => {
   let game: GameService;

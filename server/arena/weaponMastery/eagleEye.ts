@@ -19,8 +19,6 @@ class EagleEye extends CounterEvasionSkill {
       effect: [1, 1, 1],
       profList: { l: 1 },
       bonusCost: [10, 20, 30],
-      branch: 'marksman',
-      branches: ['marksman'],
     });
   }
 
