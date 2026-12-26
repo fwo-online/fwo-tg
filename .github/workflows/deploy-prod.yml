@@ -1,0 +1,101 @@
+name: Deploy Prod
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Immutable image tag to deploy to prod (e.g. sha-a1b2c3d)"
+        required: true
+        type: string
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deployProd:
+    environment: prod
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate image tag
+        id: validate
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          set -euo pipefail
+          if [[ ! "${IMAGE_TAG}" =~ ^sha-[0-9a-f]{7,40}$ ]]; then
+            echo "Invalid image_tag: ${IMAGE_TAG}" >&2
+            exit 1
+          fi
+          echo "image_tag=${IMAGE_TAG}" >> "${GITHUB_OUTPUT}"
+
+      - name: Deploy to prod via SSH
+        env:
+          IMAGE_TAG: ${{ steps.validate.outputs.image_tag }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_PORT: ${{ secrets.SSH_PORT || vars.SSH_PORT || '22' }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH || vars.DEPLOY_PATH || '/opt/fwo-prod' }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN || secrets.ghcr_token }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SSH_HOST}" ] || [ -z "${SSH_USER}" ] || [ -z "${SSH_KEY}" ]; then
+            echo "Missing required SSH secrets (SSH_HOST, SSH_USER, SSH_KEY) in 'prod' environment" >&2
+            exit 1
+          fi
+          if [[ ! "${DEPLOY_PATH}" =~ ^/[a-zA-Z0-9._/-]+$ ]]; then
+            echo "Invalid DEPLOY_PATH: ${DEPLOY_PATH}" >&2
+            exit 1
+          fi
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "${SSH_KEY}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          trap 'rm -f ~/.ssh/id_deploy' EXIT
+
+          SSH_OPTS=(-i ~/.ssh/id_deploy -p "${SSH_PORT}" -o StrictHostKeyChecking=accept-new -o BatchMode=yes)
+          SCP_OPTS=(-i ~/.ssh/id_deploy -P "${SSH_PORT}" -o StrictHostKeyChecking=accept-new -o BatchMode=yes)
+
+          printf '%s' "${GHCR_TOKEN}" | ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" \
+            "docker login ghcr.io -u catHD --password-stdin"
+          scp "${SCP_OPTS[@]}" docker-compose.deploy.yml "${SSH_USER}@${SSH_HOST}:${DEPLOY_PATH}/docker-compose.yml"
+          ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" \
+            "IMAGE_TAG='${IMAGE_TAG}' DEPLOY_PATH='${DEPLOY_PATH}' DEPLOY_ENV='prod' bash -s" \
+            < scripts/deploy-remote.sh
+
+      - name: Report result to Telegram
+        if: always()
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          JOB_STATUS: ${{ job.status }}
+          TG_DEPLOY_BOT_TOKEN: ${{ secrets.TG_DEPLOY_BOT_TOKEN }}
+          TG_DEPLOY_CHAT_ID: ${{ secrets.TG_DEPLOY_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TG_DEPLOY_BOT_TOKEN}" ] || [ -z "${TG_DEPLOY_CHAT_ID}" ]; then
+            echo "::notice::TG_DEPLOY_BOT_TOKEN or TG_DEPLOY_CHAT_ID is not set; skipping Telegram report"
+            exit 0
+          fi
+          if [ "${JOB_STATUS}" = "success" ]; then
+            text=$(printf '✅ Prod обновлён до %s\n%s' "${IMAGE_TAG}" "${RUN_URL}")
+          else
+            text=$(printf '❌ Ошибка деплоя prod (%s) [%s]\n%s' "${IMAGE_TAG}" "${JOB_STATUS}" "${RUN_URL}")
+          fi
+          payload=$(jq -n \
+            --arg chat_id "${TG_DEPLOY_CHAT_ID}" \
+            --arg text "${text}" \
+            '{
+              chat_id: $chat_id,
+              text: $text,
+              disable_web_page_preview: true
+            }')
+          curl -fsS -X POST "https://api.telegram.org/bot${TG_DEPLOY_BOT_TOKEN}/sendMessage" \
+            -H "Content-Type: application/json" \
+            -d "${payload}" > /dev/null

@@ -42,6 +42,7 @@ fwo-tg/
 - **[Умения Воина и Лучника](docs/agents/warrior-archer-skills.md)** — активные умения, 6 видов мастерства оружия, боевые пассивки, сравнение с классикой
 - **[Подклассы и улучшение класса](docs/agents/subclasses.md)** — 16 комбинаций классов, 8-й круг магии, активные и пассивные умения
 - **[Multiple Characters](docs/agents/multiple-characters.md)** — добавленная фича: несколько персонажей, `active`, кеш, клиентский UX
+- **[Настройка CI/CD деплоя (Runbook)](docs/agents/deploy-setup.md)** — первичная настройка VPS (`/opt/fwo-test`, `/opt/fwo-prod`), GitHub Environments, fine-grained PAT и bootstrap prod-кнопки
 
 ### Спецификации и предложения (`docs/specs/`)
 

@@ -3,12 +3,15 @@ import type { ClientToServerMessage, ServerToClientMessage } from '@fwo/shared';
 import { initData } from '@tma.js/sdk-svelte';
 import { hc, type InferRequestType, type InferResponseType } from 'hono/client';
 import { io, type Socket } from 'socket.io-client';
+import { getRuntimeEnv } from '$lib/config';
+
+const apiUrl = getRuntimeEnv('VITE_API_URL');
 
 const getToken = () => {
   return `tma ${initData.raw()}`;
 };
 
-const socket = io(import.meta.env.VITE_API_URL, {
+const socket = io(apiUrl, {
   autoConnect: false,
   auth: (cb) => cb({ authorization: getToken() }),
 });
@@ -26,7 +29,7 @@ export const createWebSocket = async () => {
   });
 };
 
-export const client = hc<Server>(import.meta.env.VITE_API_URL ?? '/api', {
+export const client = hc<Server>(apiUrl ?? '/api', {
   headers: () => ({
     Authorization: getToken(),
   }),

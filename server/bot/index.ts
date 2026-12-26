@@ -8,6 +8,7 @@ import { CharacterService } from '@/arena/CharacterService';
 import { ClanService } from '@/arena/ClanService';
 import ValidationError from '@/arena/errors/ValidationError';
 import { ServiceShop } from '@/arena/ServiceShop';
+import { registerDeployHandler } from '@/bot/deployHandler';
 import { BOT_CHAT_ID } from '@/helpers/channelHelper';
 import * as loginHelper from '@/helpers/loginHelper';
 
@@ -16,6 +17,8 @@ const bot = new Bot(process.env.BOT_TOKEN ?? (process.env.NODE_ENV === 'test' ? 
 });
 
 bot.catch((e) => console.error(e));
+
+registerDeployHandler(bot);
 
 bot.command('start', async (ctx) => {
   if (!ctx.from || ctx.chat?.type !== 'private') {

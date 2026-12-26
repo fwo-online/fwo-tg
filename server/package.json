@@ -10,6 +10,7 @@
     "reset-harks": "bun cli/resetHarks.ts",
     "reset-items": "bun cli/updateItems.ts",
     "add-items": "bun cli/addItems.ts",
+    "migrate": "bun cli/migrate.ts",
     "migrate-active": "bun cli/migrateActive.ts",
     "reset-abilities": "bun cli/resetAbilities.ts",
     "lint": "biome lint",

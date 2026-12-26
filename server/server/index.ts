@@ -21,6 +21,7 @@ const origin = [process.env.APP_URL].filter(isString);
 export const app = new Hono()
   .use(logger())
   .use(cors({ origin }))
+  .get('/health', (c) => c.json({ ok: true }))
   .route('/character', character)
   .route('/inventory', inventory)
   .route('/shop', shop)

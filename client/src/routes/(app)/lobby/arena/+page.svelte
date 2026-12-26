@@ -2,6 +2,7 @@
   import { openTelegramLink } from "@tma.js/sdk-svelte";
   import Button from "$lib/components/Button.svelte";
   import Card from "$lib/components/Card.svelte";
+  import { getRuntimeEnv } from "$lib/config";
   import LobbyList from "$lib/lobby/components/LobbyList.svelte";
   import { useLobbyQueue } from "$lib/lobby/useLobbyQueue.svelte";
   import { onSocket } from "$lib/utils/on-socket";
@@ -16,7 +17,7 @@
 
   const openChannelLink = () => {
     openTelegramLink(
-      import.meta.env.VITE_CHANNEL_URL || "https://t.me/fwoarena",
+      getRuntimeEnv("VITE_CHANNEL_URL") || "https://t.me/fwoarena",
     );
   };
 </script>

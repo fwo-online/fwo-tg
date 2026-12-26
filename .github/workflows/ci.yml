@@ -1,0 +1,220 @@
+name: CI & Test Deploy
+
+on:
+  pull_request:
+    branches:
+      - master
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Existing image tag to deploy/rollback to test (e.g. sha-a1b2c3d). Leave empty to build and deploy current master."
+        required: false
+        default: ""
+        type: string
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.ref) || 'ci-master-test' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.event_name != 'workflow_dispatch' || inputs.image_tag == ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Lint (Biome)
+        run: bun run lint
+      - name: Run tests
+        run: bun run test
+        env:
+          NODE_ENV: test
+
+  buildImages:
+    needs: check
+    if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.image_tag == ''))
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: backend
+            dockerfile: ./containers/Dockerfile.backend
+            image: ghcr.io/cathd/fwo-backend
+            build_args: BUILD_SHA=${{ github.sha }}
+          - name: frontend
+            dockerfile: ./containers/Dockerfile.frontend
+            image: ghcr.io/cathd/fwo-ui
+            build_args: ""
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Compute image tags
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          set -euo pipefail
+          short_sha="${GITHUB_SHA::7}"
+          image_tag="sha-${short_sha}"
+          is_head="true"
+          if [ "${EVENT_NAME}" = "push" ]; then
+            latest_sha=$(git ls-remote origin refs/heads/master | awk '{print $1}')
+            if [ "${GITHUB_SHA}" != "${latest_sha}" ]; then
+              is_head="false"
+              echo "::notice::Skipping :latest tag push for stale push re-run (${GITHUB_SHA} != ${latest_sha})"
+            fi
+          fi
+          {
+            echo "tags<<EOF"
+            echo "${IMAGE}:${image_tag}"
+            if [ "${is_head}" = "true" ]; then
+              echo "${IMAGE}:latest"
+            fi
+            echo "EOF"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: catHD
+          password: ${{ secrets.GHCR_TOKEN || secrets.ghcr_token }}
+
+      - name: Build and push ${{ matrix.name }}
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: ${{ matrix.build_args }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+  deployTest:
+    needs: [check, buildImages]
+    environment: test
+    if: >-
+      always() && !cancelled() && github.ref == 'refs/heads/master' && (
+        (github.event_name == 'push' && needs.buildImages.result == 'success') ||
+        (github.event_name == 'workflow_dispatch' && inputs.image_tag != '' && needs.check.result == 'skipped' && needs.buildImages.result == 'skipped') ||
+        (github.event_name == 'workflow_dispatch' && inputs.image_tag == '' && needs.buildImages.result == 'success')
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Resolve image tag and check HEAD
+        id: target
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.image_tag }}
+        run: |
+          set -euo pipefail
+          image_tag="${INPUT_TAG:-sha-${GITHUB_SHA::7}}"
+          if [[ ! "${image_tag}" =~ ^sha-[0-9a-f]{7,40}$ ]]; then
+            echo "Invalid image_tag: ${image_tag}" >&2
+            exit 1
+          fi
+          should_deploy="true"
+          if [ "${EVENT_NAME}" = "push" ]; then
+            latest_sha=$(git ls-remote origin refs/heads/master | awk '{print $1}')
+            if [ "${GITHUB_SHA}" != "${latest_sha}" ]; then
+              should_deploy="false"
+              echo "::notice::Skipping test deploy for stale push re-run (${GITHUB_SHA} != ${latest_sha})"
+            fi
+          fi
+          commit_subject=$(git show -s --format=%s HEAD)
+          echo "image_tag=${image_tag}" >> "${GITHUB_OUTPUT}"
+          echo "should_deploy=${should_deploy}" >> "${GITHUB_OUTPUT}"
+          {
+            echo "commit_subject<<EOF"
+            echo "${commit_subject}"
+            echo "EOF"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Deploy to test via SSH
+        if: steps.target.outputs.should_deploy == 'true'
+        env:
+          IMAGE_TAG: ${{ steps.target.outputs.image_tag }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_PORT: ${{ secrets.SSH_PORT || vars.SSH_PORT || '22' }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH || vars.DEPLOY_PATH || '/opt/fwo-test' }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN || secrets.ghcr_token }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SSH_HOST}" ] || [ -z "${SSH_USER}" ] || [ -z "${SSH_KEY}" ]; then
+            echo "Missing required SSH secrets (SSH_HOST, SSH_USER, SSH_KEY) in 'test' environment" >&2
+            exit 1
+          fi
+          if [[ ! "${DEPLOY_PATH}" =~ ^/[a-zA-Z0-9._/-]+$ ]]; then
+            echo "Invalid DEPLOY_PATH: ${DEPLOY_PATH}" >&2
+            exit 1
+          fi
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "${SSH_KEY}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          trap 'rm -f ~/.ssh/id_deploy' EXIT
+
+          SSH_OPTS=(-i ~/.ssh/id_deploy -p "${SSH_PORT}" -o StrictHostKeyChecking=accept-new -o BatchMode=yes)
+          SCP_OPTS=(-i ~/.ssh/id_deploy -P "${SSH_PORT}" -o StrictHostKeyChecking=accept-new -o BatchMode=yes)
+
+          printf '%s' "${GHCR_TOKEN}" | ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" \
+            "docker login ghcr.io -u catHD --password-stdin"
+          scp "${SCP_OPTS[@]}" docker-compose.deploy.yml "${SSH_USER}@${SSH_HOST}:${DEPLOY_PATH}/docker-compose.yml"
+          ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" \
+            "IMAGE_TAG='${IMAGE_TAG}' DEPLOY_PATH='${DEPLOY_PATH}' DEPLOY_ENV='test' bash -s" \
+            < scripts/deploy-remote.sh
+
+      - name: Send Telegram prod promotion button
+        if: steps.target.outputs.should_deploy == 'true'
+        env:
+          IMAGE_TAG: ${{ steps.target.outputs.image_tag }}
+          COMMIT_SUBJECT: ${{ steps.target.outputs.commit_subject }}
+          TG_DEPLOY_BOT_TOKEN: ${{ secrets.TG_DEPLOY_BOT_TOKEN }}
+          TG_DEPLOY_CHAT_ID: ${{ secrets.TG_DEPLOY_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TG_DEPLOY_BOT_TOKEN}" ] || [ -z "${TG_DEPLOY_CHAT_ID}" ]; then
+            echo "::notice::TG_DEPLOY_BOT_TOKEN or TG_DEPLOY_CHAT_ID is not set; skipping Telegram notification"
+            exit 0
+          fi
+          text=$(printf '✅ Выкачено на test: %s\n%s\n%s' "${IMAGE_TAG}" "${COMMIT_SUBJECT}" "${RUN_URL}")
+          payload=$(jq -n \
+            --arg chat_id "${TG_DEPLOY_CHAT_ID}" \
+            --arg text "${text}" \
+            --arg btn_text "🚀 Выкатить в prod (${IMAGE_TAG})" \
+            --arg cb_data "deploy:ask:${IMAGE_TAG}" \
+            '{
+              chat_id: $chat_id,
+              text: $text,
+              disable_web_page_preview: true,
+              reply_markup: {
+                inline_keyboard: [[{ text: $btn_text, callback_data: $cb_data }]]
+              }
+            }')
+          curl -fsS -X POST "https://api.telegram.org/bot${TG_DEPLOY_BOT_TOKEN}/sendMessage" \
+            -H "Content-Type: application/json" \
+            -d "${payload}" > /dev/null
