@@ -20,7 +20,10 @@ server/utils/testUtils.ts
 server/assets/market.jpg
 
 docker-compose.yml
+docker-compose.deploy.yml
 containers
+!containers/40-fwo-config.sh
+scripts
 .tg-token
 .env
 .env.*

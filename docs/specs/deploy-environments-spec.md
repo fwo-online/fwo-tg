@@ -12,7 +12,7 @@
 Цель спецификации — организовать простой, воспроизводимый и удобный (в том числе с телефона) процесс доставки изменений:
 
 1. **Build Once, Deploy Everywhere** — образы `fwo-backend` и `fwo-ui` собираются один раз с неизменяемым тегом коммита (`sha-<short>`), одной matrix-джобой с кэшированием слоёв.
-2. **Автодеплой на `test` без очередей** — после прохождения CI (`lint`, `types`, `test`) и сборки образов новая версия автоматически выкатывается на `test` вместе с миграциями. Пуши в `master` никогда не встают на паузу ожидания.
+2. **Автодеплой на `test` без очередей** — после прохождения CI (`lint`, `test`) и сборки образов новая версия автоматически выкатывается на `test` вместе с миграциями. Пуши в `master` никогда не встают на паузу ожидания.
 3. **Продвижение на `prod` кнопкой в Telegram** — после успешного деплоя на `test` CI присылает админу в личку Telegram сообщение с inline-кнопкой. После двухшагового подтверждения `prod`-бот вызывает `workflow_dispatch` отдельного workflow `deploy-prod.yml`, и **тот же самый образ** (`sha-<short>`) выкатывается на `prod`.
 4. **Автоматические идемпотентные миграции БД** — миграции выполняются до переключения контейнеров приложения; при ошибке миграции деплой прерывается, а старая версия остаётся работать.
 5. **Безопасность прод-данных** — перед применением миграций на `prod` автоматически создаётся бэкап MongoDB (`mongodump`) с ротацией.
@@ -34,7 +34,7 @@
 ```mermaid
 flowchart TD
     subgraph CI ["ci.yml (pull_request / push в master / workflow_dispatch)"]
-        A["pull_request или push в master"] --> B["check: lint + types + test"]
+        A["pull_request или push в master"] --> B["check: lint + test"]
         B -->|только push в master| C["buildImages: matrix backend + frontend (sha-XXXXXXX)"]
         C --> D["deployTest (environment: test)"]
         D --> E["Уведомление админу в Telegram с кнопкой prod"]
@@ -60,7 +60,7 @@ flowchart TD
 
 | Workflow | Событие | Что выполняется |
 |---|---|---|
-| `.github/workflows/ci.yml` | `pull_request` в `master` | Только `check` (`bun run lint`, `bun run types`, `bun run test`). **Docker-образы на PR не собираются и не пушатся.** |
+| `.github/workflows/ci.yml` | `pull_request` в `master` | Только `check` (`bun run lint`, `bun run test`). **Docker-образы на PR не собираются и не пушатся.** |
 | `.github/workflows/ci.yml` | `push` в `master` | `check` → `buildImages` (matrix `backend`, `frontend`, теги `sha-<short>` и `latest`) → `deployTest` → отправка уведомления с кнопкой в Telegram. |
 | `.github/workflows/ci.yml` | `workflow_dispatch` (опц. `image_tag`) | Ручная выкатка/откат указанного тега на `test` (если `image_tag` передан, `check` и `buildImages` пропускаются, а `deployTest` запускается через явную проверку `always() && !cancelled()` + статусов `needs`). |
 | `.github/workflows/deploy-prod.yml` | `workflow_dispatch` (`image_tag`) | Валидация формата `image_tag` → деплой указанного образа на `prod` (бэкап → `pull` → миграции → `up -d` → проверка) → отчёт в Telegram (`if: always()`). |

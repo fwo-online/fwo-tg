@@ -1,0 +1,58 @@
+volumes:
+  db:
+    driver: local
+
+services:
+  ui:
+    image: ghcr.io/cathd/fwo-ui:${IMAGE_TAG:?IMAGE_TAG is required}
+    restart: always
+    ports:
+      - 127.0.0.1:${UI_PORT:-8080}:80
+    environment:
+      VITE_API_URL: ${VITE_API_URL:-}
+      VITE_CHANNEL_URL: ${VITE_CHANNEL_URL:-}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  server:
+    image: ghcr.io/cathd/fwo-backend:${IMAGE_TAG:?IMAGE_TAG is required}
+    restart: always
+    ports:
+      - 127.0.0.1:${SERVER_PORT:-3000}:3000
+    env_file:
+      - .env
+    depends_on:
+      db:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  db:
+    image: mongo:8.0
+    mem_limit: 512m
+    restart: always
+    command: ["mongod", "--replSet", "rs0"]
+    volumes:
+      - db:/data/db
+    healthcheck:
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - "quit(rs.hello().isWritablePrimary ? 0 : 1)"
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

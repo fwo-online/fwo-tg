@@ -20,3 +20,5 @@ RUN bun run build
 
 FROM nginx:stable-alpine-slim
 COPY --from=builder /fwo/client/build /usr/share/nginx/html/
+COPY containers/40-fwo-config.sh /docker-entrypoint.d/40-fwo-config.sh
+RUN chmod +x /docker-entrypoint.d/40-fwo-config.sh
