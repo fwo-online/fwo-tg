@@ -76,7 +76,7 @@
 | 🎯 Орлиный глаз (`eagleEye`) | `range` | Снижает шанс промаха (`miss`) при стрельбе из лука/арбалета. Замена скучному `rangeWeapon` mastery. |
 | 🩸 Рассечение (`lacerate`) | `cut`, `thrust` | Шанс наложить `bleeding` при физической атаке режущим/колющим оружием. |
 
-Обе способности не принадлежат ни одной ветке (`branch`/`branches` не заданы), физически размещаются в `server/arena/weaponMastery/` и скрыты из каталога покупки (`hiddenFromCatalog`, см. раздел 6).
+Обе способности не принадлежат ни одной ветке (`branches` не задан/пуст), физически размещаются в `server/arena/weaponMastery/` и скрыты из каталога покупки (`hiddenFromCatalog`, см. раздел 6).
 
 ---
 
@@ -114,7 +114,15 @@
 
 Правила:
 
-- У каждой способности — не более одной ветки. Поле `branches` в конструкторах можно не удалять (минимальный дифф), но ни один навык больше не использует несколько веток.
+- У каждой способности — не более одной ветки. Единственный источник привязки — массив `branches`: для ветвевой способности это ровно один элемент (`branches: ['guardian']`), для оружейной пассивки массив не задан/пуст.
+- **Единое поле `branch` удаляется везде без обратной совместимости.** Не оставляем алиас и не делаем фолбэк `branches ?? (branch ? [branch] : [])`:
+  - убрать `branch?: BranchKey` и нормализацию из `server/arena/Constuructors/SkillConstructor.ts` и `PassiveSkillConstructor.ts`;
+  - убрать `branch` из shared-типов (`shared/actions/index.ts`, `shared/actions/branches.ts`);
+  - убрать `branch` из сериализации (`SkillService.toObject`, `PassiveSkillService.toObject`);
+  - во всех определениях навыков/пассивок убрать строку `branch: ...`, оставив только `branches: ['...']`;
+  - хелперы `isInBranch`, `getAbilityBranches`, `hasSelectedBranchForProf` читают только `branches`.
+- Клиент переводится на `branches` синхронно с сервером (контракт меняется сразу, без периода совместимости).
+- `branches.length > 1` запрещён (гибриды); отсутствие/пустой `branches` = способность без ветки.
 - Понятие «гибридных способностей» убирается из документации (секция 5.3 `warrior-archer-skills.md`) и из `shared/actions/branches.ts` (описания веток).
 - `MAX_BRANCHES = 2` (выбор до двух веток персонажем) **не меняется** — это отдельная механика.
 - В клиенте отображение гибрида (`branches.length > 1` в `AbilityCard.svelte`) становится мёртвым — допускается убрать как опциональную чистку.
@@ -128,7 +136,7 @@
 ### 6.1. `eagleEye`
 
 - **Механика не меняется:** `CounterEvasionSkill`, `weaponTypes: ['range']`, `affectedActionTypes: ['miss']`, `chance: [60, 75, 90]`, снижает вероятность промаха.
-- Убрать `branch: 'marksman'` и `branches: ['marksman']`.
+- Убрать привязку к ветке полностью: `branches` не задаётся (`branch` уже удалён, см. раздел 5).
 - `profList: { l: 1 }` и `bonusCost: [10, 20, 30]` сохраняются: прямой `POST /passiveSkill/eagleEye` продолжает работать до внедрения автопрогресса оружейного мастерства.
 - Скрывается из каталога покупки (`hiddenFromCatalog`).
 - Концептуально заменяет `rangeWeapon` mastery; сами legacy-записи `*Weapon` в этом PR не удаляются (их переработка — по существующему TODO).
@@ -137,7 +145,7 @@
 ### 6.2. `lacerate`
 
 - **Механика сохраняется:** `weaponTypes` по доке приводятся к `['cut', 'thrust']` (сейчас в коде только `['cut']`), `actionTypes: ['phys']`, `chance: [15, 20, 30]`, `effect: [100, 100, 100]`, `bonusCost: []`, накладывает `bleeding` (эффект сохраняется).
-- Ветки нет (уже нет в коде; в документации убрать привязку `duelist`).
+- Ветки нет (`branches` не задаётся; в документации убрать привязку `duelist`).
 - Не покупается за бонусы (`bonusCost: []`); выдаётся монстрам как раньше. В перспективе встраивается в автопрогресс оружейных пассивок.
 
 ---
@@ -182,11 +190,21 @@
 **Сервисы/метаданные:**
 
 - `server/arena/PassiveSkillService.ts` — добавить `'eagleEye'`, `'lacerate'` в `hiddenFromCatalog`.
-- `server/arena/skills/disarm.ts` — `branches: ['duelist']`.
-- `server/arena/passiveSkills/huntersMark.ts` — `branches: ['marksman']`.
-- `server/arena/passiveSkills/sweepingBlow.ts` — добавить `branch: 'berserker'`, `branches: ['berserker']` (сейчас без ветки).
-- `eagleEye` — убрать `branch`/`branches`.
-- Запланированные `shieldBash`, `bloodthirst`, `weightyArgument`, `riposte` (при их появлении) должны иметь ветки `guardian`, `berserker`, `guardian`, `duelist` соответственно.
+- `server/arena/skills/disarm.ts` — `branches: ['duelist']` (убрать `branch`).
+- `server/arena/passiveSkills/huntersMark.ts` — `branches: ['marksman']` (убрать `branch`).
+- `server/arena/passiveSkills/sweepingBlow.ts` — добавить `branches: ['berserker']` (сейчас без ветки).
+- `eagleEye` и `lacerate` — ветки убрать полностью (`branches` не задаётся).
+- Запланированные `shieldBash`, `bloodthirst`, `weightyArgument`, `riposte` (при их появлении) должны иметь `branches: ['guardian']`, `['berserker']`, `['guardian']`, `['duelist']` соответственно.
+
+**Удаление `branch` (без обратной совместимости):**
+
+- `server/arena/Constuructors/SkillConstructor.ts` — убрать `branch` из `SkillArgs`/класса и нормализацию `params.branches ?? (params.branch ? [params.branch] : [])`; оставить `this.branches = params.branches ?? []`.
+- `server/arena/Constuructors/PassiveSkillConstructor.ts` — то же самое.
+- `server/arena/SkillService.ts` — убрать `branch: skill.branch` из `toObject`.
+- `server/arena/PassiveSkillService.ts` — убрать `branch: passiveSkill.branch` из `toObject`.
+- Все определения в `server/arena/skills/*`, `server/arena/passiveSkills/*`, `server/arena/weaponMastery/*` — убрать `branch: ...`, оставить `branches: [...]` там, где ветка есть.
+- `shared/actions/index.ts` — убрать `branch?: BranchKey` из типа способности; оставить только `branches`.
+- `shared/actions/branches.ts` — убрать `branch` из `isInBranch`, `getAbilityBranches`, `hasSelectedBranchForProf` и их фолбэков; читать только `branches`.
 
 **Тесты обновить:**
 
@@ -197,9 +215,9 @@
 - `server/arena/AbilityTreeService.test.ts` — убрать/обновить тест про гибридные пассивки в нескольких ветках; убедиться, что дерево отдаёт по 2 актива + 1 пассивку на ветку.
 - Снапшоты списков/дерева — перегенерировать.
 
-### 8.2. Shared (`shared/actions/branches.ts`)
+### 8.2. Shared (`shared/actions/*`)
 
-Обновить описания веток (убрать удалённые механики/гибриды):
+Обновить описания веток в `shared/actions/branches.ts` (убрать удалённые механики/гибриды):
 
 - `marksman`: «Прицельные выстрелы, пробитие брони и щитов и метка охотника»
 - `barrage`: «Залпы стрел, стихийный огонь и боевой кураж»
@@ -208,7 +226,9 @@
 - `berserker`: «Сокрушительный урон, ярость, кливы и вампиризм»
 - `guardian`: «Щиты, оглушение и контузия врага»
 
-`MAX_BRANCHES`, `getBranchesByProf`, `getAbilityBranches`, `isInBranch` — без изменений.
+- `shared/actions/index.ts` — убрать поле `branch?: BranchKey`; единственное поле привязки — `branches?: BranchKey[]`.
+- `shared/actions/branches.ts` — `isInBranch`, `getAbilityBranches`, `hasSelectedBranchForProf` работают только с `branches` (без ветки `branch` и без обратной совместимости).
+- `MAX_BRANCHES = 2` и `getBranchesByProf` — без изменений.
 
 ### 8.3. Client
 
@@ -220,7 +240,7 @@
 
 В PR реализации обновить:
 
-- `docs/agents/warrior-archer-skills.md` — удалить описания удалённых способностей, перевести `eagleEye`/`lacerate` в оружейные пассивки, обновить счёт «2 актива + 1 пассивка», убрать гибриды (секция 5.3), обновить таблицы веток/каталога, синхронизировать статусы (что уже в коде).
+- `docs/agents/warrior-archer-skills.md` — удалить описания удалённых способностей, перевести `eagleEye`/`lacerate` в оружейные пассивки, обновить счёт «2 актива + 1 пассивка», убрать гибриды (секция 5.3), обновить таблицы веток/каталога, синхронизировать статусы (что уже в коде); все упоминания поля `branch` и массивов `branches` из >1 элемента привести к единому `branches`.
 - `docs/agents/effects-system.md` — упоминания `eagleEye` (~214) и пример переприменения long-effect на `cripplingShot` (~274–292) заменить на `fireArrow`.
 - `docs/specs/action-context-options-spec.md` — примеры с `poisonArrow` (~282, 330–343) заменить на `fireArrow`/`huntersMark`.
 - `docs/agents/subclasses.md` — при необходимости поправить исторические упоминания (~80, 105).
@@ -249,7 +269,7 @@
 1. Удалить файлы способностей и их тесты/снапшоты; обновить `skills/index.ts`, `passiveSkills/index.ts`.
 2. Убрать стадии `help`, `cripplingShot`, `poisonArrow` из `server/arena/config.ts`.
 3. Перенести `eagleEye` и `lacerate` в `weaponMastery/`, добавить в `weaponMastery/index.ts` и `hiddenFromCatalog`; убрать ветки у `eagleEye`.
-4. Обновить метаданные веток: `disarm`, `huntersMark`, `sweepingBlow`; описания в `shared/actions/branches.ts`.
+4. Удалить поле `branch` из конструкторов, shared-типов, сериализаторов и всех определений способностей; перевести хелперы и клиент только на `branches`. Обновить `branches` у `disarm`, `huntersMark`, `sweepingBlow`; описания в `shared/actions/branches.ts`.
 5. Обновить затронутые тесты (`PassiveSkillService.test.ts`, `SkillService.test.ts`, `AbilityTreeService.test.ts`, `handsHeal.test.ts`, `TowerService.test.ts`, снапшоты).
 6. Добавить идемпотентную миграцию возврата бонусов/чистки удалённых id.
 7. Обновить документацию (`docs/agents/*`, `docs/specs/*`).
@@ -272,7 +292,7 @@
 - `lacerate` и `eagleEye` — оружейные пассивки без ветки (в `weaponMastery/`), скрыты из каталога; механики на этом этапе не усложняются (`eagleEye` — снижение промаха; `lacerate` — `bleeding` по `cut`/`thrust`).
 - `huntersMark` остаётся пассивкой `marksman`.
 - `poison`/`burning` сохраняются, `poisonArrow` удаляется.
-- Гибриды убираются полностью.
+- Гибриды убираются полностью. Поле `branch` удаляется без обратной совместимости; единственный контракт привязки — `branches` (не более одного элемента; пустой/отсутствующий = без ветки).
 
 **Вне рамок этого PR:**
 
@@ -287,7 +307,8 @@
 
 - [ ] Каждая ветка Воина и Лучника содержит ровно 2 активных умения и 1 пассивку.
 - [ ] Удалены 10 перечисленных способностей (5 активных + 5 пассивных); `eagleEye` и `lacerate` сохранены как оружейные пассивки без ветки.
-- [ ] Гибридных способностей и множественных привязок к веткам не осталось.
+- [ ] Гибридных способностей и множественных привязок к веткам не осталось (`branches.length <= 1`).
+- [ ] Поле `branch` удалено из конструкторов, shared-типов, сериализации, определений способностей и хелперов; везде используется только `branches`, без фолбэков совместимости.
 - [ ] `poison`/`burning` и их стадии работают; `fireArrow` накладывает `burning`.
 - [ ] Тесты, typecheck и линтер зелёные; снапшоты обновлены.
 - [ ] Документация (агенты, спеки, `branches.ts`) синхронизирована с новым составом.
