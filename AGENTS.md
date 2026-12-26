@@ -52,7 +52,7 @@ fwo-tg/
 - **[Proposal: Кросс-архетипные гибриды и свитки](docs/specs/hybrid-cross-class-mechanics-proposal.md)** — механика свитков магии и боевых уловок при выборе чужого архетипа, разделение Мана vs Энергия
 - **[Внутриигровой справочник](docs/specs/in-game-help-spec.md)** — пользовательская документация в `docs/guide/*.md`, экран `#/help`, deep-link `/help` и правила возврата
 - **[Автопубликация changelog в Telegram](docs/specs/startup-changelog-announcement-spec.md)** — публикация короткого changelog при обновлении сервера, дедупликация в MongoDB и fallback для серверных изменений
-- **[Test & Prod окружения и CI/CD деплой](docs/specs/deploy-environments-spec.md)** — схема сборки образов (Build Once), автодеплой в `test`, промоушен в `prod` по аппруву в GitHub Environments, runtime-конфиг UI и автоматические миграции БД
+- **[Test & Prod окружения и CI/CD деплой](docs/specs/deploy-environments-spec.md)** — схема сборки образов (Build Once), упрощённые workflow (`ci.yml` + `deploy-prod.yml`), автодеплой в `test`, промоушен в `prod` кнопкой в Telegram, runtime-конфиг UI и автоматические миграции БД
 - **[Proposal: Расширение PvE, UX и удержания](docs/specs/pve-retention-ux-proposal.md)** — верхнеуровневый обзор идей для развития вылазок, Solo/Server PvE, ежедневного цикла и дорожная карта внедрения (Draft)
 
 ## Конвенции
