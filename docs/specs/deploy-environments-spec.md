@@ -36,7 +36,8 @@ flowchart TD
     subgraph CI ["ci.yml (pull_request / push в master)"]
         A["pull_request или push в master"] --> B["check: lint + types + test"]
         B -->|только push в master| C["buildImages: matrix backend + frontend (sha-XXXXXXX)"]
-        C --> D["deployTest (environment: test)"]
+        C --> C1["gateDeployTest: проверка HEAD master (без concurrency)"]
+        C1 -->|актуальный HEAD| D["deployTest (environment: test, concurrency: deploy-test)"]
         D --> E["Уведомление админу в Telegram с кнопкой prod"]
     end
 
@@ -61,7 +62,7 @@ flowchart TD
 | Workflow | Событие | Что выполняется |
 |---|---|---|
 | `.github/workflows/ci.yml` | `pull_request` в `master` | Только `check` (`bun run lint`, `bun run types`, `bun run test`). **Docker-образы на PR не собираются и не пушатся.** |
-| `.github/workflows/ci.yml` | `push` в `master` | `check` → `buildImages` (matrix `backend`, `frontend`, теги `sha-<short>` и `latest`) → `deployTest` → отправка уведомления с кнопкой в Telegram. |
+| `.github/workflows/ci.yml` | `push` в `master` | `check` → `buildImages` (matrix `backend`, `frontend`, теги `sha-<short>` и условный `latest`) → `gateDeployTest` (проверка актуальности `HEAD`) → `deployTest` → отправка уведомления с кнопкой в Telegram. |
 | `.github/workflows/ci.yml` | `workflow_dispatch` (опц. `image_tag`) | Ручная выкатка/откат указанного тега на `test` (если `image_tag` передан, `buildImages` пропускается). |
 | `.github/workflows/deploy-prod.yml` | `workflow_dispatch` (`image_tag`) | Валидация формата `image_tag` → деплой указанного образа на `prod` (бэкап → `pull` → миграции → `up -d` → проверка) → отчёт в Telegram (`if: always()`). |
 
@@ -75,10 +76,10 @@ flowchart TD
   - `ci.yml` / `deployTest`: `group: deploy-test`, `cancel-in-progress: false`.
   - `deploy-prod.yml` / `deployProd`: `group: deploy-prod`, `cancel-in-progress: false` (уже идущий прод-деплой с `mongodump` и миграциями никогда не прерывается).
   - Глобального `concurrency` на уровне workflow для `master` нет, пауз ожидания апрува нет — каждый коммит в `master` спокойно проходит CI и сборку.
-  - **Защита `test` от отката старым коммитом (out-of-order):** так как `check` и `buildImages` для разных пушей идут параллельно, коммит A может закончить сборку позже более нового коммита B. Чтобы A не перезаписал `test` поверх B, первый шаг `deployTest` (для `push` в `master`, кроме ручного `workflow_dispatch` с `image_tag`) сверяет `${GITHUB_SHA}` с актуальным `HEAD` ветки `master` (`git ls-remote origin refs/heads/master`). Если `master` уже ушёл вперёд, `deployTest` завершается с notice без изменений на `test` и без отправки устаревшей кнопки в Telegram.
+  - **Защита `test` от отката и вытеснения свежего коммита старым (out-of-order):** так как `check` и `buildImages` для разных пушей идут параллельно, старый коммит A может закончить сборку позже более нового коммита B. Если A попадёт в concurrency-группу `deploy-test`, он сможет вытеснить ожидающий B из очереди, а затем сам пропустит выкладку. Поэтому между `buildImages` и `deployTest` стоит лёгкий джоб `gateDeployTest` **без `concurrency: deploy-test`** (для `push` в `master`, кроме ручного `workflow_dispatch` с `image_tag`): он сверяет `${GITHUB_SHA}` с актуальным `HEAD` ветки `master` (`git ls-remote origin refs/heads/master`) и выставляет `should_deploy=true|false`. Если `master` уже ушёл вперёд, `deployTest` для A пропускается условием `if:` и **вообще не входит в concurrency-группу `deploy-test`**, поэтому не может вытеснить ожидающий B. Внутри самого `deployTest` проверка `HEAD` повторяется как дополнительная страховка (defense in depth).
   - **Ограничение очереди GitHub Actions (1 запущенный + 1 ожидающий):** в группе `concurrency` третья заявка отменяет вторую ожидающую до старта (её `if: always()` не выполнится).
-    - Для `deployTest` вытеснение промежуточного ожидающего коммита более новым — **штатное и желаемое поведение** (на `test` нужна актуальная вершина `master`).
-    - Для `deployProd` потеря подтверждённой выкладки недопустима: перед вызовом `workflow_dispatch` бот проверяет активные запуски `deploy-prod.yml` через GitHub API (`in_progress` / `queued` / `waiting`) и **отклоняет запуск нового деплоя**, пока текущий не завершится (подробнее в разделе 3).
+    - Для `deployTest` вытеснение промежуточного ожидающего коммита более новым — **штатное и желаемое поведение** (на `test` нужна актуальная вершина `master`), а устаревший коммит отсекается ещё в `gateDeployTest` до входа в очередь.
+    - Для `deployProd` бот сериализует все `deploy:run:*` запросы глобальным мьютексом, выдерживает короткий cooldown после `204 No Content` и проверяет активные запуски `deploy-prod.yml` через GitHub API (`in_progress` / `queued` / `waiting`) до `dispatches` (подробнее в разделе 3). Это исключает параллельные запуски со стороны Telegram-бота и существенно снижает риск вытеснения в очереди. Прямой ручной `workflow_dispatch` (GitHub UI / `gh`) обходит проверку бота, поэтому при ручном запуске/откате админ предварительно проверяет отсутствие активного `deploy-prod` run в Actions (уже запущенный прод-деплой при этом защищён `cancel-in-progress: false`).
 
 ### Удаление лишних workflow
 
@@ -119,11 +120,12 @@ flowchart TD
      - `✅ Да, выкатить <tag>` (`deploy:run:<tag>`)
      - `❌ Отмена` (`deploy:cancel:<tag>`)
    - `deploy:cancel:<tag>` — возвращает исходную кнопку `🚀 Выкатить в prod (<tag>)`, чтобы релиз можно было выкатить позже.
-   - `deploy:run:<tag>` — ставит in-memory lock на время запроса, проверяет, нет ли уже активного/ожидающего запуска `deploy-prod.yml` через:
+   - `deploy:run:<tag>` — захватывает **глобальный in-memory мьютекс** (`deployDispatchInFlight`, общий для всех сообщений и админов, чтобы два подтверждения из разных сообщений не могли пройти проверку параллельно) и проверяет короткий post-dispatch cooldown (~15 сек после предыдущего успешного `204`, закрывающий окно до появления нового run в GitHub API). Если мьютекс занят или действует cooldown — бот сразу отвечает `⏳ Запуск прод-деплоя уже обрабатывается, попробуйте через несколько секунд` и оставляет кнопку.
+   - Далее бот проверяет, нет ли уже активного/ожидающего запуска `deploy-prod.yml` через:
      ```http
      GET https://api.github.com/repos/<GITHUB_DEPLOY_REPO>/actions/workflows/deploy-prod.yml/runs?per_page=5
      ```
-     Если найден run со статусом `in_progress`, `queued` или `waiting` — бот **не вызывает dispatch**, оставляет кнопку и отвечает админу: `⚠️ Уже выполняется деплой на prod (<html_url>). Дождитесь завершения.` Это исключает вытеснение подтверждённого прод-деплоя в очереди GitHub Actions.
+     Если найден run со статусом `in_progress`, `queued` или `waiting` — бот **не вызывает dispatch**, оставляет кнопку и отвечает админу: `⚠️ Уже выполняется деплой на prod (<html_url>). Дождитесь завершения.` Это исключает параллельные запуски со стороны Telegram-бота и снижает риск вытеснения ожидающего прод-деплоя в очереди GitHub Actions (ручной `workflow_dispatch` из GitHub UI/CLI обходит бота).
    - Если активных запусков нет — бот убирает клавиатуру и вызывает GitHub REST API через встроенный `fetch`:
      ```http
      POST https://api.github.com/repos/<GITHUB_DEPLOY_REPO>/actions/workflows/deploy-prod.yml/dispatches
@@ -151,7 +153,7 @@ flowchart TD
 2. **Fail-closed инициализация:** если `DEPLOY_ADMIN_IDS` или `GITHUB_DEPLOY_TOKEN` не заданы/пусты, обработчик отклоняет любые `deploy:*` callback-запросы (на `test` и локально фича отключена).
 3. **Серверная проверка `ctx.from.id`:** Telegram подставляет `from.id` на стороне своих серверов — клиент подделать его не может. Обработчик сверяет числовой `ctx.from.id` со списком `DEPLOY_ADMIN_IDS` (проверка строго по числовому ID, **не по `@username`**) и проверяет `ctx.chat?.type === 'private'`. Посторонним отдаётся `answerCallbackQuery({ text: 'Нет доступа', show_alert: true })` с записью предупреждения в лог.
 4. **Валидация `image_tag`:** строгий regex `^sha-[0-9a-f]{7,40}$` проверяется и в боте до вызова API, и повторно в первом шаге `deploy-prod.yml`.
-5. **Защита от двойного нажатия / гонок:** in-memory блокировка (`inFlight` Set по `chatId:messageId`) с гарантированной очисткой в `finally`, плюс снятие клавиатуры до отправки запроса.
+5. **Защита от двойного нажатия / гонок:** глобальный in-memory мьютекс (`deployDispatchInFlight`) с гарантированной очисткой в `finally` + короткий post-dispatch cooldown (~15 сек) + снятие клавиатуры перед отправкой `dispatches`.
 6. **Минимальные права токена (`GITHUB_DEPLOY_TOKEN`):** используется **Fine-grained Personal Access Token**, ограниченный:
    - одним репозиторием (`fwo-online/fwo-tg`);
    - одним правом: `Actions: Read and write` (без `Contents`, `Secrets`, `Administration`).
@@ -283,7 +285,7 @@ flowchart TD
 
 1. **Валидация `IMAGE_TAG` и проверка актуальности (для автодеплоя `test`):**
    - проверка `[[ "${IMAGE_TAG}" =~ ^sha-[0-9a-f]{7,40}$ ]]` до любых SSH-команд;
-   - *(только `deployTest` при `push` в `master`, не для ручного `workflow_dispatch`)* сверка `${GITHUB_SHA}` с `git ls-remote origin refs/heads/master` — если в `master` уже есть более новый коммит, шаг завершается успешно без деплоя и без отправки уведомления в Telegram.
+   - *(только `deployTest` при `push` в `master`, не для ручного `workflow_dispatch`)* предварительная проверка в `gateDeployTest` до входа в `concurrency: deploy-test` и повторная сверка `${GITHUB_SHA}` с `git ls-remote origin refs/heads/master` в начале `deployTest` — если в `master` уже есть более новый коммит, старый коммит пропускает выкладку и не отправляет уведомление в Telegram.
 2. **Авторизация в GHCR** (`docker login ghcr.io`).
 3. **Обновление `docker-compose.yml`** (копируется актуальный `docker-compose.deploy.yml` из репозитория) и экспорт `export IMAGE_TAG="<tag>"` в текущей оболочке скрипта (`.env.release` обновляется только после успешного запуска новых контейнеров).
 4. **Загрузка образов:** `docker compose --env-file .env pull` (если указанного тега нет в GHCR — деплой падает на этом шаге до любых изменений на сервере).
