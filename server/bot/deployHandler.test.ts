@@ -363,4 +363,57 @@ describe('createDeployCallbackHandler', () => {
     await handler(retry.ctx);
     expect(retry.replies[0]).toContain('HTTP 500');
   });
+
+  it('does not restore button or report GitHub failure when Telegram fails after 204 dispatch', async () => {
+    const { logger } = createSilentLogger();
+    const calls: string[] = [];
+    let currentTime = 50_000;
+
+    const fetchMock = (async (input: string | URL | Request, init?: RequestInit) => {
+      calls.push(typeof input === 'string' ? input : input.toString());
+      if (init?.method === 'GET') {
+        return new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 });
+      }
+      return new Response(null, { status: 204 });
+    }) as typeof fetch;
+
+    const handler = createDeployCallbackHandler({
+      getConfig: () => validConfig,
+      fetchImpl: fetchMock,
+      now: () => currentTime,
+      cooldownMs: 15_000,
+      logger,
+    });
+
+    const mock = createMockContext({
+      data: 'deploy:run:sha-a1b2c3d',
+      userId: 123456,
+      chatType: 'private',
+      messageText: '✅ Выкачено на test: sha-a1b2c3d',
+    });
+    mock.ctx.answerCallbackQuery = async () => {
+      throw new Error('query is too old');
+    };
+    mock.ctx.editMessageText = async () => {
+      throw new Error('message not modified');
+    };
+
+    await handler(mock.ctx);
+
+    // Keyboard was cleared before dispatch and NOT restored after 204
+    expect(mock.markupEdits).toEqual([undefined]);
+    // Fallback status reply sent, NO false GitHub API error reported
+    expect(mock.replies).toEqual(['⏳ Деплой sha-a1b2c3d поставлен в запуск в GitHub Actions']);
+
+    // Cooldown is still active after 204
+    currentTime += 5_000;
+    const second = createMockContext({
+      data: 'deploy:run:sha-b2c3d4e',
+      userId: 123456,
+      chatType: 'private',
+    });
+    await handler(second.ctx);
+    expect(calls).toHaveLength(2);
+    expect(second.answers[0]?.show_alert).toBe(true);
+  });
 });

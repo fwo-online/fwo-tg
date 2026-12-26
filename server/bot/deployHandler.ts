@@ -255,10 +255,28 @@ export function createDeployCallbackHandler(options: DeployHandlerOptions = {}) 
           } else {
             await ctx.reply(statusLine);
           }
-        } catch {
-          await ctx.reply(statusLine);
+        } catch (editError) {
+          logger.warn(
+            `Failed to update deploy message after dispatch for ${imageTag}:`,
+            editError instanceof Error ? editError.message : String(editError),
+          );
+          try {
+            await ctx.reply(statusLine);
+          } catch (replyError) {
+            logger.warn(
+              `Failed to send fallback deploy reply for ${imageTag}:`,
+              replyError instanceof Error ? replyError.message : String(replyError),
+            );
+          }
         }
-        await ctx.answerCallbackQuery({ text: `Деплой ${imageTag} запущен` });
+        try {
+          await ctx.answerCallbackQuery({ text: `Деплой ${imageTag} запущен` });
+        } catch (callbackError) {
+          logger.warn(
+            `Failed to answer callback query after dispatch for ${imageTag}:`,
+            callbackError instanceof Error ? callbackError.message : String(callbackError),
+          );
+        }
         return;
       }
 
