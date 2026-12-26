@@ -42,6 +42,9 @@ jobs:
   buildImages:
     needs: check
     if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.image_tag == ''))
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-latest
     strategy:
       fail-fast: true
@@ -49,11 +52,11 @@ jobs:
         include:
           - name: backend
             dockerfile: ./containers/Dockerfile.backend
-            image: ghcr.io/cathd/fwo-backend
+            image: ghcr.io/fwo-online/fwo-tg/backend
             build_args: BUILD_SHA=${{ github.sha }}
           - name: frontend
             dockerfile: ./containers/Dockerfile.frontend
-            image: ghcr.io/cathd/fwo-ui
+            image: ghcr.io/fwo-online/fwo-tg/ui
             build_args: ""
     steps:
       - uses: actions/checkout@v4
@@ -90,8 +93,8 @@ jobs:
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
-          username: catHD
-          password: ${{ secrets.GHCR_TOKEN || secrets.ghcr_token }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Check immutable tag does not already exist
         id: exists
@@ -120,6 +123,7 @@ jobs:
           file: ${{ matrix.dockerfile }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           build-args: ${{ matrix.build_args }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
@@ -127,6 +131,9 @@ jobs:
   deployTest:
     needs: [check, buildImages]
     environment: test
+    permissions:
+      contents: read
+      packages: read
     if: >-
       always() && !cancelled() && github.ref == 'refs/heads/master' && (
         (github.event_name == 'push' && needs.buildImages.result == 'success') ||
@@ -184,7 +191,7 @@ jobs:
           SSH_KEY: ${{ secrets.SSH_KEY }}
           SSH_PORT: ${{ secrets.SSH_PORT || vars.SSH_PORT || '22' }}
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH || vars.DEPLOY_PATH || '/opt/fwo-test' }}
-          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN || secrets.ghcr_token }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           if [ -z "${SSH_HOST}" ] || [ -z "${SSH_USER}" ] || [ -z "${SSH_KEY}" ]; then
@@ -202,11 +209,9 @@ jobs:
           trap 'rm -f ~/.ssh/id_deploy' EXIT
 
           SSH_OPTS=(-i ~/.ssh/id_deploy -p "${SSH_PORT}" -o StrictHostKeyChecking=accept-new -o BatchMode=yes)
-          SCP_OPTS=(-i ~/.ssh/id_deploy -P "${SSH_PORT}" -o StrictHostKeyChecking=accept-new -o BatchMode=yes)
 
           printf '%s' "${GHCR_TOKEN}" | ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" \
-            "docker login ghcr.io -u catHD --password-stdin"
-          scp "${SCP_OPTS[@]}" docker-compose.deploy.yml "${SSH_USER}@${SSH_HOST}:${DEPLOY_PATH}/docker-compose.yml"
+            "docker login ghcr.io -u fwo-online --password-stdin"
           ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" \
             "IMAGE_TAG='${IMAGE_TAG}' DEPLOY_PATH='${DEPLOY_PATH}' DEPLOY_ENV='test' bash -s" \
             < scripts/deploy-remote.sh

@@ -10,12 +10,18 @@
    sudo mkdir -p /opt/fwo-test /opt/fwo-prod/backups
    sudo chown -R <deploy-user>:<deploy-user> /opt/fwo-test /opt/fwo-prod
    ```
-3. Скопировать `.env.deploy.example` в `/opt/fwo-test/.env` и `/opt/fwo-prod/.env` и заполнить значения:
-   - `test`: `COMPOSE_PROJECT_NAME=fwo-test`, `UI_PORT=8081`, `SERVER_PORT=3001`, отдельные test-бот и test-чат (`BOT_TOKEN`, `BOT_CHATID`, `CHANGELOG_CHAT_ID`), `DEPLOY_ADMIN_IDS` и `GITHUB_DEPLOY_TOKEN` **не задавать**.
-   - `prod`: `COMPOSE_PROJECT_NAME=fwo-prod`, `UI_PORT=8080`, `SERVER_PORT=3000`, основной prod-бот + `DEPLOY_ADMIN_IDS` (числовые Telegram ID админов через запятую) + `GITHUB_DEPLOY_TOKEN`.
-4. Настроить reverse proxy (Nginx / Caddy) на хосте:
-   - `test`: UI → `127.0.0.1:8081`, API/WebSocket → `127.0.0.1:3001`
-   - `prod`: UI → `127.0.0.1:8080`, API/WebSocket → `127.0.0.1:3000`
+3. Подготовить `docker-compose.yml` локально на VDS в `/opt/fwo-test/` и `/opt/fwo-prod/` (CI **не перезаписывает** `docker-compose.yml`, поэтому Traefik-лейблы, внешние сети, `--keyFile`, `GLIBC_TUNABLES` и лимиты памяти остаются только на сервере; как стартовый шаблон можно использовать `docker-compose.deploy.yml`). Обязательный контракт для CI — имена сервисов `ui`, `server`, `db` и теги образов:
+   ```yaml
+   ui:
+     image: ghcr.io/fwo-online/fwo-tg/ui:${IMAGE_TAG:-latest}
+   server:
+     image: ghcr.io/fwo-online/fwo-tg/backend:${IMAGE_TAG:-latest}
+   ```
+   *(У `ui` должно быть `env_file: [.env]` или проброс `VITE_API_URL`/`VITE_CHANNEL_URL`, а метку Watchtower для `ui`/`server` лучше убрать, чтобы не конфликтовать с CI.)*
+4. Скопировать `.env.deploy.example` в `/opt/fwo-test/.env` и `/opt/fwo-prod/.env` и заполнить значения:
+   - `test`: `COMPOSE_PROJECT_NAME=fwo-test`, отдельные test-бот и test-чат (`BOT_TOKEN`, `BOT_CHATID`, `CHANGELOG_CHAT_ID`), `DEPLOY_ADMIN_IDS` и `GITHUB_DEPLOY_TOKEN` **не задавать**.
+   - `prod`: `COMPOSE_PROJECT_NAME=fwo-prod`, основной prod-бот + `DEPLOY_ADMIN_IDS` (числовые Telegram ID админов через запятую) + `GITHUB_DEPLOY_TOKEN`.
+5. Настроить маршрутизацию трафика на хосте (Traefik-лейблы в серверном `docker-compose.yml` или Nginx/Caddy на локальные порты).
 
 ## 2. Fine-grained PAT для кнопки в Telegram (`GITHUB_DEPLOY_TOKEN`)
 
@@ -32,9 +38,10 @@
 - **`prod`**: секреты `SSH_HOST`, `SSH_USER`, `SSH_KEY`, опционально `SSH_PORT` (`22`) и `DEPLOY_PATH` (`/opt/fwo-prod`).
 
 Общие секреты репозитория (**Settings → Secrets and variables → Actions**):
-- `GHCR_TOKEN` (или существующий `ghcr_token`) — токен с правами `read:packages` и `write:packages`.
 - `TG_DEPLOY_BOT_TOKEN` — токен `prod`-бота (для отправки кнопки промоушена и итогов деплоя).
 - `TG_DEPLOY_CHAT_ID` — числовой Telegram ID админа.
+
+Для публикации и скачивания образов (`ghcr.io/fwo-online/fwo-tg/backend`, `ghcr.io/fwo-online/fwo-tg/ui`) используется встроенный `GITHUB_TOKEN` (отдельный `GHCR_TOKEN` не требуется).
 
 ## 4. Первичный запуск (Bootstrap)
 
@@ -46,7 +53,7 @@
 ## 5. Откат (Rollback)
 
 - Код: **Actions → Deploy Prod → Run workflow** с предыдущим `image_tag` (для `test` — **CI & Test Deploy → Run workflow** с `image_tag`).
-- БД (при необходимости):
+- БД (при необходимости; при включённой авторизации MongoDB добавить `-u <user> -p <pass> --authenticationDatabase admin`):
   ```bash
   cd /opt/fwo-prod
   docker compose --env-file .env --env-file .env.release exec -T db \
