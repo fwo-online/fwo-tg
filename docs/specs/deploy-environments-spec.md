@@ -70,11 +70,15 @@ flowchart TD
 - **Единый `buildImages` через `strategy.matrix`:** один джоб вместо 4 копипастных, собирает `containers/Dockerfile.backend` и `containers/Dockerfile.frontend` параллельно.
 - **Без `docker/setup-qemu-action`:** сборка идёт под нативный `linux/amd64` раннера `ubuntu-latest`, эмуляция не нужна.
 - **Кэширование слоёв Docker:** `cache-from: type=gha` и `cache-to: type=gha,mode=max` с отдельным `scope` для `backend` и `frontend`.
-- **Job-level `concurrency` без блокировок очереди коммитов:**
+- **Job-level `concurrency`, порядок релизов и защита от потери задач в очереди:**
   - `ci.yml` / `check` на `pull_request`: `group: ci-check-${{ github.ref }}`, `cancel-in-progress: true`.
   - `ci.yml` / `deployTest`: `group: deploy-test`, `cancel-in-progress: false`.
   - `deploy-prod.yml` / `deployProd`: `group: deploy-prod`, `cancel-in-progress: false` (уже идущий прод-деплой с `mongodump` и миграциями никогда не прерывается).
-  - Глобального `concurrency` на уровне workflow для `master` нет, пауз ожидания апрува нет — каждый коммит в `master` спокойно проходит CI и выкатывается на `test`.
+  - Глобального `concurrency` на уровне workflow для `master` нет, пауз ожидания апрува нет — каждый коммит в `master` спокойно проходит CI и сборку.
+  - **Защита `test` от отката старым коммитом (out-of-order):** так как `check` и `buildImages` для разных пушей идут параллельно, коммит A может закончить сборку позже более нового коммита B. Чтобы A не перезаписал `test` поверх B, первый шаг `deployTest` (для `push` в `master`, кроме ручного `workflow_dispatch` с `image_tag`) сверяет `${GITHUB_SHA}` с актуальным `HEAD` ветки `master` (`git ls-remote origin refs/heads/master`). Если `master` уже ушёл вперёд, `deployTest` завершается с notice без изменений на `test` и без отправки устаревшей кнопки в Telegram.
+  - **Ограничение очереди GitHub Actions (1 запущенный + 1 ожидающий):** в группе `concurrency` третья заявка отменяет вторую ожидающую до старта (её `if: always()` не выполнится).
+    - Для `deployTest` вытеснение промежуточного ожидающего коммита более новым — **штатное и желаемое поведение** (на `test` нужна актуальная вершина `master`).
+    - Для `deployProd` потеря подтверждённой выкладки недопустима: перед вызовом `workflow_dispatch` бот проверяет активные запуски `deploy-prod.yml` через GitHub API (`in_progress` / `queued` / `waiting`) и **отклоняет запуск нового деплоя**, пока текущий не завершится (подробнее в разделе 3).
 
 ### Удаление лишних workflow
 
@@ -94,6 +98,14 @@ flowchart TD
   - если сломанный коммит уронит `fwo-test`, `prod`-бот останется стабильным и продолжит принимать команды/уведомления;
   - `test`-окружение вообще не хранит GitHub-токен.
 
+### Первичный запуск (Bootstrap)
+
+После мержа реализации (PR #2) в `master` текущий `prod`-контейнер ещё работает на старом образе без `deployHandler.ts` и не сможет обработать первую кнопку из уведомления. Поэтому первичное включение выполняется в три шага:
+
+1. До мержа (или до первой прод-выкатки) добавить `DEPLOY_ADMIN_IDS` и `GITHUB_DEPLOY_TOKEN` в `/opt/fwo-prod/.env`, а секреты `TG_DEPLOY_BOT_TOKEN` и `TG_DEPLOY_CHAT_ID` — в настройки репозитория GitHub.
+2. Первую выкладку образа с `deployHandler.ts` на `prod` выполнить **вручную** через GitHub Actions: `deploy-prod.yml` → **Run workflow** с `image_tag` этого релиза (или `gh workflow run deploy-prod.yml -f image_tag=sha-...`).
+3. После перезапуска `prod`-бота на новом образе кнопки промоушена в Telegram начинают работать штатно для всех последующих релизов.
+
 ### Сквозной протокол (кнопка → `workflow_dispatch`)
 
 1. **Уведомление из `ci.yml` после `deployTest`:**
@@ -107,7 +119,12 @@ flowchart TD
      - `✅ Да, выкатить <tag>` (`deploy:run:<tag>`)
      - `❌ Отмена` (`deploy:cancel:<tag>`)
    - `deploy:cancel:<tag>` — возвращает исходную кнопку `🚀 Выкатить в prod (<tag>)`, чтобы релиз можно было выкатить позже.
-   - `deploy:run:<tag>` — убирает клавиатуру, ставит in-memory lock на время запроса и вызывает GitHub REST API через встроенный `fetch`:
+   - `deploy:run:<tag>` — ставит in-memory lock на время запроса, проверяет, нет ли уже активного/ожидающего запуска `deploy-prod.yml` через:
+     ```http
+     GET https://api.github.com/repos/<GITHUB_DEPLOY_REPO>/actions/workflows/deploy-prod.yml/runs?per_page=5
+     ```
+     Если найден run со статусом `in_progress`, `queued` или `waiting` — бот **не вызывает dispatch**, оставляет кнопку и отвечает админу: `⚠️ Уже выполняется деплой на prod (<html_url>). Дождитесь завершения.` Это исключает вытеснение подтверждённого прод-деплоя в очереди GitHub Actions.
+   - Если активных запусков нет — бот убирает клавиатуру и вызывает GitHub REST API через встроенный `fetch`:
      ```http
      POST https://api.github.com/repos/<GITHUB_DEPLOY_REPO>/actions/workflows/deploy-prod.yml/dispatches
      Accept: application/vnd.github+json
@@ -123,7 +140,7 @@ flowchart TD
      }
      ```
    - При статусе `204 No Content` бот обновляет сообщение: `⏳ Деплой <tag> поставлен в запуск в GitHub Actions`.
-   - При ошибке HTTP/сети бот логирует статус/причину (без вывода токена), возвращает кнопку обратно и сообщает об ошибке в Telegram.
+   - При ошибке HTTP/сети (на этапе проверки runs или `dispatches`) бот логирует статус/причину (без вывода токена), возвращает кнопку обратно и сообщает об ошибке в Telegram.
 
 3. **Итоговый отчёт из `deploy-prod.yml`:**
    - Так как `dispatches` возвращает `204 No Content` без `run_id`, финальный статус (`✅ Prod обновлён до <tag>` или `❌ Ошибка деплоя <tag>` + ссылка на `https://github.com/.../actions/runs/${{ github.run_id }}`) отправляет сам `deploy-prod.yml` последним шагом (`if: always()`).
@@ -161,7 +178,7 @@ flowchart TD
 Теги при сборке коммита `<sha>` (первые 7 символов — `<short_sha>`):
 
 - `sha-<short_sha>` — **основной неизменяемый тег**, который передаётся в `deployTest` и `deploy-prod.yml`.
-- `latest` — обновляется при сборке с `master`.
+- `latest` — обновляется при сборке с `master` только если `${GITHUB_SHA}` совпадает с актуальным `HEAD` ветки `master` (чтобы более медленная сборка старого коммита не перетёрла `latest`).
 
 Старые раздельные образы `fwo-ui-test` / `fwo-backend-test` упраздняются: `test` и `prod` используют один и тот же артефакт `sha-<short_sha>`.
 
@@ -264,7 +281,9 @@ flowchart TD
 
 На каждом окружении деплой выполняет шаги строго в следующем порядке (с `set -euo pipefail`):
 
-1. **Валидация `IMAGE_TAG`:** проверка `[[ "${IMAGE_TAG}" =~ ^sha-[0-9a-f]{7,40}$ ]]` до любых SSH-команд.
+1. **Валидация `IMAGE_TAG` и проверка актуальности (для автодеплоя `test`):**
+   - проверка `[[ "${IMAGE_TAG}" =~ ^sha-[0-9a-f]{7,40}$ ]]` до любых SSH-команд;
+   - *(только `deployTest` при `push` в `master`, не для ручного `workflow_dispatch`)* сверка `${GITHUB_SHA}` с `git ls-remote origin refs/heads/master` — если в `master` уже есть более новый коммит, шаг завершается успешно без деплоя и без отправки уведомления в Telegram.
 2. **Авторизация в GHCR** (`docker login ghcr.io`).
 3. **Обновление `docker-compose.yml`** (копируется актуальный `docker-compose.deploy.yml` из репозитория) и экспорт `export IMAGE_TAG="<tag>"` в текущей оболочке скрипта (`.env.release` обновляется только после успешного запуска новых контейнеров).
 4. **Загрузка образов:** `docker compose --env-file .env pull` (если указанного тега нет в GHCR — деплой падает на этом шаге до любых изменений на сервере).
@@ -339,8 +358,8 @@ flowchart TD
 1. **Runtime-конфиг клиента:** `client/src/lib/config.ts`, `<script src="/config.js">` в `client/src/app.html`, обновление `api.ts` и `arena/+page.svelte`, entrypoint `/docker-entrypoint.d/40-fwo-config.sh` в `containers/Dockerfile.frontend`.
 2. **Migration runner:** `server/cli/migrate.ts`, `server/migrations/` (с базовой структурой и unit-тестами раннера), скрипт `migrate` в `package.json` и `server/package.json`.
 3. **Compose для деплоя:** `docker-compose.deploy.yml` и пример `.env.deploy.example`.
-4. **Telegram deploy handler:** `server/bot/deployHandler.ts`, подключение в `server/bot/index.ts`, переменные в `server/.env.example`, unit-тесты (проверка `DEPLOY_ADMIN_IDS` / fail-closed / `private` chat, валидация `image_tag`, двухшаговое подтверждение, обработка ошибок `fetch` и защита от двойного нажатия).
+4. **Telegram deploy handler:** `server/bot/deployHandler.ts`, подключение в `server/bot/index.ts`, переменные в `server/.env.example`, unit-тесты (проверка `DEPLOY_ADMIN_IDS` / fail-closed / `private` chat, валидация `image_tag`, двухшаговое подтверждение, проверка активных runs перед `dispatches`, обработка ошибок `fetch` и защита от двойного нажатия).
 5. **Упрощение и очистка GitHub Actions:**
    - заменить `.github/workflows/main.yml` на `.github/workflows/ci.yml` и `.github/workflows/deploy-prod.yml`;
    - удалить лишние `.github/workflows/release-drafter.yml`, `.github/release-drafter.yml`, `.github/workflows/write-changelog.yml`, `.github/prompts/changelog.md`.
-6. **Документация:** краткая инструкция по первичной настройке `/opt/fwo-test`, `/opt/fwo-prod`, GitHub Environments и fine-grained PAT (`Actions: Read and write`).
+6. **Документация и первичная выкатка (Bootstrap):** краткая инструкция по настройке `/opt/fwo-test`, `/opt/fwo-prod`, GitHub Environments, fine-grained PAT (`Actions: Read and write`) и ручному первому запуску `deploy-prod.yml` для активации `deployHandler.ts` на `prod`.
