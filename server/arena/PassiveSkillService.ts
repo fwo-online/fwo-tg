@@ -16,6 +16,8 @@ const hiddenFromCatalog = new Set<PassiveSkillNames>([
   'thrustWeapon',
   'divineWill',
   'fatesMiss',
+  'eagleEye',
+  'lacerate',
 ]);
 
 export default class PassiveSkillService {
@@ -71,7 +73,6 @@ export default class PassiveSkillService {
       effect: passiveSkill.effect,
       chance: passiveSkill.chance,
       classList: passiveSkill.profList,
-      branch: passiveSkill.branch,
       branches: passiveSkill.branches,
     };
   }

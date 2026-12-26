@@ -25,7 +25,6 @@ class Momentum extends PassiveSkillConstructor {
       effect: [2, 3, 5],
       profList: { l: 1 },
       bonusCost: [10, 20, 30],
-      branch: 'barrage',
       branches: ['barrage'],
       actionTypes: ['phys'],
     });

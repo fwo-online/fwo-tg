@@ -4,7 +4,7 @@ import type GameService from '@/arena/GameService';
 import TestUtils from '@/utils/testUtils';
 import { eagleEye } from './eagleEye';
 
-// npm t arena/passiveSkills/eagleEye.test.ts
+// npm t server/arena/weaponMastery/eagleEye.test.ts
 
 describe('eagleEye', () => {
   let game: GameService;

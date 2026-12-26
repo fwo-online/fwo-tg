@@ -25,7 +25,6 @@ class PiercingShot extends Skill {
       effect: [30, 45, 60],
       profList: { l: 3 },
       bonusCost: [10, 20, 30],
-      branch: 'marksman',
       branches: ['marksman'],
       weaponTypes: ['range'],
     });
