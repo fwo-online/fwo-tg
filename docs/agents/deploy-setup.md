@@ -10,9 +10,9 @@
    sudo mkdir -p /opt/fwo-test /opt/fwo-prod/backups
    sudo chown -R <deploy-user>:<deploy-user> /opt/fwo-test /opt/fwo-prod
    ```
-3. Создать общую внешнюю Docker-сеть и подготовить `docker-compose.yml` локально на VDS в `/opt/fwo-test/` и `/opt/fwo-prod/` (CI **не перезаписывает** `docker-compose.yml`, поэтому Traefik-лейблы, внешние сети, `--keyFile`, `GLIBC_TUNABLES` и лимиты памяти остаются только на сервере; как минимальный стартовый шаблон без auth можно использовать `docker-compose.deploy.yml`):
+3. Убедиться, что существует общая внешняя Docker-сеть `fwo`, и подготовить `docker-compose.yml` локально на VDS в `/opt/fwo-test/` и `/opt/fwo-prod/` (CI **не перезаписывает** `docker-compose.yml`, поэтому Traefik-лейблы, внешние сети, `--keyFile`, `GLIBC_TUNABLES` и лимиты памяти остаются только на сервере; как минимальный стартовый шаблон без auth можно использовать `docker-compose.deploy.yml`):
    ```bash
-   docker network create fwo
+   docker network inspect fwo >/dev/null 2>&1 || docker network create fwo
    ```
    - **Общая MongoDB (рекомендуется для 1 VPS):** оставьте ровно один контейнер `db` (в `/opt/fwo-prod/docker-compose.yml` или отдельно в `/opt/fwo-db/docker-compose.yml`), подключённый к внешней сети `fwo`, а из `/opt/fwo-test/docker-compose.yml` уберите сервис `db`, `links: ["db"]`, `depends_on: [db]` и `volumes: db:`.
    - **Сеть `fwo` обязательна в обоих окружениях (`test` и `prod`):** сервисы `server` (и `ui` при работе за Traefik) в `/opt/fwo-test/docker-compose.yml` и `/opt/fwo-prod/docker-compose.yml` должны быть подключены к той же внешней сети `fwo`, иначе `server` в `test` не сможет разрешить хост `db:27017`.
@@ -26,12 +26,17 @@
        image: ghcr.io/fwo-online/fwo-tg/backend:${IMAGE_TAG:-latest}
      ```
      *(У `ui` должно быть `env_file: [.env]` или проброс `VITE_API_URL`/`VITE_CHANNEL_URL`, а метку Watchtower для `ui`/`server` лучше убрать, чтобы не конфликтовать с CI.)*
-4. **До первого деплоя `test` или `prod`** поднять общий контейнер `db`, инициализировать `rs0` (на свежем volume с `--keyFile` через localhost exception без `-u`/`-p`) и создать изолированных пользователей в базе `admin` (в `NODE_ENV=production` сервер использует `authSource: 'admin'`):
+4. Скопировать `.env.deploy.example` в `/opt/fwo-test/.env` и `/opt/fwo-prod/.env` и заполнить значения (Compose читает `env_file: [.env]` при любом запуске, поэтому `.env` нужно создать **до** старта `db`):
+   - `test`: `COMPOSE_PROJECT_NAME=fwo-test`, `MONGO=mongodb://fwo_test:<test_pass>@db:27017/fwo_test?replicaSet=rs0&authSource=admin`, отдельные test-бот и test-чат (`BOT_TOKEN`, `BOT_CHATID`, `CHANGELOG_CHAT_ID`), `DEPLOY_ADMIN_IDS` и `GITHUB_DEPLOY_TOKEN` **не задавать**.
+   - `prod`: `COMPOSE_PROJECT_NAME=fwo-prod`, `MONGO=mongodb://fwo_prod:<prod_pass>@db:27017/fwo?replicaSet=rs0&authSource=admin`, основной prod-бот + `DEPLOY_ADMIN_IDS` + `GITHUB_DEPLOY_TOKEN` (+ `MONGO_CONTAINER`, если `db` вынесена в `/opt/fwo-db/`).
+5. **До первого деплоя `test` или `prod`** поднять общий контейнер `db`, инициализировать `rs0` и создать изолированных пользователей в базе `admin` (в `NODE_ENV=production` сервер использует `authSource: 'admin'`):
    ```bash
-   # 1) Запустить общий db (в /opt/fwo-db или /opt/fwo-prod)
-   docker compose up -d db
-   # 2) Инициализировать rs0 на чистом volume (до появления PRIMARY — без -u/-p)
+   # 1) Запустить общий db (в /opt/fwo-db или /opt/fwo-prod, где уже создан .env)
+   docker compose --env-file .env up -d db
+   # 2) Инициализировать rs0 (при заданных MONGO_INITDB_ROOT_* root-пользователь уже создан
+   #    образом при initdb, поэтому вход выполняется с -u/-p; без auth флаги -u/-p не нужны)
    docker exec <db_container> mongosh --quiet \
+     -u <root_user> -p <root_pass> --authenticationDatabase admin \
      --eval 'rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "db:27017" }] })'
    # 3) После выбора PRIMARY создать пользователей fwo_prod и fwo_test
    docker exec -i <db_container> mongosh --quiet \
@@ -41,9 +46,6 @@
    db.createUser({ user: "fwo_test", pwd: "<test_pass>", roles: [{ role: "readWrite", db: "fwo_test" }] })
    EOF
    ```
-5. Скопировать `.env.deploy.example` в `/opt/fwo-test/.env` и `/opt/fwo-prod/.env` и заполнить значения:
-   - `test`: `COMPOSE_PROJECT_NAME=fwo-test`, `MONGO=mongodb://fwo_test:<test_pass>@db:27017/fwo_test?replicaSet=rs0&authSource=admin`, отдельные test-бот и test-чат (`BOT_TOKEN`, `BOT_CHATID`, `CHANGELOG_CHAT_ID`), `DEPLOY_ADMIN_IDS` и `GITHUB_DEPLOY_TOKEN` **не задавать**.
-   - `prod`: `COMPOSE_PROJECT_NAME=fwo-prod`, `MONGO=mongodb://fwo_prod:<prod_pass>@db:27017/fwo?replicaSet=rs0&authSource=admin`, основной prod-бот + `DEPLOY_ADMIN_IDS` + `GITHUB_DEPLOY_TOKEN` (+ `MONGO_CONTAINER`, если `db` вынесена в `/opt/fwo-db/`).
 6. Настроить маршрутизацию трафика на хосте (Traefik-лейблы в серверном `docker-compose.yml` или Nginx/Caddy на локальные порты).
 
 ## 2. Fine-grained PAT для кнопки в Telegram (`GITHUB_DEPLOY_TOKEN`)
