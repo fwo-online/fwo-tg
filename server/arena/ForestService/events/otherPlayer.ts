@@ -2,6 +2,7 @@ import {
   FOREST_HIGH_LVL_THRESHOLD,
   FOREST_PVP_MAX_LVL_DIFF,
   ForestEventAction,
+  type ForestEventResult,
   ForestEventType,
   ForestState,
 } from '@fwo/shared';
@@ -19,48 +20,91 @@ type PvPSession = {
   actionA?: ForestEventAction;
   actionB?: ForestEventAction;
   resolved: boolean;
+  onEndA: () => void;
+  onEndB: () => void;
 };
 
-class ForestEnemyPlayerHandler {
+const ATTACK_READY_RESULT: ForestEventResult = {
+  success: true,
+  resolved: true,
+  message: 'Ты решаешь напасть на игрока! Игрок готов принять бой!',
+};
+
+const BATTLE_FAILED_RESULT: ForestEventResult = {
+  success: false,
+  resolved: true,
+  message: 'Бой не состоялся. Другой игрок скрылся в чаще леса',
+};
+
+const ESCAPED_FROM_ATTACK_RESULT: ForestEventResult = {
+  success: true,
+  resolved: true,
+  message: 'Ты решаешь пройти мимо. Игрок пытался атаковать тебя, но ты смог скрыться в чаще леса!',
+};
+
+const FAILED_TO_CATCH_RESULT: ForestEventResult = {
+  success: false,
+  resolved: true,
+  message: 'Ты решаешь напасть на игрока! Игрок пытается сбежать! У тебя не получилось его догнать',
+};
+
+const BOTH_PASSED_RESULT: ForestEventResult = {
+  success: true,
+  resolved: true,
+  message: 'Ты решаешь пройти мимо. Каждый идёт своей дорогой',
+};
+
+const ENEMY_DISAPPEARED_RESULT: ForestEventResult = {
+  success: false,
+  resolved: true,
+  message: 'Другой игрок скрылся в чаще леса',
+};
+
+export class ForestEnemyPlayerHandler {
   static sessions = new Map<string, PvPSession>();
   static forestToSession = new Map<string, PvPSession>();
 
   static {
     setInterval(() => {
-      const forests = shuffle(
-        Object.values(arena.forests)
-          .filter(isNotNil)
-          .filter((forest) => forest.forest.state === ForestState.Waiting)
-          .filter((forest) => !this.forestToSession.has(forest.id)),
-      );
-      const used = new Set<string>();
+      this.matchPlayers();
+    }, 25000);
+  }
 
-      for (let i = 0; i < forests.length; i++) {
-        if (used.has(forests[i].id)) {
+  static matchPlayers() {
+    const forests = shuffle(
+      Object.values(arena.forests)
+        .filter(isNotNil)
+        .filter((forest) => forest.forest.state === ForestState.Waiting)
+        .filter((forest) => !forest.isPaused)
+        .filter((forest) => !this.forestToSession.has(forest.id)),
+    );
+    const used = new Set<string>();
+
+    for (let i = 0; i < forests.length; i++) {
+      if (used.has(forests[i].id)) {
+        continue;
+      }
+
+      for (let j = i + 1; j < forests.length; j++) {
+        if (used.has(forests[j].id)) {
           continue;
         }
 
-        for (let j = i + 1; j < forests.length; j++) {
-          if (used.has(forests[j].id)) {
-            continue;
-          }
+        const lvlDiff = Math.abs(forests[i].player.lvl - forests[j].player.lvl);
+        const isHighLvlA = forests[i].player.lvl >= FOREST_HIGH_LVL_THRESHOLD;
+        const isHighLvlB = forests[j].player.lvl >= FOREST_HIGH_LVL_THRESHOLD;
+        const sameTier = isHighLvlA === isHighLvlB;
 
-          const lvlDiff = Math.abs(forests[i].player.lvl - forests[j].player.lvl);
-          const sameTier =
-            (forests[i].player.lvl >= FOREST_HIGH_LVL_THRESHOLD) ===
-            (forests[j].player.lvl >= FOREST_HIGH_LVL_THRESHOLD);
+        if (sameTier && lvlDiff <= FOREST_PVP_MAX_LVL_DIFF) {
+          this.startEvents([forests[i], forests[j]]);
 
-          if (sameTier && lvlDiff <= FOREST_PVP_MAX_LVL_DIFF) {
-            this.startEvents([forests[i], forests[j]]);
+          used.add(forests[i].id);
+          used.add(forests[j].id);
 
-            used.add(forests[i].id);
-            used.add(forests[j].id);
-
-            break;
-          }
+          break;
         }
       }
-    }, 25000);
+    }
   }
 
   static startEvents([forestA, forestB]: [ForestService, ForestService]) {
@@ -75,11 +119,16 @@ class ForestEnemyPlayerHandler {
       forestA,
       forestB,
       resolved: false,
+      onEndA: () => this.cancelSession(session, forestA),
+      onEndB: () => this.cancelSession(session, forestB),
     };
 
     this.sessions.set(sessionId, session);
     this.forestToSession.set(forestA.id, session);
     this.forestToSession.set(forestB.id, session);
+
+    forestA.once('end', session.onEndA);
+    forestB.once('end', session.onEndB);
 
     forestA.pauseForest();
     forestB.pauseForest();
@@ -88,46 +137,87 @@ class ForestEnemyPlayerHandler {
     forestB.createEvent(ForestEventType.OtherPlayer);
   }
 
-  static async startGame(session: PvPSession) {
+  static async startGame(session: PvPSession, initiator: ForestService) {
     if (session.resolved) {
       return false;
     }
     session.resolved = true;
+    this.cleanupSession(session);
 
-    const game = await createForestGame(session.forestA.player, session.forestB.player);
+    const partner = session.forestA.id === initiator.id ? session.forestB : session.forestA;
+
+    if (
+      session.forestA.forest.state === ForestState.Finished ||
+      session.forestB.forest.state === ForestState.Finished
+    ) {
+      partner.resolveExternalEvent(BATTLE_FAILED_RESULT);
+      initiator.unpauseForest();
+      return false;
+    }
+
+    let game: Awaited<ReturnType<typeof createForestGame>>;
+    try {
+      game = await createForestGame(session.forestA.player, session.forestB.player);
+    } catch (e) {
+      console.error('ForestEnemyPlayerHandler::createForestGame error', e);
+    }
 
     if (!game) {
       console.error('ForestEnemyPlayerHandler::game not created');
 
-      session.forestA.resumeForest();
-      session.forestB.resumeForest();
-
-      this.cleanupSession(session);
+      partner.resolveExternalEvent(BATTLE_FAILED_RESULT);
+      initiator.unpauseForest();
       return false;
     }
 
+    const rewardForA = {
+      gold: session.forestB.player.stats.collect.gold,
+      components: { ...session.forestB.player.stats.collect.components },
+    };
+    const rewardForB = {
+      gold: session.forestA.player.stats.collect.gold,
+      components: { ...session.forestA.player.stats.collect.components },
+    };
+
     await Promise.all([
-      session.forestA.startBattle(game, session.forestB.player.stats.collect),
-      session.forestB.startBattle(game, session.forestA.player.stats.collect),
+      session.forestA.startBattle(game, rewardForA),
+      session.forestB.startBattle(game, rewardForB),
     ]);
 
-    this.cleanupSession(session);
+    partner.resolveExternalEvent(ATTACK_READY_RESULT);
     return true;
   }
 
-  static endSession(session: PvPSession) {
+  static endSession(
+    session: PvPSession,
+    initiator: ForestService,
+    partnerResult: ForestEventResult,
+  ) {
     if (session.resolved) {
       return;
     }
     session.resolved = true;
-
-    session.forestA.resumeForest();
-    session.forestB.resumeForest();
-
     this.cleanupSession(session);
+
+    const partner = session.forestA.id === initiator.id ? session.forestB : session.forestA;
+    partner.resolveExternalEvent(partnerResult);
+    initiator.unpauseForest();
+  }
+
+  static cancelSession(session: PvPSession, endedForest: ForestService) {
+    if (session.resolved) {
+      return;
+    }
+    session.resolved = true;
+    this.cleanupSession(session);
+
+    const partner = session.forestA.id === endedForest.id ? session.forestB : session.forestA;
+    partner.resolveExternalEvent(ENEMY_DISAPPEARED_RESULT);
   }
 
   static cleanupSession(session: PvPSession) {
+    session.forestA.off('end', session.onEndA);
+    session.forestB.off('end', session.onEndB);
     this.sessions.delete(session.id);
     this.forestToSession.delete(session.forestA.id);
     this.forestToSession.delete(session.forestB.id);
@@ -140,11 +230,8 @@ export const handleOtherPlayerEvent: ForestEventHandler = async (action, forest)
     `Forest debug:: ${forest.id} handling other player event action ${action}, session: ${session?.id}`,
   );
   if (!session) {
-    return {
-      success: false,
-      resolved: true,
-      message: 'Другой игрок скрылся в чаще леса',
-    };
+    forest.unpauseForest();
+    return ENEMY_DISAPPEARED_RESULT;
   }
 
   const isA = session.forestA.id === forest.id;
@@ -158,7 +245,7 @@ export const handleOtherPlayerEvent: ForestEventHandler = async (action, forest)
   if (ownAction) {
     return {
       success: false,
-      resolved: true,
+      resolved: false,
       message: 'Ты уже сделал свой выбор, жди решения другого игрока',
     };
   }
@@ -171,51 +258,29 @@ export const handleOtherPlayerEvent: ForestEventHandler = async (action, forest)
 
   if (enemyAction === ForestEventAction.Attack) {
     if (action === ForestEventAction.Attack) {
-      const started = await ForestEnemyPlayerHandler.startGame(session);
+      const started = await ForestEnemyPlayerHandler.startGame(session, forest);
       if (!started) {
-        return {
-          success: false,
-          resolved: true,
-          message: 'Бой не состоялся. Другой игрок скрылся в чаще леса',
-        };
+        return BATTLE_FAILED_RESULT;
       }
 
-      return {
-        success: true,
-        resolved: true,
-        message: 'Ты решаешь напасть на игрока! Игрок готов принять бой!',
-      };
+      return ATTACK_READY_RESULT;
     }
 
     if (action === ForestEventAction.PassBy) {
-      ForestEnemyPlayerHandler.endSession(session);
-      return {
-        success: true,
-        resolved: true,
-        message:
-          'Ты решаешь пройти мимо. Игрок пытался атаковать тебя, но ты смог скрыться в чаще леса!',
-      };
+      ForestEnemyPlayerHandler.endSession(session, forest, FAILED_TO_CATCH_RESULT);
+      return ESCAPED_FROM_ATTACK_RESULT;
     }
   }
 
   if (enemyAction === ForestEventAction.PassBy) {
     if (action === ForestEventAction.Attack) {
-      ForestEnemyPlayerHandler.endSession(session);
-      return {
-        success: false,
-        resolved: true,
-        message:
-          'Ты решаешь напасть на игрока! Игрок пытается сбежать! У тебя не получилось его догнать',
-      };
+      ForestEnemyPlayerHandler.endSession(session, forest, ESCAPED_FROM_ATTACK_RESULT);
+      return FAILED_TO_CATCH_RESULT;
     }
 
     if (action === ForestEventAction.PassBy) {
-      ForestEnemyPlayerHandler.endSession(session);
-      return {
-        success: true,
-        resolved: true,
-        message: 'Ты решаешь пройти мимо. Каждый идёт своей дорогой',
-      };
+      ForestEnemyPlayerHandler.endSession(session, forest, BOTH_PASSED_RESULT);
+      return BOTH_PASSED_RESULT;
     }
   }
 
