@@ -81,11 +81,14 @@ describe('ForestEnemyPlayerHandler / OtherPlayer event', () => {
     expect(forestA.forest.state).toBe(ForestState.Waiting);
     expect(forestB.forest.state).toBe(ForestState.Waiting);
 
-    // В историю событий записаны валидные объекты с type и expiresAt
+    // В историю событий записаны валидные завершённые объекты с type и expiresAt
     expect(forestA.forest.events[0].type).toBe(ForestEventType.OtherPlayer);
     expect(forestA.forest.events[0].expiresAt).toBeInstanceOf(Date);
+    expect(forestA.forest.events[0].resolved).toBe(true);
+    expect(forestA.forest.events[0].result).toContain('не получилось его догнать');
     expect(forestB.forest.events[0].type).toBe(ForestEventType.OtherPlayer);
     expect(forestB.forest.events[0].expiresAt).toBeInstanceOf(Date);
+    expect(forestB.forest.events[0].resolved).toBe(true);
   });
 
   it('resolves encounter cleanly when both players time out', async () => {
@@ -232,13 +235,14 @@ describe('ForestEnemyPlayerHandler / OtherPlayer event', () => {
     createGameSpy.mockRestore();
   });
 
-  it('cancels session and resumes partner if one forest ends mid-encounter', async () => {
+  it('cancels session, records encounter in partner history, and allows escaping partner to exit', async () => {
     const { forestService: forestA } = await TestUtils.createForest();
     const { forestService: forestB } = await TestUtils.createForest();
 
     const resolvedB: ForestEventResult[] = [];
     forestB.on('eventResolved', (_f, result) => resolvedB.push(result));
 
+    await forestB.exitForest();
     ForestEnemyPlayerHandler.startEvents([forestA, forestB]);
 
     await forestA.endForest('exit');
@@ -251,6 +255,21 @@ describe('ForestEnemyPlayerHandler / OtherPlayer event', () => {
     expect(resolvedB).toHaveLength(1);
     expect(resolvedB[0].resolved).toBe(true);
     expect(resolvedB[0].message).toContain('скрылся в чаще леса');
+
+    // Событие сохранено в истории партнёра с escaping: true и resolved: true
+    expect(forestB.getEventsCount()).toBe(1);
+    expect(forestB.forest.events[0].type).toBe(ForestEventType.OtherPlayer);
+    expect(forestB.forest.events[0].expiresAt).toBeInstanceOf(Date);
+    expect(forestB.forest.events[0].resolved).toBe(true);
+    expect(forestB.forest.events[0].escaping).toBe(true);
+
+    // Партнёр, нажавший «Выйти из леса», выходит без лишнего случайного события
+    const createEventSpy = spyOn(forestB, 'createEvent');
+    for (let i = 0; i < 30 && forestB.forest.state === ForestState.Waiting; i++) {
+      await forestB.tickWaiting();
+    }
+    expect(createEventSpy).not.toHaveBeenCalled();
+    expect(forestB.forest.state).toBe(ForestState.Finished);
   });
 
   it('prevents timeout from racing with an in-flight handleEventAction', async () => {

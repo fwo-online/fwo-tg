@@ -520,7 +520,21 @@ export class ForestService extends EventEmitter<{
     }
 
     this.paused = false;
-    this.currentEvent = undefined;
+
+    if (this.currentEvent) {
+      this.forest.events.push({
+        ...this.currentEvent,
+        resolved: result.resolved,
+        result: JSON.stringify(result),
+      });
+      this.currentEvent = undefined;
+    } else {
+      const lastEvent = this.forest.events.at(-1);
+      if (lastEvent && !lastEvent.resolved) {
+        lastEvent.resolved = result.resolved;
+        lastEvent.result = JSON.stringify(result);
+      }
+    }
 
     if (this.forest.state !== ForestState.Battle) {
       this.forest.state = ForestState.Waiting;
