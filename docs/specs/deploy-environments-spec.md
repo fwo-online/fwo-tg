@@ -255,7 +255,9 @@ flowchart TD
 |---|---|---|
 | `COMPOSE_PROJECT_NAME` | `fwo-test` | `fwo-prod` |
 | MongoDB (1 общий контейнер `db`) | БД `fwo_test`, пользователь `fwo_test` (`readWrite` только на `fwo_test`, `authSource=admin`) | БД `fwo`, пользователь `fwo_prod` (`readWrite` только на `fwo`, `authSource=admin`) |
-| Порт MongoDB | не публикуется наружу (доступна внутри сети `fwo` по имени `db`) | не публикуется наружу |
+| Порт UI (`UI_PORT`, без Traefik) | `127.0.0.1:8081` | `127.0.0.1:8080` |
+| Порт Backend (`SERVER_PORT`, без Traefik) | `127.0.0.1:3001` | `127.0.0.1:3000` |
+| Порт MongoDB | не публикуется наружу (доступна внутри общей сети `fwo` по имени `db`) | не публикуется наружу |
 | Telegram Bot | отдельный test-бот (`BOT_TOKEN`, `BOT_CHATID`, `CHANGELOG_CHAT_ID`) | основной prod-бот (+ `DEPLOY_ADMIN_IDS`, `GITHUB_DEPLOY_TOKEN`) |
 | `VITE_API_URL` / `VITE_CHANNEL_URL` | test-домен / test-канал | prod-домен / prod-канал |
 

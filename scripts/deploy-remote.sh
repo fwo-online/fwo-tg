@@ -71,15 +71,17 @@ if [[ ! "${MONGO_DB}" =~ ^[A-Za-z0-9_-]+$ ]]; then
 fi
 
 has_local_db=false
-if docker compose --env-file .env config --services | grep -qx "db"; then
+if docker compose --env-file .env config --services < /dev/null | grep -qx "db"; then
   has_local_db=true
 fi
 
+# Always redirect stdin from /dev/null so child docker commands never consume
+# remaining script lines when invoked via `ssh ... bash -s < deploy-remote.sh`.
 exec_db() {
   if [[ "${has_local_db}" == "true" ]]; then
-    docker compose --env-file .env exec -T db "$@"
+    docker compose --env-file .env exec -T db "$@" < /dev/null
   elif [[ -n "${MONGO_CONTAINER}" ]]; then
-    docker exec -i "${MONGO_CONTAINER}" "$@"
+    docker exec "${MONGO_CONTAINER}" "$@" < /dev/null
   else
     echo "No local 'db' service and MONGO_CONTAINER is not set" >&2
     return 1
@@ -117,24 +119,34 @@ wait_for_db_primary() {
 }
 
 echo "==> Pulling images for ${IMAGE_TAG} (${DEPLOY_ENV})"
-docker compose --env-file .env pull
+docker compose --env-file .env pull < /dev/null
 
 if [[ "${has_local_db}" == "true" ]]; then
   echo "==> Starting local MongoDB and ensuring replica set rs0 is PRIMARY"
-  docker compose --env-file .env up -d db
+  docker compose --env-file .env up -d db < /dev/null
   wait_for_db_ping
 
-  rs_code=$(exec_db sh -eu -c '
-    if [ -n "${MONGO_INITDB_ROOT_USERNAME:-}" ] && [ -n "${MONGO_INITDB_ROOT_PASSWORD:-}" ]; then
-      out=$(mongosh --quiet -u "${MONGO_INITDB_ROOT_USERNAME}" -p "${MONGO_INITDB_ROOT_PASSWORD}" --authenticationDatabase admin --eval "try { rs.status(); print(0); } catch (e) { print(e.code || 1); }" 2>/dev/null || true)
-      code=$(printf "%s\n" "$out" | tail -n 1 | tr -d "\r[:space:]")
-      if [ "$code" = "0" ] || [ "$code" = "94" ]; then
-        printf "%s\n" "$code"
-        exit 0
+  # Wait until mongod finishes initial standalone initdb (code 76 NoReplicationEnabled)
+  # and reports either initialized (0) or NotYetInitialized (94).
+  rs_code=""
+  for _ in $(seq 1 30); do
+    rs_code=$(exec_db sh -eu -c '
+      if [ -n "${MONGO_INITDB_ROOT_USERNAME:-}" ] && [ -n "${MONGO_INITDB_ROOT_PASSWORD:-}" ]; then
+        out=$(mongosh --quiet -u "${MONGO_INITDB_ROOT_USERNAME}" -p "${MONGO_INITDB_ROOT_PASSWORD}" --authenticationDatabase admin --eval "try { rs.status(); print(0); } catch (e) { print(e.code || 1); }" 2>/dev/null || true)
+        code=$(printf "%s\n" "$out" | tail -n 1 | tr -d "\r[:space:]")
+        if [ "$code" = "0" ] || [ "$code" = "94" ]; then
+          printf "%s\n" "$code"
+          exit 0
+        fi
       fi
+      mongosh --quiet --eval "try { rs.status(); print(0); } catch (e) { print(e.code || 1); }" 2>/dev/null || true
+    ' | tail -n 1 | tr -d '\r[:space:]')
+
+    if [[ "${rs_code}" == "0" || "${rs_code}" == "94" ]]; then
+      break
     fi
-    mongosh --quiet --eval "try { rs.status(); print(0); } catch (e) { print(e.code || 1); }"
-  ' | tail -n 1 | tr -d '\r[:space:]')
+    sleep 1
+  done
 
   if [[ "${rs_code}" == "94" ]]; then
     echo "==> Initializing replica set rs0"
@@ -148,7 +160,7 @@ if [[ "${has_local_db}" == "true" ]]; then
       exit 1
     '
   elif [[ "${rs_code}" != "0" ]]; then
-    echo "Unexpected rs.status() error code: ${rs_code}" >&2
+    echo "Unexpected rs.status() result after 30s: '${rs_code}'" >&2
     exit 1
   fi
 
@@ -185,18 +197,18 @@ if [[ "${DEPLOY_ENV}" == "prod" ]]; then
 fi
 
 echo "==> Running database migrations in ${IMAGE_TAG} (db: ${MONGO_DB})"
-docker compose --env-file .env run --rm --no-deps server bun run migrate
+docker compose --env-file .env run --rm --no-deps server bun run migrate < /dev/null
 
 echo "==> Updating services to ${IMAGE_TAG}"
-docker compose --env-file .env up -d --remove-orphans
+docker compose --env-file .env up -d --remove-orphans < /dev/null
 printf 'IMAGE_TAG=%s\n' "${IMAGE_TAG}" > .env.release
 
 echo "==> Verifying running containers"
-running_services=$(docker compose --env-file .env ps --status running --services)
+running_services=$(docker compose --env-file .env ps --status running --services < /dev/null)
 for svc in server ui; do
   if ! printf '%s\n' "${running_services}" | grep -qx "${svc}"; then
     echo "Service '${svc}' is not running after deploy" >&2
-    docker compose --env-file .env ps >&2
+    docker compose --env-file .env ps < /dev/null >&2
     exit 1
   fi
 done
@@ -206,7 +218,7 @@ health_ok=false
 for _ in $(seq 1 15); do
   if docker compose --env-file .env exec -T server \
     bun -e 'const r = await fetch("http://127.0.0.1:3000/health"); process.exit(r.ok ? 0 : 1)' \
-    >/dev/null 2>&1; then
+    < /dev/null >/dev/null 2>&1; then
     health_ok=true
     break
   fi

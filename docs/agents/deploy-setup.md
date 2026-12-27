@@ -10,8 +10,13 @@
    sudo mkdir -p /opt/fwo-test /opt/fwo-prod/backups
    sudo chown -R <deploy-user>:<deploy-user> /opt/fwo-test /opt/fwo-prod
    ```
-3. Подготовить `docker-compose.yml` локально на VDS в `/opt/fwo-test/` и `/opt/fwo-prod/` (CI **не перезаписывает** `docker-compose.yml`, поэтому Traefik-лейблы, внешние сети, `--keyFile`, `GLIBC_TUNABLES` и лимиты памяти остаются только на сервере; как стартовый шаблон можно использовать `docker-compose.deploy.yml`).
-   - **Общая MongoDB (рекомендуется для 1 VPS):** оставьте ровно один контейнер `db` (в `/opt/fwo-prod/docker-compose.yml` или отдельно в `/opt/fwo-db/docker-compose.yml`) в общей сети `fwo`, а из `/opt/fwo-test/docker-compose.yml` уберите сервис `db`, `links: ["db"]`, `depends_on: [db]` и `volumes: db:`.
+3. Создать общую внешнюю Docker-сеть и подготовить `docker-compose.yml` локально на VDS в `/opt/fwo-test/` и `/opt/fwo-prod/` (CI **не перезаписывает** `docker-compose.yml`, поэтому Traefik-лейблы, внешние сети, `--keyFile`, `GLIBC_TUNABLES` и лимиты памяти остаются только на сервере; как минимальный стартовый шаблон без auth можно использовать `docker-compose.deploy.yml`):
+   ```bash
+   docker network create fwo
+   ```
+   - **Общая MongoDB (рекомендуется для 1 VPS):** оставьте ровно один контейнер `db` (в `/opt/fwo-prod/docker-compose.yml` или отдельно в `/opt/fwo-db/docker-compose.yml`), подключённый к внешней сети `fwo`, а из `/opt/fwo-test/docker-compose.yml` уберите сервис `db`, `links: ["db"]`, `depends_on: [db]` и `volumes: db:`.
+   - **Сеть `fwo` обязательна в обоих окружениях (`test` и `prod`):** сервисы `server` (и `ui` при работе за Traefik) в `/opt/fwo-test/docker-compose.yml` и `/opt/fwo-prod/docker-compose.yml` должны быть подключены к той же внешней сети `fwo`, иначе `server` в `test` не сможет разрешить хост `db:27017`.
+   - **Авторизация MongoDB для изоляции `fwo` и `fwo_test`:** в конфигурации `db` обязательно включите `MONGO_INITDB_ROOT_USERNAME`, `MONGO_INITDB_ROOT_PASSWORD`, `--replSet rs0` и `--keyFile` (в базовом шаблоне `docker-compose.deploy.yml` они не заданы; без включённой авторизации роли `readWrite` не обеспечивают изоляцию).
    - Если `db` вынесена в отдельный `/opt/fwo-db/`, укажите имя её контейнера в `/opt/fwo-prod/.env` как `MONGO_CONTAINER=<имя_контейнера>` (нужно для автобэкапа `mongodump` перед миграциями).
    - Обязательный контракт для CI — имена сервисов `ui`, `server` и теги образов:
      ```yaml
@@ -21,8 +26,14 @@
        image: ghcr.io/fwo-online/fwo-tg/backend:${IMAGE_TAG:-latest}
      ```
      *(У `ui` должно быть `env_file: [.env]` или проброс `VITE_API_URL`/`VITE_CHANNEL_URL`, а метку Watchtower для `ui`/`server` лучше убрать, чтобы не конфликтовать с CI.)*
-4. Создать изолированных пользователей в общей MongoDB (в `admin`, т.к. в `NODE_ENV=production` сервер использует `authSource: 'admin'`):
+4. **До первого деплоя `test` или `prod`** поднять общий контейнер `db`, инициализировать `rs0` (на свежем volume с `--keyFile` через localhost exception без `-u`/`-p`) и создать изолированных пользователей в базе `admin` (в `NODE_ENV=production` сервер использует `authSource: 'admin'`):
    ```bash
+   # 1) Запустить общий db (в /opt/fwo-db или /opt/fwo-prod)
+   docker compose up -d db
+   # 2) Инициализировать rs0 на чистом volume (до появления PRIMARY — без -u/-p)
+   docker exec <db_container> mongosh --quiet \
+     --eval 'rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "db:27017" }] })'
+   # 3) После выбора PRIMARY создать пользователей fwo_prod и fwo_test
    docker exec -i <db_container> mongosh --quiet \
      -u <root_user> -p <root_pass> --authenticationDatabase admin <<'EOF'
    use admin
