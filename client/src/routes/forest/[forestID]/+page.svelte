@@ -140,7 +140,7 @@
     lastResult = null;
     try {
       const res = await socket.timeout(10000).emitWithAck("forest:handleEvent", action);
-      if (!res.error && res.result) {
+      if (!res.error && res.result && !lastResult?.resolved) {
         lastResult = res.result;
       }
     } finally {
@@ -327,7 +327,7 @@
       </div>
     {/if}
 
-    {#if isWaiting && !status.escaping}
+    {#if isWaiting && !status.escaping && (!lastResult || lastResult.resolved)}
       <div class="mt-4">
         <Button onclick={handleExit} disabled={loading} class="w-full">
           Выйти из леса
