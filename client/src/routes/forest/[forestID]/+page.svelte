@@ -136,15 +136,22 @@
   const handleAction = async (action: ForestEventAction) => {
     loading = true;
     lastResult = null;
-    const res = await socket.emitWithAck("forest:handleEvent", action);
-    if (!res.error && res.result) {
-      lastResult = res.result;
+    try {
+      const res = await socket.timeout(10000).emitWithAck("forest:handleEvent", action);
+      if (!res.error && res.result) {
+        lastResult = res.result;
+      }
+    } finally {
+      loading = false;
     }
-    loading = false;
   };
 
   const handleExit = async () => {
-    await socket.emitWithAck("forest:exit");
+    try {
+      await socket.timeout(10000).emitWithAck("forest:exit");
+    } catch {
+      // ignore exit timeout
+    }
   };
 
   const clearLastResult = () => {
@@ -152,11 +159,15 @@
   };
 
   onMount(async () => {
-    const res = await socket.emitWithAck("forest:connect");
-    if (res.error) {
+    try {
+      const res = await socket.timeout(10000).emitWithAck("forest:connect");
+      if (res.error) {
+        goto("#/");
+      } else {
+        status = res;
+      }
+    } catch {
       goto("#/");
-    } else {
-      status = res;
     }
   });
 </script>
