@@ -17,7 +17,7 @@
     loading = true;
     error = null;
     try {
-      const res = await socket.emitWithAck("forest:enter");
+      const res = await socket.timeout(10000).emitWithAck("forest:enter");
       if (res.error) {
         error = res.message || "Не удалось войти в лес";
       } else {
@@ -31,12 +31,16 @@
   };
 
   onMount(async () => {
-    const res = await socket.emitWithAck("forest:lobby");
-    if (res.error) {
-      popup.info({ message: res.message });
-    } else {
-      debuffLevel = res.debuffLevel ?? 0;
-      rewardMultiplier = res.rewardMultiplier ?? 1;
+    try {
+      const res = await socket.timeout(10000).emitWithAck("forest:lobby");
+      if (res.error) {
+        popup.info({ message: res.message });
+      } else {
+        debuffLevel = res.debuffLevel ?? 0;
+        rewardMultiplier = res.rewardMultiplier ?? 1;
+      }
+    } catch {
+      // ignore lobby info load timeout; enter action handles connection errors
     }
   });
 </script>

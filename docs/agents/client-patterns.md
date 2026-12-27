@@ -86,12 +86,18 @@ getCharacterList(ids)     → GET /character/list?ids=...
 
 ## WebSocket
 
+Файл: `client/src/lib/api.ts`, `client/src/lib/config.ts`, `client/src/routes/+layout.ts`.
+
 ```typescript
-createWebSocket() → Socket.IO connect
+const socketUrl = getSocketUrl(apiUrl); // только origin (или undefined для относительного /api)
+createWebSocket() → ждёт Socket.IO 'connect' (таймаут 15s; сразу reject при !socket.active)
   auth: { authorization: `tma ${initData.raw()}` }
 ```
 
-Контекст: `SocketContext` (из `client/context/socket.tsx`)
+- Корневой `+layout.ts` не запускает `createWebSocket()`, пока нет персонажа (`!character`); при ошибке подключения WS выбрасывает `error(503, ...)`, чтобы игровые страницы не монтировались с неподключённым сокетом.
+- В Лесу (`client/src/routes/(app)/lobby/forest/+page.svelte`, `client/src/routes/forest/[forestID]/+page.svelte`) вызовы `emitWithAck` ограничены `socket.timeout(10000)`: при таймауте `forest:connect` отображается ошибка соединения с кнопкой «Повторить» (без редиректа и цикла с `useForestGuard`), а при явном `res.error` от сервера очищается `character().forest` перед переходом на `#/`.
+
+Контекст: `getSocket()` / `setSocket()` (`client/src/lib/constext/socket.ts`)
 
 ## Страницы
 

@@ -17,3 +17,26 @@ export function getRuntimeEnv(key: RuntimeEnvKey): string | undefined {
   const buildValue = import.meta.env[key];
   return typeof buildValue === 'string' && buildValue.trim().length > 0 ? buildValue : undefined;
 }
+
+/**
+ * Extracts Socket.IO server origin from VITE_API_URL.
+ * socket.io-client treats any URL path (e.g. "/api" or "https://host/api")
+ * as a Socket.IO namespace rather than an HTTP path prefix, so only the origin
+ * should be passed to io(...). Relative paths fall back to same-origin (undefined).
+ */
+export function getSocketUrl(apiUrl: string | undefined): string | undefined {
+  const trimmed = apiUrl?.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+
+  if (/^(https?|wss?):\/\//i.test(trimmed)) {
+    try {
+      return new URL(trimmed).origin;
+    } catch {
+      return undefined;
+    }
+  }
+
+  return undefined;
+}

@@ -223,6 +223,9 @@ flowchart TD
    }
    ```
    При локальной разработке (`bun run dev`) `config.js` отсутствует, и используется стандартный fallback на `import.meta.env`.
+5. Для Socket.IO (`client/src/lib/api.ts`) используется хелпер `getSocketUrl(apiUrl)` из `client/src/lib/config.ts`:
+   - HTTP-клиент (`hc`) получает полный `VITE_API_URL` (включая путь вроде `/api` или `https://domain/api`);
+   - в `io(...)` передаётся только `origin` абсолютного URL (или `undefined` для относительного пути `/api`), так как `socket.io-client` интерпретирует путь в URL как имя Socket.IO namespace, а сервер принимает подключения на корневом namespace `'/'` по пути `/socket.io/`.
 
 ---
 
