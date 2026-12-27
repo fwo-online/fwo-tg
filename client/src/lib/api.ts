@@ -12,7 +12,7 @@ const getToken = () => {
   return `tma ${initData.raw()}`;
 };
 
-const socket: Socket<ServerToClientMessage, ClientToServerMessage> = io(socketUrl, {
+export const socket: Socket<ServerToClientMessage, ClientToServerMessage> = io(socketUrl, {
   autoConnect: false,
   auth: (cb) => cb({ authorization: getToken() }),
 });
@@ -22,20 +22,35 @@ socket.on('connect_error', (err) => {
 });
 
 export const createWebSocket = async () => {
-  return new Promise<Socket<ServerToClientMessage, ClientToServerMessage>>((resolve) => {
+  return new Promise<Socket<ServerToClientMessage, ClientToServerMessage>>((resolve, reject) => {
     if (socket.connected) {
       resolve(socket);
       return;
     }
 
-    const onDone = () => {
-      socket.off('connect', onDone);
-      socket.off('connect_error', onDone);
+    const cleanup = () => {
+      socket.off('connect', onConnect);
+      socket.off('connect_error', onConnectError);
+    };
+
+    const onConnect = () => {
+      cleanup();
       resolve(socket);
     };
 
-    socket.once('connect', onDone);
-    socket.once('connect_error', onDone);
+    const onConnectError = (err: Error) => {
+      // Transient transport errors keep socket.active === true while Socket.IO retries;
+      // keep waiting so game pages do not mount with an unconnected socket.
+      if (socket.active) {
+        return;
+      }
+
+      cleanup();
+      reject(err);
+    };
+
+    socket.on('connect', onConnect);
+    socket.on('connect_error', onConnectError);
     socket.connect();
   });
 };
