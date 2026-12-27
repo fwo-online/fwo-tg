@@ -31,8 +31,8 @@
    - `prod`: `COMPOSE_PROJECT_NAME=fwo-prod`, `MONGO=mongodb://fwo_prod:<prod_pass>@db:27017/fwo?replicaSet=rs0&authSource=admin`, основной prod-бот + `DEPLOY_ADMIN_IDS` + `GITHUB_DEPLOY_TOKEN` (+ `MONGO_CONTAINER`, если `db` вынесена в `/opt/fwo-db/`).
 5. **До первого деплоя `test` или `prod`** поднять общий контейнер `db`, инициализировать `rs0` и создать изолированных пользователей в базе `admin` (в `NODE_ENV=production` сервер использует `authSource: 'admin'`):
    ```bash
-   # 1) Запустить общий db (в /opt/fwo-db или /opt/fwo-prod, где уже создан .env)
-   docker compose --env-file .env up -d db
+   # 1) Запустить общий db (в /opt/fwo-db или /opt/fwo-prod; Compose автоматически подхватит .env, если он есть)
+   docker compose up -d db
    # 2) Инициализировать rs0 (при заданных MONGO_INITDB_ROOT_* root-пользователь уже создан
    #    образом при initdb, поэтому вход выполняется с -u/-p; без auth флаги -u/-p не нужны)
    docker exec <db_container> mongosh --quiet \
