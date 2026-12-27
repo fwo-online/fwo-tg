@@ -1,7 +1,6 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { navigating, page } from "$app/state";
-  import favicon from "$lib/assets/favicon.svg";
   import PopupHost from "$lib/components/Popup/PopupHost.svelte";
   import { setCharactertContext } from "$lib/constext/character";
   import { setSocket } from "$lib/constext/socket";
@@ -50,8 +49,6 @@
     };
   });
 </script>
-
-<svelte:head><link rel="icon" href={favicon} /></svelte:head>
 
 {#if showLoader}
   <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
