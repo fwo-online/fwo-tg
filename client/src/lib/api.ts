@@ -21,14 +21,19 @@ socket.on('connect_error', (err) => {
   console.error('Socket connect_error:', err.message);
 });
 
-export const createWebSocket = async () => {
+const WS_CONNECT_TIMEOUT_MS = 15000;
+
+export const createWebSocket = async (timeoutMs = WS_CONNECT_TIMEOUT_MS) => {
   return new Promise<Socket<ServerToClientMessage, ClientToServerMessage>>((resolve, reject) => {
     if (socket.connected) {
       resolve(socket);
       return;
     }
 
+    let lastError: Error | undefined;
+
     const cleanup = () => {
+      clearTimeout(timer);
       socket.off('connect', onConnect);
       socket.off('connect_error', onConnectError);
     };
@@ -39,8 +44,9 @@ export const createWebSocket = async () => {
     };
 
     const onConnectError = (err: Error) => {
+      lastError = err;
       // Transient transport errors keep socket.active === true while Socket.IO retries;
-      // keep waiting so game pages do not mount with an unconnected socket.
+      // keep waiting up to timeoutMs so game pages do not mount with an unconnected socket.
       if (socket.active) {
         return;
       }
@@ -48,6 +54,12 @@ export const createWebSocket = async () => {
       cleanup();
       reject(err);
     };
+
+    const timer = setTimeout(() => {
+      cleanup();
+      socket.disconnect();
+      reject(lastError ?? new Error('Не удалось подключиться к серверу'));
+    }, timeoutMs);
 
     socket.on('connect', onConnect);
     socket.on('connect_error', onConnectError);
