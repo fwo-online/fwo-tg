@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { EffectType } from '@fwo/shared';
 import type GameService from '@/arena/GameService';
 import TestUtils from '@/utils/testUtils';
 import { attack } from '../actions/attack';
+import { isSuccessResult } from '../Constuructors/utils';
 import { piercingShot } from './piercingShot';
 
 // npm t server/arena/skills/piercingShot.test.ts
@@ -34,6 +36,11 @@ describe('piercingShot', () => {
 
     expect(p2.stats.val('hp')).toBeLessThan(initialHp);
     expect(p2.stats.val('phys.defence')).toBe(70);
+    const attackResult = game
+      .getRoundResults()
+      .filter(isSuccessResult)
+      .find((result) => result.actionType === 'phys');
+    expect(Object.keys(attackResult?.effectParts ?? {})).toEqual([EffectType.Physical]);
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });
 

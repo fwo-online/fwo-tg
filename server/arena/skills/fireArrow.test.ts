@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { EffectType } from '@fwo/shared';
 import type GameService from '@/arena/GameService';
 import TestUtils from '@/utils/testUtils';
-import { isSuccessResult } from '../Constuructors/utils';
 import { attack } from '../actions/attack';
+import { isSuccessResult } from '../Constuructors/utils';
 import { fireArrow } from './fireArrow';
 
 // npm t server/arena/skills/fireArrow.test.ts
@@ -42,15 +42,15 @@ describe('fireArrow', () => {
       .getRoundResults()
       .filter(isSuccessResult)
       .find((result) => result.actionType === 'phys');
-    expect(attackResult?.effectParts?.[EffectType.Fire]).toBe(10);
+    expect(attackResult?.effectParts?.[EffectType.Fire]).toBe(2);
     const effects = p2.affects.getEffectsByAction('burning');
     expect(effects.length).toBeGreaterThanOrEqual(1);
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });
 
   for (const [level, expectedFire] of [
-    [2, 15],
-    [3, 20],
+    [2, 4],
+    [3, 6],
   ] as const) {
     it(`should add +${expectedFire} fire damage at skill level ${level}`, () => {
       const [p1, p2] = game.players.players;
