@@ -43,6 +43,10 @@ export default {
     'dispel',
     'exorcism',
     // Reapply saved stat reductions after dispel/exorcism cleansing and before round actions.
+    // Известное ожидаемое поведение (TODO: исправить в будущем): стадии silence, magicDefense,
+    // dispel и exorcism идут раньше concussion, поэтому во втором раунде они читают ещё не
+    // снижённый штрафом magic.attack. Полное исправление требует отката множителей StatsService
+    // при снятии «Контузии» очищением (dispel/exorcism), а не только перестановки стадий.
     'concussion',
     'anathema',
     // 8mpb armag

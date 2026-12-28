@@ -184,6 +184,8 @@ describe('concussion', () => {
     expect(target.stats.val('magic.attack')).toBe(baseMagic);
   });
 
+  // Ожидаемое ограничение (TODO: исправить в будущем): silence и magicDefense идут до
+  // стадии concussion, поэтому во втором раунде видят непенальтизированный magic.attack.
   it('computes magicDefense from unpenalized magic.attack before the concussion stage', () => {
     const [initiator, target] = game.players.players;
     addConcussion(initiator, target);
