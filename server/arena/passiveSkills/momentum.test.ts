@@ -43,4 +43,22 @@ describe('momentum', () => {
 
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });
+
+  it('should scale restored energy with order proc', async () => {
+    game = await TestUtils.createGame([
+      { weapon: { type: 'range' }, passiveSkills: { momentum: 1 } },
+      {},
+    ]);
+
+    const [archer, enemy] = game.players.players;
+    archer.stats.set('en', 10);
+
+    // 1% order: 2 * 0.01 = 0.02 energy
+    attack.cast(archer, enemy, game, { proc: 0.01 });
+    expect(archer.stats.val('en')).toBe(10.02);
+
+    // 50% order: 2 * 0.5 = 1 energy
+    attack.cast(archer, enemy, game, { proc: 0.5 });
+    expect(archer.stats.val('en')).toBe(11.02);
+  });
 });
