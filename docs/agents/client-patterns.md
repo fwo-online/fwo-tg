@@ -57,19 +57,29 @@ interface CharacterState {
 
 ## API клиент
 
-Файл: `client/api/index.ts`
+Файл: `client/src/lib/api.ts`
 
 ```typescript
 // Типизированный Hono RPC клиент
-export const client = hc<Server>(VITE_API_URL, {
+export const client = hc<Server>(apiUrl ?? '/api', {
   headers: () => ({ Authorization: `tma ${initData.raw()}` }),
 });
 
-// Обработчик запросов: ok → json, не ok → throw
+export class RequestError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'RequestError';
+    this.status = status;
+  }
+}
+
+// Обработчик запросов: ok → json, не ok → throw RequestError
 export const createRequest = (method) => async (args) => {
   const res = await method(args);
   if (res.ok) return res.json();
-  throw new Error(await res.text());
+  throw new RequestError(res.status, await res.text());
 };
 ```
 
@@ -94,7 +104,10 @@ createWebSocket() → ждёт Socket.IO 'connect' (таймаут 15s; сраз
   auth: { authorization: `tma ${initData.raw()}` }
 ```
 
-- Корневой `+layout.ts` не запускает `createWebSocket()`, пока нет персонажа (`!character`); при ошибке подключения WS выбрасывает `error(503, ...)`, чтобы игровые страницы не монтировались с неподключённым сокетом.
+- Корневой `client/src/routes/+layout.ts` делает `depends('app:character')`, запрашивает `GET /character` через `createRequest` и только после загрузки персонажа вызывает `createWebSocket()`.
+- При `RequestError` со статусом `404` (нет персонажа) выполняется `redirect(307, '#/create')`, кроме `hashPath === '#/create'` и `'#/help'` — там возвращается `{ character: undefined, socket: undefined }`, чтобы deep-link на помощь работал без персонажа.
+- Любая другая ошибка загрузки персонажа или подключения WS → `redirect(307, '#/error')` (на странице `/error` по умолчанию кнопка «Перезагрузить»).
+- На `hashPath === '#/error'` load возвращается сразу с `{ character: undefined, socket: undefined }`, без запроса персонажа и подключения сокета.
 - В Лесу (`client/src/routes/(app)/lobby/forest/+page.svelte`, `client/src/routes/forest/[forestID]/+page.svelte`) вызовы `emitWithAck` ограничены `socket.timeout(10000)`: при таймауте `forest:connect` отображается ошибка соединения с кнопкой «Повторить» (без редиректа и цикла с `useForestGuard`), а при явном `res.error` от сервера очищается `character().forest` перед переходом на `#/`.
 
 Контекст: `getSocket()` / `setSocket()` (`client/src/lib/constext/socket.ts`)

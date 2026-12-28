@@ -25,12 +25,13 @@
 Страница `client/src/routes/help/+page.svelte` размещена вне группы `(app)`, поэтому доступна как игрокам с персонажем, так и новичкам до создания персонажа:
 
 - **Deep-link через `launchParams`:**
-  - В `client/src/hooks.client.ts` при `retrieveLaunchParams().startParam === 'help'` стартовый маршрут устанавливается на `/#/help` (вместо `/#`).
-  - В `client/src/routes/+layout.svelte` редирект на `#/create` при `!data.character` пропускается для `page.url.hash === '#/help'`.
+  - В `client/src/hooks.client.ts` из `retrieveLaunchParams()` деструктурируется `tgWebAppStartParam: startParam`; при `startParam === 'help'` хеш маршрута выставляется в `#/help` (иначе `#/`).
+  - Маршрут устанавливается через `history.replaceState(window.history.state, '', url)`, поэтому в истории не остаётся лишней записи с Telegram launch-параметрами (обратно из `#/help` можно вернуться штатно).
+  - В `client/src/routes/+layout.ts` редирект на `#/create` при 404 персонажа пропускается для `hashPath` `#/create` и `#/help` (возвращается `{ character: undefined, socket: undefined }`), чтобы deep-link на помощь работал без персонажа; остальные ошибки загрузки персонажа или WebSocket ведут на `#/error`.
 - **Возврат («Назад» и Telegram BackButton):**
   - `useBackButton(fallbackPath)` принимает опциональный `fallbackPath` (по умолчанию `'#/character'`).
   - На странице `#/help` для пользователей с персонажем используется fallback `'#/character'`, для пользователей без персонажа — `'#/create'`.
-  - Если `history.length > 1`, выполняется `history.back()`; иначе переход на `fallbackPath`.
+  - Если `history.length > 1`, выполняется `history.back()`; иначе переход на `fallbackPath` (в `useBackButton` для вложенных путей — на `#/<первый сегмент>`, а на `#/help` in-page кнопка «Назад» делает `goto(fallbackPath, { replaceState: true })`).
 
 ## 5. Поддержание актуальности
 В `AGENTS.md` и `.github/pull_request_template.md` зафиксировано требование обновлять `docs/guide/` при изменении режимов, классов, веток или основных правил игры.
