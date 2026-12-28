@@ -26,21 +26,21 @@ export const ARCHER_BRANCHES: Record<ArcherBranch, BranchMeta> = Object.freeze({
   marksman: {
     id: 'marksman',
     name: 'Снайпер',
-    description: 'Прицельные выстрелы, пробитие брони и щитов, выстрел в колено и метка охотника',
+    description: 'Прицельные выстрелы, пробитие брони и щитов и метка охотника',
     icon: '🎯',
     class: CharacterClass.Archer,
   },
   barrage: {
     id: 'barrage',
     name: 'Шквал',
-    description: 'Залпы стрел, стихийный урон (огонь и яд), рикошеты и боевой кураж',
+    description: 'Залпы стрел, стихийный огонь и боевой кураж',
     icon: '🏹',
     class: CharacterClass.Archer,
   },
   scout: {
     id: 'scout',
     name: 'Следопыт',
-    description: 'Ловкость, уклонение, подножка, полевая медицина и выживаемость',
+    description: 'Ловкость, уклонение, подножка и полевая медицина',
     icon: '🏃',
     class: CharacterClass.Archer,
   },
@@ -50,21 +50,21 @@ export const WARRIOR_BRANCHES: Record<WarriorBranch, BranchMeta> = Object.freeze
   guardian: {
     id: 'guardian',
     name: 'Оплот',
-    description: 'Глухая оборона, щиты, броня и защита соратников',
+    description: 'Щиты, оглушение и контузия врага',
     icon: '🛡️',
     class: CharacterClass.Warrior,
   },
   berserker: {
     id: 'berserker',
     name: 'Ярость',
-    description: 'Сокрушительный урон, ярость, кливы и жертва здоровьем',
+    description: 'Сокрушительный урон, ярость, кливы и вампиризм',
     icon: '🪓',
     class: CharacterClass.Warrior,
   },
   duelist: {
     id: 'duelist',
     name: 'Дуэлянт',
-    description: 'Мастерское фехтование, парирование, обезоруживание и яды',
+    description: 'Мастерское фехтование, парирование, обезоруживание и контрудар',
     icon: '🗡️',
     class: CharacterClass.Warrior,
   },
@@ -146,23 +146,19 @@ export function getBranchesByProf(prof: CharacterClass | string): BranchMeta[] {
  * Проверка, принадлежит ли действие ветке
  */
 export function isInBranch(
-  action: { branch?: BranchKey; branches?: readonly BranchKey[] | BranchKey[] },
+  action: { branches?: readonly BranchKey[] | BranchKey[] },
   branch: BranchKey,
 ): boolean {
-  if (action.branch === branch) return true;
-  if (action.branches?.includes(branch)) return true;
-  return false;
+  return action.branches?.includes(branch) ?? false;
 }
 
 /**
  * Получить нормализованный массив веток способности
  */
 export function getAbilityBranches(action: {
-  branch?: BranchKey;
   branches?: readonly BranchKey[] | BranchKey[];
 }): BranchKey[] {
-  if (action.branches?.length) return [...action.branches];
-  return action.branch ? [action.branch] : [];
+  return action.branches ? [...action.branches] : [];
 }
 
 /**
@@ -171,7 +167,7 @@ export function getAbilityBranches(action: {
 export function hasSelectedBranchForProf(
   prof: CharacterClass | string,
   selectedBranches: readonly BranchKey[],
-  action: { branch?: BranchKey; branches?: readonly BranchKey[] | BranchKey[] },
+  action: { branches?: readonly BranchKey[] | BranchKey[] },
 ): boolean {
   const branches = getAbilityBranches(action);
   return (

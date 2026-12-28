@@ -59,7 +59,7 @@ return ctx; // контекст возвращают Skill.cast, Magic.cast и P
 ```
 
 - `ctx.params` — `{ initiator, target, game }`; `ctx.status` — `BaseActionStatus` текущего каста; `ctx.action` — выполняемое действие (`readonly`).
-- Геттеры `ctx.initiator`, `ctx.target`, `ctx.game`. `ctx.target` учитывает `overrideTarget()` — так работают перенаправления урона в `help` и `glitch`.
+- Геттеры `ctx.initiator`, `ctx.target`, `ctx.game`. `ctx.target` учитывает `overrideTarget()` — так работает смена цели в магиях `glitch` и `madness`.
 - `ctx.rootCtx` поднимается по цепочке `parentCtx` до корневого контекста. `clone(options?)`/`cloneWith(target, options?)` создают дочерний контекст с тем же `action`, новым `BaseActionStatus` и `parentCtx = this`. Клон по умолчанию наследует `proc`/`isAffect`/`duration` родителя («тот же каст — другая цель/статус»); переданные `options` действуют как явные переопределения.
 - `ctx.addAffect(action, ctx = this)` вызывает `action.getSuccessResult(ctx)` и кладёт результат в `rootCtx.status.affects`.
 - `cast()` возвращает созданный контекст и на успехе, и на ошибке. Это нужно подкастам: `doubleShot` получает `subCtx` и фиксирует по нему результат второй стрелы.
@@ -169,28 +169,20 @@ damage(ctx):
 При возврате берётся новый снимок, включая добавленные за время предыдущих хуков
 эффекты; текущий снимок без смены коллекции по-прежнему не перестраивается.
 Обход заканчивается, когда снимок текущей коллекции завершён без её смены.
-Следующий dispatch получает новый Set, даже внутри одного действия/раунда:
-на следующем попадании все оставшиеся «Спасения» снова доступны.
+Следующий dispatch получает новый `Set`, даже внутри одного действия/раунда.
 
 Гарантия завершения предполагает конечное число экземпляров эффектов за dispatch
-и завершающиеся хуки: локальный Set ограничивает повторное выполнение экземпляров,
-а не создание новых. Бесконечное создание новых эффектов, каждый из которых
-снова перенаправляет удар, этим алгоритмом не предотвращается.
+и завершающиеся хуки: локальный `Set` ограничивает повторное выполнение экземпляров,
+а не создание новых.
 
-«Спасение» прикрывает союзника от всех физических атак (`actionType: 'phys'`)
-до конца раунда (`refresh()`) или замены эффекта. Счётчика зарядов нет:
-`affect.value = 1` проверяется как признак активности и не уменьшается,
-эффект при перехвате не удаляется. Это не гарантирует блокирование урона:
-атака перенаправляется на спасателя. Обработчик не проверяет, жив ли спасатель:
-погибший персонаж тоже может перехватить удар.
-
-Само перенаправление не вызывает `damage` повторно. Если удар не отменён,
+Смена цели через `ctx.overrideTarget(...)` (например, в `glitch` и `madness` в
+`onBeforeDamageDeal`) не вызывает `damage` повторно. Если удар не отменён,
 сопротивления, списание HP, проверка смерти и `onDamageReceived` используют
 фактическую `ctx.target` и выполняются единожды штатным `EffectService`.
-`ctx.params.target` при этом остаётся исходной целью, как и при «Глюках».
-Маркер прерывания лечения руками (`attack`) накладывается после `effectService.damage(ctx)` на фактическую цель `ctx.target` (при перехвате «Спасением» его получает спасатель, а не исходная цель). Если атака отменена через `CastError`, маркер не накладывается.
-`rawDamage` обходит подготовительные deal/receive-хуки, поэтому «Спасение»
-не перехватывает такой вторичный урон.
+`ctx.params.target` при этом остаётся исходной целью.
+Маркер прерывания лечения руками (`attack`) накладывается после `effectService.damage(ctx)`
+на фактическую цель `ctx.target`; если атака отменена через `CastError`, маркер не накладывается.
+`rawDamage` обходит подготовительные deal/receive-хуки, поэтому не участвует в этой цепочке.
 
 ### Результаты и лог
 
@@ -199,19 +191,9 @@ damage(ctx):
 `rootCtx.status.affects` в отдельный массив `FailArgs.affects`, не смешивая с
 `reason`: `formatError` выводит их в порядке выполнения **после** причины отмены.
 `giveExp` при ошибке по-прежнему обрабатывает только `reason`, не повторяя опыт
-накопленных аффектов. Запись перехвата «Спасения» получает
-`actionType: 'passive'` и собственный `msg`; для этого типа `formatCause` выводит
-сообщение «перехватил атаку по…» без `📖0`. Поле `event?: 'intercept'`
-объявлено в типе, но не выставляется и не участвует в форматировании.
-Активация остаётся обычным skill-результатом (20 опыта), с сообщением о прикрытии
-союзника; выполненный перехват — 0 опыта.
+накопленных аффектов.
 
-`help` расположен после `bodySpirit`, перед группой `smallAura`…`magicWall`,
-а значит и перед `dodge`/`parry`/`shieldBlock`/`protect`. Он также теперь раньше
-`paralysis`: паралич текущего раунда уже не отменяет выполненное «Спасение», но
-блокирует последующие действия спасателя. `sleep` остаётся раньше `help`.
-
-**Ключевой момент**: если `onBeforeDamageDeal` или `onBeforeDamageRecieve` бросает `CastError`, он может быть перехвачен через `withOnCastFail` (пассивками вроде `eagleEye`, `rangeWeapon` или защитой `fieldMedic`). Если ошибка не перехвачена → цепочка прерывается, урон не наносится. Так работают блокирующие эффекты (затмение, магическая стена, промах).
+**Ключевой момент**: если `onBeforeDamageDeal` или `onBeforeDamageRecieve` бросает `CastError`, он может быть перехвачен через `withOnCastFail` (например, `aimedShot`, пассивками вроде `rangeWeapon` или защитой `fieldMedic`). Если ошибка не перехвачена → цепочка прерывается, урон не наносится. Так работают блокирующие эффекты (затмение, магическая стена, промах).
 
 ### Инварианты проверок в действиях и эффектах
 
@@ -254,7 +236,7 @@ onBeforeDamageDeal(ctx: BaseActionContext) {
 ```
 
 ### Блокировка конкретных действий (`onBeforeAction`)
-Используется для запрета каста определенных скиллов или магий (например, блокировка `dodge` в `cripplingShotDebuff`, блокировка действий в `stun`/`asleep`, запрет магии в `silence`).
+Используется для запрета каста определенных скиллов или магий (например, блокировка действий в `stun`/`asleep`, запрет магии в `silence`, запрет лечения в `attack`).
 
 Чтобы в логе боя и отчётах отображалась точная причина срыва действия, выбрасывается `CastError` с `SuccessArgs` блокирующего действия/дебаффа:
 
@@ -271,37 +253,28 @@ onBeforeAction(ctx: BaseActionContext, affect: Affect) {
 ```
 
 ### Переприменение дебаффов характеристик в раундах (`onCast`)
-В конце каждого раунда характеристики персонажей сбрасываются до базовых через `StatsService.refresh()`. Поэтому для `long-effect`, снижающих статы (например, срез ловкости на 2 раунда в `cripplingShot`), логика дебаффа должна повторно накладываться в начале каждого последующего раунда через хук `onCast`:
+В конце каждого раунда характеристики персонажей сбрасываются до базовых через `StatsService.refresh()`. Поэтому `long-effect`, снижающие характеристики, должны повторно применять дебафф в начале каждого последующего раунда через хук `onCast`. Например, «Проклятие» (`curse`) перекастовывает `curseEffect`, который заново понижает атаку и защиту цели:
 
 ```typescript
-// В скилле (cripplingShot):
-onDamageDealt(ctx: BaseActionContext, value: number) {
-  if (ctx.action.isOfType('phys') && this.checkWeapon(ctx.initiator)) {
-    const { initiator, target } = ctx;
-    this.onCast(target, value); // применение в текущем раунде
+// В магии curse (Проклятие):
+run(ctx: BaseActionContext) {
+  const { initiator, target, proc } = ctx;
 
-    target.affects.addLongEffect({
-      action: cripplingShot.name,
-      duration: 2,
-      initiator,
-      value,
-      onCast() {
-        cripplingShot.onCast(target, this.value); // раунд 2+
-      },
-      onBeforeAction(ctx, affect) {
-        cripplingShot.onBeforeAction(ctx, affect);
-      },
-    });
-
-    ctx.addAffect(this);
-    ctx.initiator.affects.removeEffectsByAction(this.name);
-  }
+  target.affects.addLongEffect({
+    action: this.name,
+    duration: initiator.stats.val('spellLength'),
+    initiator,
+    proc,
+    onCast(game) {
+      curseEffect.cast(initiator, target, game, { duration: this.duration, proc: this.proc });
+    },
+  });
 }
 
-onCast(target: Player, value: number) {
-  const dex = target.stats.val('attributes.dex');
-  target.stats.down('attributes.dex', floatNumber(dex * (value / 100)));
-}
+// curseEffect.run — применяется в текущем раунде и повторно в каждом следующем:
+const effect = this.effectVal(ctx);
+target.stats.down('phys.attack', effect);
+target.stats.down('phys.defence', effect);
 ```
 
 Движок боя (`EngineService`) вызывает `player.affects.onCast(game, stage)` при прохождении каждой стадии умения.

@@ -7,11 +7,11 @@ class Lacerate extends PassiveSkillConstructor {
     super({
       name: 'lacerate',
       displayName: '🩸Рассечение',
-      description: 'Шанс на 🩸Кровотечение при атаке режущим оружием',
+      description: 'Шанс на 🩸Кровотечение при атаке режущим и колющим оружием',
       chance: [15, 20, 30],
       effect: [100, 100, 100],
       bonusCost: [],
-      weaponTypes: ['cut'],
+      weaponTypes: ['cut', 'thrust'],
       actionTypes: ['phys'],
     });
   }

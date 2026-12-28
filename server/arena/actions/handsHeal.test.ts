@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { CharacterClass } from '@fwo/shared';
 import type GameService from '@/arena/GameService';
-import { help } from '@/arena/skills/help';
 import TestUtils from '@/utils/testUtils';
 import { attack } from './attack';
 import handsHeal from './handsHeal';
@@ -91,27 +90,5 @@ describe('handsHeal', () => {
     handsHeal.cast(target, target, game, { proc: 1 });
 
     expect(target.stats.val('hp')).toBe(1);
-  });
-
-  it('should apply attack debuff to rescuer when intercepted by help', async () => {
-    const threePlayerGame = await TestUtils.createGame([
-      { prof: CharacterClass.Warrior, weapon: {} },
-      { prof: CharacterClass.Archer },
-      { prof: CharacterClass.Warrior, skills: { help: 1 } },
-    ]);
-    const [attacker, ally, rescuer] = threePlayerGame.players.players;
-    ally.stats.set('hp', 1);
-    rescuer.stats.set('base.hp', 100);
-    rescuer.stats.set('hp', 100);
-
-    help.cast(rescuer, ally, threePlayerGame, { proc: 1 });
-    attack.cast(attacker, ally, threePlayerGame, { proc: 1 });
-
-    expect(ally.affects.getEffectsByAction('attack')).toHaveLength(0);
-    expect(rescuer.affects.getEffectsByAction('attack')).toHaveLength(1);
-
-    handsHeal.cast(ally, ally, threePlayerGame, { proc: 1 });
-
-    expect(ally.stats.val('hp')).toBeGreaterThan(1);
   });
 });

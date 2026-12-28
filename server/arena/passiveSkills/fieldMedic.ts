@@ -19,7 +19,6 @@ const params: PassiveSkillAttributes = {
   effect: [30, 45, 60],
   profList: { l: 1 },
   bonusCost: [10, 20, 30],
-  branch: 'scout',
   branches: ['scout'],
   actionTypes: ['heal'],
 };

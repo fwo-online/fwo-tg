@@ -19,11 +19,14 @@ describe('SkillService branch learning', () => {
     await expect(SkillService.learnSkill(char, 'disarm')).rejects.toThrow('уровень');
   });
 
-  it('allows a hybrid through its first-class branch', async () => {
-    const doc = await TestUtils.createCharacter({ prof: CharacterClass.Archer, bonus: 100, exp: 100000 });
+  it('does not allow learning disarm through another branch', async () => {
+    const doc = await TestUtils.createCharacter({
+      prof: CharacterClass.Warrior,
+      bonus: 100,
+      exp: 100000,
+    });
     const char = arena.characters[doc.id];
-    await BranchService.selectBranch(char, 'scout');
-    await SkillService.learnSkill(char, 'disarm');
-    expect(char.skills.disarm).toBe(1);
+    await BranchService.selectBranch(char, 'guardian');
+    await expect(SkillService.learnSkill(char, 'disarm')).rejects.toThrow('невыбранной');
   });
 });

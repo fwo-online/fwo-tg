@@ -14,7 +14,6 @@ export interface PassiveSkillAttributes {
   displayName: string;
   description: string;
   profList?: ProfsLvl;
-  branch?: BranchKey;
   branches?: BranchKey[];
   weaponTypes?: string[];
   actionTypes?: ActionType[];
@@ -33,7 +32,6 @@ export abstract class PassiveSkillConstructor extends BaseAction {
   effect: number[];
   bonusCost: number[];
   profList?: ProfsLvl;
-  branch?: BranchKey;
   branches: BranchKey[] = [];
   actionType: ActionType = 'passive';
   weaponTypes?: string[];
@@ -50,8 +48,7 @@ export abstract class PassiveSkillConstructor extends BaseAction {
     this.displayName = attributes.displayName;
     this.description = attributes.description;
     this.profList = attributes.profList;
-    this.branches = attributes.branches ?? (attributes.branch ? [attributes.branch] : []);
-    this.branch = attributes.branch ?? this.branches[0];
+    this.branches = attributes.branches ?? [];
     this.skipChance = attributes.skipChance ?? false;
     if (attributes.weaponTypes) {
       this.weaponTypes = attributes.weaponTypes;

@@ -9,7 +9,6 @@ export interface BaseAbility {
   description: string;
   bonusCost: number[];
   classList?: Partial<Record<CharacterClass, number>>;
-  branch?: BranchKey;
   branches?: BranchKey[];
 }
 

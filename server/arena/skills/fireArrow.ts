@@ -27,7 +27,6 @@ class FireArrow extends Skill {
       effect: [2, 4, 6],
       profList: { l: 3 },
       bonusCost: [10, 20, 30],
-      branch: 'barrage',
       branches: ['barrage'],
       weaponTypes: ['range'],
     });
