@@ -1,3 +1,4 @@
+import { EffectType } from '@fwo/shared';
 import { attack } from '@/arena/actions';
 import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import { PassiveSkillConstructor } from '@/arena/Constuructors/PassiveSkillConstructor';
@@ -22,6 +23,7 @@ class SweepingBlow extends PassiveSkillConstructor {
       weaponTypes: ['cut'],
       actionTypes: ['phys'],
     });
+    this.effectType = EffectType.Physical;
   }
 
   run(ctx: BaseActionContext) {
