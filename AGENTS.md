@@ -57,6 +57,7 @@ fwo-tg/
 - **[Graceful Shutdown и режим обслуживания](docs/specs/graceful-shutdown-spec.md)** — админ-команда `/maintenance` в Telegram, drain-режим с ожиданием завершения боёв/леса/башни, безопасная эвакуация из леса с лутом и корректная обработка `SIGTERM`/`SIGINT`
 - **[Proposal: Расширение PvE, UX и удержания](docs/specs/pve-retention-ux-proposal.md)** — верхнеуровневый обзор идей для развития вылазок, Solo/Server PvE, ежедневного цикла и дорожная карта внедрения (Draft)
 - **[Сокращение веток Воина и Лучника](docs/specs/warrior-archer-skills-pruning-spec.md)** — 2 активных умения + 1 пассивка на ветку, удаление гибридов и дублирующих механик, `lacerate`/`eagleEye` как оружейные пассивки (Draft)
+- **[Новые умения Воина v2](docs/specs/warrior-skills-v2-spec.md)** — `shieldBash`, `bloodthirst`, `weightyArgument`, `riposte`, эффект `concussion` и расширение контекста каста (`value`/`tags`) (Draft)
 - **[Полноэкранный режим, боевой лог и чаты в UI](docs/specs/fullscreen-in-app-chat-spec.md)** — fullscreen, боевой лог `BattleLog` и чаты в Mini App, отказ от Telegram-лога/чата (Proposal)
 
 ## Конвенции
