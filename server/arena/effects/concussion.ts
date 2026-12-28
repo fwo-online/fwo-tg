@@ -24,7 +24,6 @@ class Concussion extends LongMagic {
       chance: [100],
       effect: [],
       profList: [],
-      isCleansable: false,
     });
   }
 

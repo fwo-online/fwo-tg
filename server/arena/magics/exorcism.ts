@@ -35,7 +35,7 @@ class Exorcism extends CommonMagic {
     target.affects.filterAffects((affect) => {
       const action = arena.actions[affect.action];
       if (action instanceof Magic) {
-        return !action.isCleansable || action.magType !== 'bad' || affect.type !== 'long-effect';
+        return action.magType !== 'bad' || affect.type !== 'long-effect';
       }
 
       return true;

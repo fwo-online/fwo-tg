@@ -122,7 +122,7 @@ describe('concussion', () => {
     }
   }
 
-  it('is not removed by dispel in the same round', () => {
+  it('is removed by dispel in the next round and does not reduce attack', () => {
     const [initiator, target] = game.players.players;
     addConcussion(initiator, target);
     expect(target.stats.val('phys.attack')).toBe(90);
@@ -130,12 +130,12 @@ describe('concussion', () => {
 
     cleansedPlayerAttacks(dispel, 'concussion-dispel');
 
-    expect(target.affects.getEffectsByAction('concussion')).toHaveLength(1);
-    expect(target.stats.val('phys.attack')).toBeCloseTo(basePhys * 0.9, 2);
-    expect(target.stats.val('magic.attack')).toBeCloseTo(baseMagic * 0.9, 2);
+    expect(target.affects.getEffectsByAction('concussion')).toHaveLength(0);
+    expect(target.stats.val('phys.attack')).toBe(basePhys);
+    expect(target.stats.val('magic.attack')).toBe(baseMagic);
   });
 
-  it('is not removed by exorcism in the same round', () => {
+  it('is removed by exorcism in the next round and does not reduce attack', () => {
     const [initiator, target] = game.players.players;
     addConcussion(initiator, target);
     expect(target.stats.val('phys.attack')).toBe(90);
@@ -143,12 +143,12 @@ describe('concussion', () => {
 
     cleansedPlayerAttacks(exorcism, 'concussion-exorcism');
 
-    expect(target.affects.getEffectsByAction('concussion')).toHaveLength(1);
-    expect(target.stats.val('phys.attack')).toBeCloseTo(basePhys * 0.9, 2);
-    expect(target.stats.val('magic.attack')).toBeCloseTo(baseMagic * 0.9, 2);
+    expect(target.affects.getEffectsByAction('concussion')).toHaveLength(0);
+    expect(target.stats.val('phys.attack')).toBe(basePhys);
+    expect(target.stats.val('magic.attack')).toBe(baseMagic);
   });
 
-  function addCleansableLongEffect(initiator: Player, target: Player) {
+  function addCurseLongEffect(initiator: Player, target: Player) {
     target.affects.addLongEffect({
       action: curse.name,
       initiator,
@@ -156,35 +156,35 @@ describe('concussion', () => {
     });
   }
 
-  it('allows dispel to remove a cleansable long-effect magic while keeping concussion', () => {
+  it('removes concussion together with another long-effect magic by dispel', () => {
     const [initiator, target] = game.players.players;
     addConcussion(initiator, target);
-    addCleansableLongEffect(initiator, target);
+    addCurseLongEffect(initiator, target);
     expect(target.affects.getEffectsByAction(curse.name)).toHaveLength(1);
 
     cleansedPlayerAttacks(dispel, 'concussion-dispel-curse');
 
-    expect(target.affects.getEffectsByAction(concussion.name)).toHaveLength(1);
+    expect(target.affects.getEffectsByAction(concussion.name)).toHaveLength(0);
     expect(target.affects.getEffectsByAction(curse.name)).toHaveLength(0);
-    expect(target.stats.val('phys.attack')).toBeCloseTo(basePhys * 0.9, 2);
-    expect(target.stats.val('magic.attack')).toBeCloseTo(baseMagic * 0.9, 2);
+    expect(target.stats.val('phys.attack')).toBe(basePhys);
+    expect(target.stats.val('magic.attack')).toBe(baseMagic);
   });
 
-  it('allows exorcism to remove a cleansable long-effect magic while keeping concussion', () => {
+  it('removes concussion together with another long-effect magic by exorcism', () => {
     const [initiator, target] = game.players.players;
     addConcussion(initiator, target);
-    addCleansableLongEffect(initiator, target);
+    addCurseLongEffect(initiator, target);
     expect(target.affects.getEffectsByAction(curse.name)).toHaveLength(1);
 
     cleansedPlayerAttacks(exorcism, 'concussion-exorcism-curse');
 
-    expect(target.affects.getEffectsByAction(concussion.name)).toHaveLength(1);
+    expect(target.affects.getEffectsByAction(concussion.name)).toHaveLength(0);
     expect(target.affects.getEffectsByAction(curse.name)).toHaveLength(0);
-    expect(target.stats.val('phys.attack')).toBeCloseTo(basePhys * 0.9, 2);
-    expect(target.stats.val('magic.attack')).toBeCloseTo(baseMagic * 0.9, 2);
+    expect(target.stats.val('phys.attack')).toBe(basePhys);
+    expect(target.stats.val('magic.attack')).toBe(baseMagic);
   });
 
-  it('applies the magic.attack penalty before magicDefense in the next round', () => {
+  it('computes magicDefense from unpenalized magic.attack before the concussion stage', () => {
     const [initiator, target] = game.players.players;
     addConcussion(initiator, target);
 
@@ -202,17 +202,17 @@ describe('concussion', () => {
 
     expect(engine(game)).toBe(game);
 
-    const penalizedMagicAttack = floatNumber(baseMagic * 0.9);
     const baseEffect = 6.5; // 1d4+4 at Math.random() = 0.5
-    const expectedEffect = floatNumber(baseEffect * (1 + 0.01 * penalizedMagicAttack));
-    const unpenalizedEffect = floatNumber(baseEffect * (1 + 0.01 * baseMagic));
+    const expectedEffect = floatNumber(baseEffect * (1 + 0.01 * baseMagic));
+    const penalizedEffect = floatNumber(baseEffect * (1 + 0.01 * floatNumber(baseMagic * 0.9)));
 
     expect(magicDefense.name).toBe('magicDefense');
     expect(target.stats.val('magic.defence')).toBe(expectedEffect);
-    expect(expectedEffect).not.toBe(unpenalizedEffect);
+    expect(expectedEffect).not.toBe(penalizedEffect);
+    expect(target.stats.val('magic.attack')).toBe(floatNumber(baseMagic * 0.9));
   });
 
-  it('applies the magic.attack penalty before silence in the next round', () => {
+  it('lets silence see base magic.attack before the concussion stage in the next round', () => {
     const [initiator, target] = game.players.players;
     addConcussion(initiator, target);
 
@@ -241,8 +241,8 @@ describe('concussion', () => {
       chanceSpy.mockRestore();
     }
 
-    expect(seenMagicAttack).toBe(floatNumber(baseMagic * 0.9));
-    expect(seenMagicAttack).not.toBe(baseMagic);
+    expect(seenMagicAttack).toBe(baseMagic);
+    expect(seenMagicAttack).not.toBe(floatNumber(baseMagic * 0.9));
   });
 
   it('allows repeated applications with separate long effects and clears both after two rounds', () => {

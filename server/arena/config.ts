@@ -37,14 +37,13 @@ export default {
     m: 'staff',
   }, // Порядок выполнения магия (ОЧЕНЬ ОПАСНО!)
   stages: [
-    // Reapply saved stat reductions before all round actions (including silence/magicDefense).
-    // Concussion is not cleansable, so cleansing spells never remove it.
-    'concussion',
     'silence',
     'magicDefense',
     // 'mass_silence',
     'dispel',
     'exorcism',
+    // Reapply saved stat reductions after dispel/exorcism cleansing and before round actions.
+    'concussion',
     'anathema',
     // 8mpb armag
     // 8pmb podmena?!?
