@@ -5,8 +5,8 @@ import {
   validateChatText,
 } from '@fwo/shared';
 import { onMount } from 'svelte';
-import { popup } from '$lib/components/Popup/popup.svelte';
 import { getSocket } from '$lib/constext/socket';
+import { createRequestRunner } from '$lib/utils/create-request.svelte';
 import { onSocket } from '$lib/utils/on-socket';
 import { appendChatMessage, MAX_CACHED_MESSAGES, mergeChatMessages, wasChatTrimmed } from './chat';
 
@@ -21,65 +21,6 @@ export const useChat = () => {
   let isOpen = $state(false);
   let unreadCount = $state(0);
   let hasMore = $state(false);
-  let isLoading = $state(false);
-  let isLoadingOlder = $state(false);
-  let isSending = $state(false);
-
-  const loadHistory = async () => {
-    if (isLoading) {
-      return;
-    }
-
-    isLoading = true;
-
-    try {
-      const res = await socket.emitWithAck('chat:history', { channel });
-
-      if (res.error) {
-        popup.info({ message: res.message ?? HISTORY_LOAD_ERROR });
-        return;
-      }
-
-      messages = mergeChatMessages(messages, res.messages).slice(-MAX_CACHED_MESSAGES);
-      hasMore = res.hasMore;
-    } catch {
-      popup.info({ message: HISTORY_LOAD_ERROR });
-    } finally {
-      isLoading = false;
-    }
-  };
-
-  const loadOlder = async () => {
-    if (isLoadingOlder || !hasMore) {
-      return;
-    }
-
-    const oldest = messages[0];
-    if (!oldest) {
-      return;
-    }
-
-    isLoadingOlder = true;
-
-    try {
-      const res = await socket.emitWithAck('chat:history', {
-        channel,
-        before: oldest.createdAt,
-      });
-
-      if (res.error) {
-        popup.info({ message: res.message ?? HISTORY_LOAD_ERROR });
-        return;
-      }
-
-      messages = mergeChatMessages(res.messages, messages);
-      hasMore = res.hasMore;
-    } catch {
-      popup.info({ message: HISTORY_LOAD_ERROR });
-    } finally {
-      isLoadingOlder = false;
-    }
-  };
 
   const appendMessage = (message: ChatMessage) => {
     const previousOldestId = messages[0]?.id;
@@ -90,38 +31,79 @@ export const useChat = () => {
     }
   };
 
-  const send = async (rawText: string): Promise<boolean> => {
-    if (isSending) {
-      return false;
+  const loadHistoryRequest = createRequestRunner(async () => {
+    const res = await socket.emitWithAck('chat:history', { channel }).catch(() => {
+      throw new Error(HISTORY_LOAD_ERROR);
+    });
+
+    if (res.error) {
+      throw new Error(res.message ?? HISTORY_LOAD_ERROR);
     }
 
+    messages = mergeChatMessages(messages, res.messages).slice(-MAX_CACHED_MESSAGES);
+    hasMore = res.hasMore;
+  });
+
+  const loadOlderRequest = createRequestRunner(async (before: string) => {
+    const res = await socket.emitWithAck('chat:history', { channel, before }).catch(() => {
+      throw new Error(HISTORY_LOAD_ERROR);
+    });
+
+    if (res.error) {
+      throw new Error(res.message ?? HISTORY_LOAD_ERROR);
+    }
+
+    messages = mergeChatMessages(res.messages, messages);
+    hasMore = res.hasMore;
+  });
+
+  const sendRequest = createRequestRunner(async (rawText: string) => {
     const validation = validateChatText(rawText);
     if (!validation.ok) {
-      popup.info({ message: validation.error });
-      return false;
+      throw new Error(validation.error);
     }
 
-    isSending = true;
-
-    try {
-      const res = await socket.emitWithAck('chat:send', {
-        channel,
-        text: validation.text,
+    const res = await socket
+      .emitWithAck('chat:send', { channel, text: validation.text })
+      .catch(() => {
+        throw new Error(SEND_ERROR);
       });
 
-      if (res.error) {
-        popup.info({ message: res.message ?? SEND_ERROR });
-        return false;
-      }
-
-      appendMessage(res.message);
-      return true;
-    } catch {
-      popup.info({ message: SEND_ERROR });
-      return false;
-    } finally {
-      isSending = false;
+    if (res.error) {
+      throw new Error(res.message ?? SEND_ERROR);
     }
+
+    appendMessage(res.message);
+    return true;
+  });
+
+  const loadHistory = async () => {
+    if (loadHistoryRequest.pending) {
+      return;
+    }
+
+    await loadHistoryRequest.run();
+  };
+
+  const loadOlder = async () => {
+    if (loadOlderRequest.pending || !hasMore) {
+      return;
+    }
+
+    const oldest = messages[0];
+    if (!oldest) {
+      return;
+    }
+
+    await loadOlderRequest.run(oldest.createdAt);
+  };
+
+  const send = async (rawText: string): Promise<boolean> => {
+    if (sendRequest.pending) {
+      return false;
+    }
+
+    return (await sendRequest.run(rawText)) === true;
   };
 
   onSocket('chat:new', (message) => {
@@ -180,13 +162,13 @@ export const useChat = () => {
       return hasMore;
     },
     get isLoading() {
-      return isLoading;
+      return loadHistoryRequest.pending;
     },
     get isLoadingOlder() {
-      return isLoadingOlder;
+      return loadOlderRequest.pending;
     },
     get isSending() {
-      return isSending;
+      return sendRequest.pending;
     },
   };
 };

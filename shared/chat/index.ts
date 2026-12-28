@@ -1,3 +1,5 @@
+import * as v from 'valibot';
+
 export const CHAT_GLOBAL_CHANNEL = 'global' as const;
 export type ChatChannel = 'global' | `game:${string}`;
 export const CHAT_MESSAGE_MAX_LENGTH = 500;
@@ -28,21 +30,13 @@ export const isGlobalChatChannel = (channel: ChatChannel) => channel === CHAT_GL
 export const getChatRoom = (channel: ChatChannel) => `chat:${channel}`;
 
 const INVISIBLE_CHARS = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g;
-
-const stripControlChars = (text: string): string => {
-  let result = '';
-  for (const char of text) {
-    const code = char.codePointAt(0) ?? 0;
-    const isControl = (code <= 0x1f && code !== 0x0a && code !== 0x09) || code === 0x7f;
-    if (!isControl) {
-      result += char;
-    }
-  }
-  return result;
-};
+// biome-ignore lint/suspicious/noControlCharactersInRegex: intentionally filter C0 control characters and DEL
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
 
 export function sanitizeChatText(text: string): string {
-  return stripControlChars(text.replace(/\r\n?/g, '\n'))
+  return text
+    .replace(/\r\n?/g, '\n')
+    .replace(CONTROL_CHARS, (char) => (char === '\n' || char === '\t' ? char : ''))
     .replace(INVISIBLE_CHARS, '')
     .replace(/[ \t]+/g, ' ')
     .replace(/ *\n */g, '\n')
@@ -52,22 +46,25 @@ export function sanitizeChatText(text: string): string {
 
 export type ChatTextValidation = { ok: true; text: string } | { ok: false; error: string };
 
+export const ChatTextSchema = v.pipe(
+  v.string(),
+  v.transform(sanitizeChatText),
+  v.nonEmpty('Сообщение не может быть пустым'),
+  v.check(
+    (text) => [...text].length <= CHAT_MESSAGE_MAX_LENGTH,
+    `Сообщение слишком длинное (максимум ${CHAT_MESSAGE_MAX_LENGTH} символов)`,
+  ),
+);
+
 export function validateChatText(raw: unknown): ChatTextValidation {
   if (typeof raw !== 'string') {
     return { ok: false, error: 'Сообщение не может быть пустым' };
   }
 
-  const text = sanitizeChatText(raw);
-  if (!text) {
-    return { ok: false, error: 'Сообщение не может быть пустым' };
+  const result = v.safeParse(ChatTextSchema, raw);
+  if (result.success) {
+    return { ok: true, text: result.output };
   }
 
-  if ([...text].length > CHAT_MESSAGE_MAX_LENGTH) {
-    return {
-      ok: false,
-      error: `Сообщение слишком длинное (максимум ${CHAT_MESSAGE_MAX_LENGTH} символов)`,
-    };
-  }
-
-  return { ok: true, text };
+  return { ok: false, error: result.issues[0]?.message ?? 'Сообщение не может быть пустым' };
 }

@@ -66,7 +66,9 @@ export const createRequestRunner = <T extends (...args: any[]) => Promise<any>>(
   };
 
   return {
-    pending,
+    get pending() {
+      return pending;
+    },
     run,
     attach,
   };
