@@ -121,6 +121,11 @@ createWebSocket() → ждёт Socket.IO 'connect' (таймаут 15s; сраз
 - Главная страница персонажа: карточка с классом/уровнем/опытом
 - Навигация: Характеристики, Магии/Умения, Пассивные, Инвентарь, Клан
 
+### Создание клана (`client/src/routes/(app)/character/clan/create/+page.svelte`)
+- Форма ввода названия клана с подсказкой по формату (`nameSchema`: 3–16 символов, только буквы и цифры) и блокировкой кнопки при пустом вводе (`createRequestRunner` синхронизирует `button.disabled` с `disabled()`).
+- Ошибки запросов (включая ошибки валидации `HTTP 400`) отображаются через общий игровой диалог `popup.info` (`client/src/lib/utils/make-request.svelte.ts` → `client/src/lib/components/Popup/popup.svelte.ts`).
+- После успешного `POST /clan` (`client/src/lib/clan/clan.svelte.ts`) инвалидируются `app:clans` и `app:character`, выполняется переход на `#/character/clan` (`replaceState: true`) и показывается уведомление.
+
 ## Общие компоненты
 
 | Компонент | Файл | Назначение |
