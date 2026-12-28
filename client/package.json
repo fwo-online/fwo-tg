@@ -33,6 +33,7 @@
     "hono": "catalog:",
     "nes.css": "^2.3.0",
     "runed": "^0.37.1",
-    "socket.io-client": "^4.8.3"
+    "socket.io-client": "^4.8.3",
+    "svelte-bottom-sheet": "3.0.0-rc.2"
   }
 }

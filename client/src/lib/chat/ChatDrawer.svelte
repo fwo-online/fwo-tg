@@ -1,34 +1,26 @@
 <script lang="ts">
   import { CHAT_MESSAGE_MAX_LENGTH } from "@fwo/shared";
   import { tick } from "svelte";
+  import * as BottomSheet from "svelte-bottom-sheet";
   import {
     formatChatTime,
     getChatAuthorName,
     getChatPreviewText,
     isChatNearBottom,
-    shouldCloseDrawerOnSwipe,
-    shouldStartDrawerDrag,
   } from "./chat";
   import type { ChatStore } from "./chat.svelte";
 
   let { chat }: { chat: ChatStore } = $props();
 
   let draft = $state("");
-  let dragOffset = $state(0);
-  let dragStartY: number | null = null;
-  let isDragging = $state(false);
+  let sheetOpen = $state(false);
   let listElement: HTMLDivElement | undefined = $state();
   let previousTailId: string | undefined;
   let isAtBottom = true;
 
-  const startDrag = (event: PointerEvent) => {
-    if (!shouldStartDrawerDrag(event.target)) {
-      return;
-    }
-    dragStartY = event.clientY;
-    isDragging = true;
-    (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
-  };
+  $effect(() => {
+    sheetOpen = chat.isOpen;
+  });
 
   const handleScroll = (event: Event) => {
     isAtBottom = isChatNearBottom(event.currentTarget as HTMLDivElement);
@@ -53,23 +45,6 @@
     const delta = element.scrollHeight - previousHeight;
     if (delta !== 0) {
       element.scrollTop = Math.max(0, previousTop + delta);
-    }
-  };
-
-  const moveDrag = (event: PointerEvent) => {
-    if (dragStartY === null) {
-      return;
-    }
-    dragOffset = Math.max(0, event.clientY - dragStartY);
-  };
-
-  const finishDrag = () => {
-    const shouldClose = shouldCloseDrawerOnSwipe(dragOffset);
-    dragOffset = 0;
-    dragStartY = null;
-    isDragging = false;
-    if (shouldClose) {
-      chat.close();
     }
   };
 
@@ -124,86 +99,91 @@
   });
 </script>
 
-{#if chat.isOpen}
-  <button
-    type="button"
-    class="fixed inset-0 z-40 bg-black/40"
-    aria-label="Закрыть чат"
-    onclick={() => chat.close()}
-  ></button>
-  <div
-    role="dialog"
-    aria-modal="true"
-    aria-label="Общий чат"
-    class={[
-      "fixed left-0 right-0 bottom-0 z-50 flex h-[65%] max-h-[70vh] flex-col rounded-t-2xl shadow-2xl",
-      !isDragging && "transition-transform duration-200",
-    ]}
-    style:background-color="var(--tg-theme-bg-color)"
-    style:color="var(--tg-theme-text-color)"
-    style:transform={`translateY(${dragOffset}px)`}
+<BottomSheet.Root
+  bind:isSheetOpen={sheetOpen}
+  maxHeight={0.65}
+  onopen={() => chat.open()}
+  onclose={() => chat.close()}
+>
+  <BottomSheet.Trigger
+    class="w-full shrink-0 flex items-center gap-2 border-t border-black/10 px-3 py-1.5 text-xs"
+    style="background-color: var(--tg-theme-bg-color); color: var(--tg-theme-text-color)"
+    aria-label="Открыть чат"
   >
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <header
-      class="touch-none select-none"
-      onpointerdown={startDrag}
-      onpointermove={moveDrag}
-      onpointerup={finishDrag}
-      onpointercancel={finishDrag}
-    >
-      <div class="mx-auto mt-2 h-1 w-10 rounded-full bg-current opacity-30"></div>
-      <div class="flex items-center justify-between px-4 py-2">
-        <span class="text-sm font-bold">Общий чат</span>
-        <button
-          type="button"
-          class="px-2 text-lg leading-none opacity-70"
-          aria-label="Закрыть чат"
-          onclick={() => chat.close()}
-        >
-          ✕
-        </button>
-      </div>
-    </header>
+    <span aria-hidden="true">💬</span>
+    <span class="flex-1 truncate text-left">{getChatPreviewText(chat.messages)}</span>
+    {#if chat.unreadCount > 0}
+      <span
+        class="rounded-full px-1.5 py-0.5 text-[10px] font-bold text-white"
+        style="background-color: var(--tg-theme-button-color, #2481cc)"
+      >
+        {chat.unreadCount > 99 ? "99+" : chat.unreadCount}
+      </span>
+    {/if}
+  </BottomSheet.Trigger>
 
-    <div
-      bind:this={listElement}
+  <BottomSheet.Overlay class="z-40 bg-black/40" />
+
+  <BottomSheet.Sheet
+    class="z-50 flex flex-col rounded-t-2xl shadow-2xl"
+    style="background-color: var(--tg-theme-bg-color); color: var(--tg-theme-text-color)"
+  >
+    <BottomSheet.Handle class="mx-auto mt-2 h-1 w-10 rounded-full bg-current opacity-30" />
+    <header class="flex items-center justify-between px-4 py-2">
+      <BottomSheet.Title class="text-sm font-bold">Общий чат</BottomSheet.Title>
+      <button
+        type="button"
+        class="px-2 text-lg leading-none opacity-70"
+        aria-label="Закрыть чат"
+        onclick={() => chat.close()}
+      >
+        ✕
+      </button>
+    </header>
+    <BottomSheet.Description class="sr-only">Общий чат</BottomSheet.Description>
+
+    <BottomSheet.Content
       class="flex-1 min-h-0 overflow-y-auto px-3 py-2 flex flex-col gap-2"
       onscroll={handleScroll}
     >
-      {#if chat.isLoading && chat.messages.length === 0}
-        <p class="py-4 text-center text-xs opacity-60">Загрузка истории...</p>
-      {:else}
-        {#if chat.hasMore}
-          <div class="flex justify-center">
-            <button
-              type="button"
-              class="rounded px-3 py-1 text-xs disabled:opacity-50"
-              style:background-color="var(--tg-theme-secondary-bg-color)"
-              disabled={chat.isLoadingOlder}
-              onclick={() => void loadOlder()}
-            >
-              {chat.isLoadingOlder ? "Загрузка..." : "Загрузить ещё"}
-            </button>
-          </div>
-        {/if}
-        {#if chat.messages.length === 0}
-          <p class="py-4 text-center text-xs opacity-60">Сообщений пока нет</p>
-        {/if}
-        {#each chat.messages as message (message.id)}
-          <div class="flex flex-col gap-0.5">
-            <div class="flex items-baseline gap-2">
-              <span class="text-xs font-bold">{getChatAuthorName(message.author)}</span>
-              <span class="text-[10px] opacity-50">{formatChatTime(message.createdAt)}</span>
-            </div>
-            <p class="whitespace-pre-wrap break-words text-sm">{message.text}</p>
-          </div>
-        {/each}
-      {/if}
-    </div>
+      {#snippet child({ props })}
+        <div {...props} bind:this={listElement}>
+          {#if chat.isLoading && chat.messages.length === 0}
+            <p class="py-4 text-center text-xs opacity-60">Загрузка истории...</p>
+          {:else}
+            {#if chat.hasMore}
+              <div class="flex justify-center">
+                <button
+                  type="button"
+                  class="rounded px-3 py-1 text-xs disabled:opacity-50"
+                  style="background-color: var(--tg-theme-secondary-bg-color)"
+                  disabled={chat.isLoadingOlder}
+                  onclick={() => void loadOlder()}
+                >
+                  {chat.isLoadingOlder ? "Загрузка..." : "Загрузить ещё"}
+                </button>
+              </div>
+            {/if}
+            {#if chat.messages.length === 0}
+              <p class="py-4 text-center text-xs opacity-60">Сообщений пока нет</p>
+            {/if}
+            {#each chat.messages as message (message.id)}
+              <div class="flex flex-col gap-0.5">
+                <div class="flex items-baseline gap-2">
+                  <span class="text-xs font-bold">{getChatAuthorName(message.author)}</span>
+                  <span class="text-[10px] opacity-50">{formatChatTime(message.createdAt)}</span>
+                </div>
+                <p class="whitespace-pre-wrap break-words text-sm">{message.text}</p>
+              </div>
+            {/each}
+          {/if}
+        </div>
+      {/snippet}
+    </BottomSheet.Content>
 
     <form
       class="flex items-end gap-2 border-t px-3 pt-2 pb-content-safe-bottom"
-      style:border-color="var(--tg-theme-secondary-bg-color)"
+      style="border-color: var(--tg-theme-secondary-bg-color)"
       onsubmit={handleSubmit}
     >
       <textarea
@@ -212,8 +192,7 @@
         maxlength={CHAT_MESSAGE_MAX_LENGTH}
         placeholder="Сообщение..."
         class="min-h-0 flex-1 resize-none rounded-lg px-3 py-2 text-sm outline-none"
-        style:background-color="var(--tg-theme-secondary-bg-color)"
-        style:color="var(--tg-theme-text-color)"
+        style="background-color: var(--tg-theme-secondary-bg-color); color: var(--tg-theme-text-color)"
         onkeydown={handleKeydown}
       ></textarea>
       <button
@@ -225,25 +204,5 @@
         ➤
       </button>
     </form>
-  </div>
-{:else}
-  <button
-    type="button"
-    class="w-full shrink-0 flex items-center gap-2 border-t border-black/10 px-3 py-1.5 text-xs"
-    style:background-color="var(--tg-theme-bg-color)"
-    style:color="var(--tg-theme-text-color)"
-    aria-label="Открыть чат"
-    onclick={() => chat.open()}
-  >
-    <span aria-hidden="true">💬</span>
-    <span class="flex-1 truncate text-left">{getChatPreviewText(chat.messages)}</span>
-    {#if chat.unreadCount > 0}
-      <span
-        class="rounded-full px-1.5 py-0.5 text-[10px] font-bold text-white"
-        style:background-color="var(--tg-theme-button-color, #2481cc)"
-      >
-        {chat.unreadCount > 99 ? "99+" : chat.unreadCount}
-      </span>
-    {/if}
-  </button>
-{/if}
+  </BottomSheet.Sheet>
+</BottomSheet.Root>
