@@ -1,5 +1,6 @@
 import type { Character } from '@/character';
 import type { CharacterPublic } from '@/character/characterPublic';
+import type { ChatChannel, ChatHistoryPayload, ChatMessage } from '@/chat';
 import type { ClanPublic } from '@/clan';
 import type { ForestEventAction, ForestEventResult, ForestEventType, ForestStatus } from '@/forest';
 import type { GameResult, GameStatus, GameType } from '@/game';
@@ -18,6 +19,14 @@ export type OrderResponse = RPC<{
 
 export type ClientToServerMessage = Message<{
   character: [callback: (character: Character) => void];
+  'chat:history': [
+    payload: { channel: ChatChannel; before?: string },
+    callback: (payload: RPC<ChatHistoryPayload>) => void,
+  ];
+  'chat:send': [
+    payload: { channel: ChatChannel; text: string },
+    callback: (payload: RPC<{ message: ChatMessage }>) => void,
+  ];
   'lobby:enter': [callback: (characters: Record<GameType, CharacterPublic[]>) => void];
   'lobby:leave': [];
   'lobby:start': [type: GameType, callback: (payload: RPC<{ success?: boolean }>) => void];
@@ -53,7 +62,9 @@ export type ClientToServerMessage = Message<{
     ) => void,
   ];
   'tower:accept': [accept: boolean, callback: (payload: RPC<{ accepted: string[] }>) => void];
-  'forest:lobby': [callback: (payload: RPC<{ debuffLevel: number; rewardMultiplier: number }>) => void];
+  'forest:lobby': [
+    callback: (payload: RPC<{ debuffLevel: number; rewardMultiplier: number }>) => void,
+  ];
   'forest:enter': [callback: (payload: RPC<{ forestId: string }>) => void];
   'forest:connect': [callback: (payload: RPC<ForestStatus>) => void];
   'forest:handleEvent': [
@@ -69,6 +80,7 @@ type Message<T extends Record<string, unknown[]>> = {
 
 export type ServerToClientMessage = Message<{
   character: [character: Character];
+  'chat:new': [message: ChatMessage];
   'lobby:enter': [character: CharacterPublic];
   'lobby:leave': [character: CharacterPublic];
   'lobby:list': [characters: Record<GameType, CharacterPublic[]>];

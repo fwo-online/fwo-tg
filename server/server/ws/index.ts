@@ -1,11 +1,12 @@
-import type { CharacterService } from '@/arena/CharacterService';
 import type { ClientToServerMessage, ServerToClientMessage } from '@fwo/shared';
 import type { DefaultEventsMap, Server as IOServer, Socket as IOSocket } from 'socket.io';
+import type { CharacterService } from '@/arena/CharacterService';
+import * as character from './character';
+import * as chat from './chat';
+import * as forest from './forest';
 import * as game from './game';
 import * as lobby from './lobby';
 import * as tower from './tower';
-import * as forest from './forest';
-import * as character from './character';
 
 export type Server = IOServer<
   ClientToServerMessage,
@@ -37,4 +38,5 @@ export const onConnection = (io: Server, socket: Socket) => {
   game.onConnection(io, socket);
   tower.onConnection(io, socket);
   forest.onConnection(io, socket);
+  chat.onConnection(io, socket);
 };

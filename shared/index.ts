@@ -1,6 +1,7 @@
 export * from './achievement';
 export * from './actions';
 export * from './character';
+export * from './chat';
 export * from './clan';
 export * from './forest';
 export * from './game';

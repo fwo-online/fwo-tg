@@ -133,6 +133,14 @@ GET    /character/list?ids=…   → публичные объекты по ID
 - `lobby:*` — вход/выход из лобби, старт/стоп поиска игры
 - `game:*` — действия в бою
 - `tower:*`, `forest:*` — аналогично
+- `chat:*` (`server/server/ws/chat.ts`) — общий чат: при подключении сокет входит в `chat:global`; `chat:history` (ack) отдаёт последние 30 сообщений/страницу по курсору `before`; `chat:send` (ack) валидирует, проверяет rate limit, сохраняет и рассылает `chat:new` в комнату канала.
+
+## Чат (in-app)
+
+- Модель: `server/models/chat-message.ts` (`chat_messages`): `channel` (`'global'` или `game:<id>`), `author { id, nick, clan? }`, `text`, `createdAt`, `expiresAt?`, `deletedAt?`; индексы `{ channel: 1, createdAt: -1 }` и sparse TTL `expiresAt` (`expireAfterSeconds: 0`).
+- Логика: `server/services/chat/ChatService.ts` — `ChatService` с инжектируемыми `ChatRepository`, `SlidingWindowRateLimiter`, часами; репозиторий по умолчанию (`mongoChatRepository`) работает с `ChatMessageModel`. `history()` отдаёт `ChatHistoryPayload { channel, messages, hasMore }` (ASC, страница 30, курсор `before`), `send()` санитизирует текст (`validateChatText` из `@fwo/shared`), проверяет rate limit 10 сообщений / 60 с на ключ `owner:channel`, пишет в БД. В фазе 3 поддерживается только канал `'global'`; `game:*` отклоняется `ValidationError`.
+- Общие типы, константы и чистые хелперы (`sanitizeChatText`, `validateChatText`, `getChatRoom`) — `shared/chat/index.ts`; WS-события `chat:history`/`chat:send`/`chat:new` — `shared/shared/message.ts`.
+- Клиент: чистая логика — `client/src/lib/chat/chat.ts`, рун-стор `useChat()` — `client/src/lib/chat/chat.svelte.ts`, шторка `ChatDrawer.svelte` монтируется в `client/src/routes/(app)/+layout.svelte`. Первичная история и пагинация — через ack `chat:history`; непрочитанные растут только при закрытой шторке; BackButton при открытой шторке показывает кнопку и закрывает шторку (`useBackButton` с опциями `onBack`/`isForcedVisible`).
 
 ## Режим обслуживания и Graceful Shutdown
 
