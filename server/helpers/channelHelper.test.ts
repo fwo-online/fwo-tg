@@ -1,54 +1,63 @@
-import { describe, expect, it } from 'bun:test';
-import type { Bot } from 'grammy';
+import { afterEach, describe, expect, it, spyOn } from 'bun:test';
+import { bot } from '@/bot/instance';
 import { checkUserIsChannelAdmin } from '@/helpers/channelHelper';
 
-function createBot(
-  getChatMember: (chatId: string | number, userId: number) => Promise<{ status: string }>,
+const spies: Array<{ mockRestore: () => void }> = [];
+
+function stubGetChatMember(
+  impl: (chatId: string | number, userId: number) => Promise<{ status: string }>,
 ) {
-  return {
-    api: { getChatMember },
-  } as unknown as Pick<Bot, 'api'>;
+  const spy = spyOn(bot.api, 'getChatMember');
+  spy.mockImplementation(impl as never);
+  spies.push(spy);
+  return spy;
 }
 
 describe('checkUserIsChannelAdmin', () => {
-  it('returns true for channel administrator', async () => {
-    const bot = createBot(async () => ({ status: 'administrator' }));
+  afterEach(() => {
+    for (const spy of spies.splice(0)) {
+      spy.mockRestore();
+    }
+  });
 
-    await expect(checkUserIsChannelAdmin(bot, 123, -100500)).resolves.toBe(true);
+  it('returns true for channel administrator', async () => {
+    stubGetChatMember(async () => ({ status: 'administrator' }));
+
+    await expect(checkUserIsChannelAdmin(123, -100500)).resolves.toBe(true);
   });
 
   it('returns true for channel creator', async () => {
-    const bot = createBot(async () => ({ status: 'creator' }));
+    stubGetChatMember(async () => ({ status: 'creator' }));
 
-    await expect(checkUserIsChannelAdmin(bot, '123', -100500)).resolves.toBe(true);
+    await expect(checkUserIsChannelAdmin('123', -100500)).resolves.toBe(true);
   });
 
   it.each(['member', 'restricted', 'left', 'kicked'])(
     'returns false for status %s',
     async (status) => {
-      const bot = createBot(async () => ({ status }));
+      stubGetChatMember(async () => ({ status }));
 
-      await expect(checkUserIsChannelAdmin(bot, 123, -100500)).resolves.toBe(false);
+      await expect(checkUserIsChannelAdmin(123, -100500)).resolves.toBe(false);
     },
   );
 
   it('passes chat id and numeric user id to getChatMember', async () => {
     const calls: Array<[string | number, number]> = [];
-    const bot = createBot(async (chatId, userId) => {
+    stubGetChatMember(async (chatId, userId) => {
       calls.push([chatId, userId]);
       return { status: 'creator' };
     });
 
-    await checkUserIsChannelAdmin(bot, '42', -100500);
+    await checkUserIsChannelAdmin('42', -100500);
 
     expect(calls).toEqual([[-100500, 42]]);
   });
 
   it('returns false when getChatMember throws', async () => {
-    const bot = createBot(async () => {
+    stubGetChatMember(async () => {
       throw new Error('Bad Request: chat not found');
     });
 
-    await expect(checkUserIsChannelAdmin(bot, 123, -100500)).resolves.toBe(false);
+    await expect(checkUserIsChannelAdmin(123, -100500)).resolves.toBe(false);
   });
 });

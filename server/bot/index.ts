@@ -74,7 +74,7 @@ bot.command('clan', async (ctx) => {
     return;
   }
 
-  const isAdmin = await checkUserIsChannelAdmin(bot, ctx.from.id, ctx.chat.id);
+  const isAdmin = await checkUserIsChannelAdmin(ctx.from.id, ctx.chat.id);
   if (!isAdmin) {
     await ctx.reply('Вы не являетесь администратором канала');
     return;

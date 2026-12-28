@@ -46,16 +46,11 @@ export interface MaintenanceHandlerLogger {
 }
 
 export interface MaintenanceHandlerOptions {
-  /** Проверка, является ли пользователь администратором основного канала. В `registerMaintenanceHandler` по умолчанию — `checkUserIsChannelAdmin`, в фабриках обработчиков — fail-closed. */
-  isAdmin?: (userId: number) => Promise<boolean>;
   service?: MaintenanceService;
   logger?: MaintenanceHandlerLogger;
 }
 
-const failClosedAdminCheck = async () => false;
-
 async function isMaintenanceAdmin(
-  isAdmin: (userId: number) => Promise<boolean>,
   userId: number | undefined,
   logger: MaintenanceHandlerLogger,
 ): Promise<boolean> {
@@ -63,7 +58,7 @@ async function isMaintenanceAdmin(
     return false;
   }
   try {
-    return (await isAdmin(userId)) === true;
+    return (await checkUserIsChannelAdmin(userId, BOT_CHAT_ID)) === true;
   } catch (error) {
     logger.warn(
       `Maintenance admin check failed: userId=${userId}`,
@@ -248,7 +243,6 @@ async function safeEditStatusMessage(
 }
 
 export function createMaintenanceCommandHandler(options: MaintenanceHandlerOptions = {}) {
-  const isAdmin = options.isAdmin ?? failClosedAdminCheck;
   const service = options.service ?? maintenanceService;
   const logger = options.logger ?? console;
 
@@ -259,7 +253,7 @@ export function createMaintenanceCommandHandler(options: MaintenanceHandlerOptio
     }
 
     const userId = ctx.from?.id;
-    if (!(await isMaintenanceAdmin(isAdmin, userId, logger))) {
+    if (!(await isMaintenanceAdmin(userId, logger))) {
       logger.warn(
         `Unauthorized /maintenance command attempt: userId=${String(userId ?? 'unknown')}`,
       );
@@ -307,7 +301,6 @@ export function createMaintenanceCommandHandler(options: MaintenanceHandlerOptio
 }
 
 export function createMaintenanceCallbackHandler(options: MaintenanceHandlerOptions = {}) {
-  const isAdmin = options.isAdmin ?? failClosedAdminCheck;
   const service = options.service ?? maintenanceService;
   const logger = options.logger ?? console;
 
@@ -319,7 +312,7 @@ export function createMaintenanceCallbackHandler(options: MaintenanceHandlerOpti
 
     const userId = ctx.from?.id;
     const chatType = ctx.chat?.type;
-    const isAllowed = chatType === 'private' && (await isMaintenanceAdmin(isAdmin, userId, logger));
+    const isAllowed = chatType === 'private' && (await isMaintenanceAdmin(userId, logger));
     if (!isAllowed) {
       logger.warn(
         `Unauthorized maintenance callback attempt: userId=${String(userId ?? 'unknown')} chatType=${String(chatType ?? 'unknown')}`,
@@ -492,11 +485,8 @@ export function registerMaintenanceHandler<C extends Context>(
 ): void {
   const service = options.service ?? maintenanceService;
   const logger = options.logger ?? console;
-  const isAdmin =
-    options.isAdmin ?? ((userId: number) => checkUserIsChannelAdmin(bot, userId, BOT_CHAT_ID));
-  const resolvedOptions: MaintenanceHandlerOptions = { ...options, isAdmin };
-  const commandHandler = createMaintenanceCommandHandler(resolvedOptions);
-  const callbackHandler = createMaintenanceCallbackHandler(resolvedOptions);
+  const commandHandler = createMaintenanceCommandHandler(options);
+  const callbackHandler = createMaintenanceCallbackHandler(options);
   const readyNotifier = createReadyNotifier(
     (chatId, text, opts) => bot.api.sendMessage(chatId, text, opts),
     logger,
