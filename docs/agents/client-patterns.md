@@ -65,11 +65,11 @@ export const client = hc<Server>(VITE_API_URL, {
   headers: () => ({ Authorization: `tma ${initData.raw()}` }),
 });
 
-// Обработчик запросов: ok → json, не ok → throw
+// Обработчик запросов: ok → json, не ok → throw RequestError со status
 export const createRequest = (method) => async (args) => {
   const res = await method(args);
   if (res.ok) return res.json();
-  throw new Error(await res.text());
+  throw new RequestError(res.status, await res.text());
 };
 ```
 
@@ -94,7 +94,7 @@ createWebSocket() → ждёт Socket.IO 'connect' (таймаут 15s; сраз
   auth: { authorization: `tma ${initData.raw()}` }
 ```
 
-- Корневой `+layout.ts` не запускает `createWebSocket()`, пока нет персонажа (`!character`); при ошибке подключения WS выбрасывает `error(503, ...)`, чтобы игровые страницы не монтировались с неподключённым сокетом.
+- Корневой `+layout.ts` загружает активного персонажа (`depends('app:character')`). Если `GET /character` вернул `404` (нет активного персонажа), на `#/create` возвращаются пустые данные без сокета, а с остальных маршрутов выполняется редирект на `#/create`. Для `#/help` пустые данные без сокета возвращаются при любых ошибках загрузки персонажа или подключения WS — справочник не требует персонажа и сокета. При прочих ошибках на остальных маршрутах выполняется редирект на `#/error`; сам `#/error` не запрашивает персонажа, чтобы не зациклить редирект. На странице ошибки есть кнопка «Перезагрузить», которая переходит на `#/` и повторяет загрузку персонажа и подключение сокета (простой `reload()` остался бы на `#/error`, где `load` ничего не запрашивает).
 - В Лесу (`client/src/routes/(app)/lobby/forest/+page.svelte`, `client/src/routes/forest/[forestID]/+page.svelte`) вызовы `emitWithAck` ограничены `socket.timeout(10000)`: при таймауте `forest:connect` отображается ошибка соединения с кнопкой «Повторить» (без редиректа и цикла с `useForestGuard`), а при явном `res.error` от сервера очищается `character().forest` перед переходом на `#/`.
 
 Контекст: `getSocket()` / `setSocket()` (`client/src/lib/constext/socket.ts`)

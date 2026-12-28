@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { goto } from "$app/navigation";
-  import { navigating, page } from "$app/state";
+  import { navigating } from "$app/state";
   import PopupHost from "$lib/components/Popup/PopupHost.svelte";
   import { setCharactertContext } from "$lib/constext/character";
   import { setSocket } from "$lib/constext/socket";
@@ -9,14 +8,6 @@
   import "./layout.css";
 
   let { children, data }: LayoutProps = $props();
-  let redirecting = $state(false);
-
-  if (!data.character && page.url.hash !== "#/help") {
-    redirecting = true;
-    goto("#/create", { replaceState: true }).finally(() => {
-      redirecting = false;
-    });
-  }
 
   setSocket(data.socket);
   setCharactertContext(() => data.character!);
@@ -60,6 +51,4 @@
 
 <PopupHost />
 
-{#if !redirecting}
-  {@render children()}
-{/if}
+{@render children()}

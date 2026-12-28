@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { goto } from "$app/navigation";
   import type { Snippet } from "svelte";
 
   type Props = { error?: string | Error; action?: Snippet };
@@ -15,9 +16,11 @@
       <p class="text-sm opacity-70">{description}</p>
     {/if}
   </div>
-  {#if action}
-    <div class="fixed bottom-4 left-2 right-2 flex flex-col">
+  <div class="fixed bottom-4 left-2 right-2 flex flex-col">
+    {#if action}
       {@render action()}
-    </div>
-  {/if}
+    {:else}
+      <button class="nes-btn" onclick={() => goto("#/")}>Перезагрузить</button>
+    {/if}
+  </div>
 </div>
