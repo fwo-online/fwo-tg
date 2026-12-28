@@ -57,13 +57,23 @@ interface CharacterState {
 
 ## API клиент
 
-Файл: `client/api/index.ts`
+Файл: `client/src/lib/api.ts`
 
 ```typescript
 // Типизированный Hono RPC клиент
-export const client = hc<Server>(VITE_API_URL, {
+export const client = hc<Server>(apiUrl ?? '/api', {
   headers: () => ({ Authorization: `tma ${initData.raw()}` }),
 });
+
+export class RequestError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'RequestError';
+    this.status = status;
+  }
+}
 
 // Обработчик запросов: ok → json, не ok → throw RequestError со status
 export const createRequest = (method) => async (args) => {
@@ -94,7 +104,10 @@ createWebSocket() → ждёт Socket.IO 'connect' (таймаут 15s; сраз
   auth: { authorization: `tma ${initData.raw()}` }
 ```
 
-- Корневой `+layout.ts` загружает активного персонажа (`depends('app:character')`). Если `GET /character` вернул `404` (нет активного персонажа), на `#/create` возвращаются пустые данные без сокета, а с остальных маршрутов выполняется редирект на `#/create`. Для `#/help` пустые данные без сокета возвращаются при любых ошибках загрузки персонажа или подключения WS — справочник не требует персонажа и сокета. При прочих ошибках на остальных маршрутах выполняется редирект на `#/error`; сам `#/error` не запрашивает персонажа, чтобы не зациклить редирект. На странице ошибки есть кнопка «Перезагрузить», которая переходит на `#/` и повторяет загрузку персонажа и подключение сокета (простой `reload()` остался бы на `#/error`, где `load` ничего не запрашивает).
+- Корневой `client/src/routes/+layout.ts` делает `depends('app:character')`, запрашивает `GET /character` через `createRequest` и только после загрузки персонажа вызывает `createWebSocket()`.
+- При `RequestError` со статусом `404` (нет персонажа) выполняется `redirect(307, '#/create')`, кроме `hashPath === '#/create'` и `'#/help'` — там возвращается `{ character: undefined, socket: undefined }`, чтобы deep-link на помощь работал без персонажа.
+- Для `hashPath === '#/help'` пустые данные без сокета возвращаются при любых ошибках загрузки персонажа или подключения WS — справочник не требует персонажа и сокета.
+- Любая другая ошибка загрузки персонажа или подключения WS → `redirect(307, '#/error')`. На `hashPath === '#/error'` load возвращается сразу с `{ character: undefined, socket: undefined }`, без запроса персонажа и подключения сокета, чтобы не зациклить редирект. На странице ошибки по умолчанию есть кнопка «Перезагрузить» (с учётом safe-area), которая переходит на `#/` и повторяет загрузку персонажа и подключение сокета (простой `reload()` остался бы на `#/error`, где `load` ничего не запрашивает).
 - В Лесу (`client/src/routes/(app)/lobby/forest/+page.svelte`, `client/src/routes/forest/[forestID]/+page.svelte`) вызовы `emitWithAck` ограничены `socket.timeout(10000)`: при таймауте `forest:connect` отображается ошибка соединения с кнопкой «Повторить» (без редиректа и цикла с `useForestGuard`), а при явном `res.error` от сервера очищается `character().forest` перед переходом на `#/`.
 
 Контекст: `getSocket()` / `setSocket()` (`client/src/lib/constext/socket.ts`)

@@ -16,7 +16,7 @@
       <p class="text-sm opacity-70">{description}</p>
     {/if}
   </div>
-  <div class="fixed bottom-4 left-2 right-2 flex flex-col">
+  <div class="fixed bottom-4 left-2 right-2 flex flex-col pb-content-safe-bottom">
     {#if action}
       {@render action()}
     {:else}
