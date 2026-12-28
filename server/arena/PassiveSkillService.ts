@@ -54,9 +54,11 @@ export default class PassiveSkillService {
       if (passiveSkill.bonusCost[charPassiveSkillLvl] > char.resources.bonus) {
         throw new ValidationError('Не хватает бонусов');
       }
-      await char.resources.takeResources({ bonus: passiveSkill.bonusCost[charPassiveSkillLvl] });
-
-      await char.learnPassiveSkill(id, charPassiveSkillLvl + 1);
+      await char.learnPassiveSkill(
+        id,
+        charPassiveSkillLvl + 1,
+        passiveSkill.bonusCost[charPassiveSkillLvl],
+      );
       return char;
     });
   }

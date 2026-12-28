@@ -8,6 +8,8 @@ import { type Clan, ClanModel } from '@/models/clan';
 import TestUtils from '@/utils/testUtils';
 import { ClanService } from './ClanService';
 
+const transactionSession = {} as any;
+
 const makePopulatedClan = (ownerDoc: { _id: Types.ObjectId; id: string }, name: string): Clan => {
   const clanId = new Types.ObjectId();
   return {
@@ -32,8 +34,8 @@ describe('ClanService.createClan', () => {
 
   beforeEach(() => {
     transactionSpy = spyOn(mongoose.connection, 'transaction').mockImplementation((async (
-      fn: (session: never) => Promise<unknown>,
-    ) => fn(undefined as never)) as never);
+      fn: (session: any) => Promise<unknown>,
+    ) => fn(transactionSession)) as never);
   });
 
   afterEach(() => {
@@ -44,7 +46,7 @@ describe('ClanService.createClan', () => {
   it('creates a clan inside a transaction, deducts gold, joins clan, and caches it', async () => {
     const charDoc = await TestUtils.createCharacter({ gold: 500 });
     const char = new CharacterService(charDoc.toObject({ minimize: false, virtuals: true }));
-    spyOn(char, 'saveToDb').mockImplementation(() => Promise.resolve(undefined));
+    const persistSpy = TestUtils.mockPersistence(char);
     arena.characters[char.id] = char;
     const created = makePopulatedClan(charDoc, 'Alpha');
 
@@ -69,6 +71,10 @@ describe('ClanService.createClan', () => {
     expect(result.name).toBe('Alpha');
     expect(result.owner).toBe(char.id);
     expect(result.players).toEqual([char.id]);
+    expect(persistSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(
+      persistSpy.mock.calls.every(([, options]: any[]) => options?.session === transactionSession),
+    ).toBe(true);
     expect(char.resources.gold).toBe(500 - clanLvlCost[0]);
     expect(char.clan?.id).toBe(created.id);
     expect(char.toObject().clan?.id).toBe(created.id);
@@ -144,7 +150,7 @@ describe('ClanService.createClan', () => {
   it('restores in-memory gold and clan if transaction fails after taking resources', async () => {
     const charDoc = await TestUtils.createCharacter({ gold: 500 });
     const char = new CharacterService(charDoc.toObject({ minimize: false, virtuals: true }));
-    spyOn(char, 'saveToDb').mockImplementation(() => Promise.resolve(undefined));
+    TestUtils.mockPersistence(char);
     arena.characters[char.id] = char;
     const created = makePopulatedClan(charDoc, 'RaceClan');
 

@@ -77,10 +77,10 @@ export class ClanService {
     const prevClan = char.charObj.clan;
     let clan: Clan;
     try {
-      clan = await mongoose.connection.transaction(async () => {
+      clan = await mongoose.connection.transaction(async (session) => {
         const created = await createClan(charId, name);
-        await char.resources.takeResources({ gold: clanLvlCost[0] });
-        await char.joinClan(created);
+        await char.resources.takeResources({ gold: clanLvlCost[0] }, session);
+        await char.joinClan(created, session);
         return created;
       });
     } catch (e) {

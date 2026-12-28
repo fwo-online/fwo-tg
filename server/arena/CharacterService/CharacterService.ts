@@ -1,4 +1,3 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   type BranchKey,
   type Character,
@@ -8,7 +7,7 @@ import {
   ItemWear,
   MAGIC_BRANCHES,
 } from '@fwo/shared';
-import type { ClientSession, UpdateQuery } from 'mongoose';
+import type { ClientSession, QueryFilter, UpdateQuery } from 'mongoose';
 import {
   activateAnyCharacter,
   activateCharacter,
@@ -18,6 +17,7 @@ import {
   findCharacters,
   removeCharacter,
   updateCharacter,
+  updateCharacterIf,
 } from '@/api/character';
 import arena from '@/arena';
 import { CharacterAttributes } from '@/arena/CharacterService/CharacterAttributes';
@@ -27,8 +27,10 @@ import { calculateLvl, calculateNextLvlExp } from '@/arena/CharacterService/util
 import { toPublicObject } from '@/arena/CharacterService/utils/toPublicObject';
 import { ClanService } from '@/arena/ClanService';
 import config from '@/arena/config';
+import ValidationError from '@/arena/errors/ValidationError';
 import type { Char } from '@/models/character';
 import { type Item, ItemModel } from '@/models/item';
+import { applyCharacterUpdate } from '@/utils/applyCharacterUpdate';
 import { withOwnerLock } from '@/utils/keyedLock';
 import { mergeNumbersWith } from '@/utils/mergeNumbersWith';
 import { CharacterInventory } from './CharacterInventory';
@@ -74,7 +76,6 @@ export class CharacterService {
   towerID = '';
   forestID = '';
   isBot = false;
-  private batchState = new AsyncLocalStorage<{ depth: number; dirty: boolean }>();
 
   private static inFlightByOwner = new Map<string, Promise<CharacterService>>();
   private static inFlightById = new Map<string, Promise<CharacterService>>();
@@ -183,8 +184,7 @@ export class CharacterService {
   }
 
   async changeNickname(newNickname: string) {
-    this.charObj.nickname = newNickname;
-    await this.saveToDb();
+    await this.persistUpdate({ $set: { nickname: newNickname } });
   }
 
   /**
@@ -209,37 +209,45 @@ export class CharacterService {
    * @param {number} minutes
    */
   async updatePenalty(reason: string, minutes: number) {
+    const penalty = this.buildPenalty(reason, minutes);
+    await this.persistUpdate({ $set: { penalty } });
+  }
+
+  private buildPenalty(reason: string, minutes: number) {
     const date = new Date();
     date.setHours(date.getHours(), date.getMinutes() + minutes);
 
     const penalty = { reason, date };
-    const index = this.charObj.penalty.findIndex((p) => p.reason === reason);
+    const existing = [...(this.charObj.penalty ?? [])];
+    const index = existing.findIndex((p) => p.reason === reason);
 
     if (index === -1) {
-      this.charObj.penalty.push(penalty);
+      existing.push(penalty);
     } else {
-      this.charObj.penalty[index] = penalty;
+      existing[index] = penalty;
     }
-    this.cleanUpPenalties();
-    await this.saveToDb();
-  }
 
-  private cleanUpPenalties() {
-    this.charObj.penalty = this.charObj.penalty.filter(({ date }) => date.valueOf() > Date.now());
+    return existing.filter(({ date: penaltyDate }) => {
+      return new Date(penaltyDate).valueOf() > Date.now();
+    });
   }
 
   /**
    * @param {Clan} clan
    */
-  async joinClan(clan) {
+  async joinClan(clan, session?: ClientSession) {
+    await this.persistUpdate({ $set: { clan: clan._id ?? clan.id } }, { session });
     this.charObj.clan = clan;
-    await this.saveToDb();
     return this;
   }
 
   async leaveClan() {
+    const penalty = this.buildPenalty('clan_leave', 5 * 24 * 60);
+    await this.persistUpdate({
+      $unset: { clan: '' },
+      $set: { penalty },
+    });
     this.charObj.clan = undefined;
-    await this.updatePenalty('clan_leave', 5 * 24 * 60);
   }
 
   /**
@@ -417,25 +425,31 @@ export class CharacterService {
    * @param magicId идентификатор магии
    * @param lvl уровень проученной магии
    */
-  async learnMagic(magicId: string, lvl: number) {
-    this.charObj.magics = {
-      ...this.charObj.magics,
-      [magicId]: lvl,
-    };
-    // опасный тест
-    await this.saveToDb();
+  async learnMagic(magicId: string, lvl: number, bonusCost = 0) {
+    const filter: QueryFilter<Char> | undefined =
+      bonusCost > 0 ? { bonus: { $gte: bonusCost } } : undefined;
+    const updated = await this.persistUpdate(
+      {
+        $set: { [`magics.${magicId}`]: lvl },
+        ...(bonusCost ? { $inc: { bonus: -bonusCost } } : {}),
+      },
+      filter ? { filter } : {},
+    );
+    if (!updated) {
+      throw new ValidationError('Недостаточно очков бонусов');
+    }
   }
 
   async setBranches(branches: BranchKey[]) {
-    this.charObj.branches = branches;
-    await this.saveToDb();
+    await this.persistUpdate({ $set: { branches } });
   }
 
-  async resetMagics() {
-    this.charObj.magics = {};
-    // Reset of spells must not discard physical specializations.
-    this.charObj.branches = this.branches.filter((branch) => !(branch in MAGIC_BRANCHES));
-    await this.saveToDb();
+  async resetMagics(refundBonus = 0) {
+    const branches = this.branches.filter((branch) => !(branch in MAGIC_BRANCHES));
+    await this.persistUpdate({
+      $set: { magics: {}, branches },
+      ...(refundBonus ? { $inc: { bonus: refundBonus } } : {}),
+    });
   }
 
   /**
@@ -443,127 +457,180 @@ export class CharacterService {
    * @param {string} skillId идентификатор умения
    * @param {number} lvl уровень проученного умения
    */
-  async learnSkill(skillId: string, lvl: number) {
-    this.charObj.skills = {
-      ...this.charObj.skills,
-      [skillId]: lvl,
+  async learnSkill(skillId: string, lvl: number, bonusCost = 0) {
+    const filter: QueryFilter<Char> | undefined =
+      bonusCost > 0 ? { bonus: { $gte: bonusCost } } : undefined;
+    const updated = await this.persistUpdate(
+      {
+        $set: { [`skills.${skillId}`]: lvl },
+        ...(bonusCost ? { $inc: { bonus: -bonusCost } } : {}),
+      },
+      filter ? { filter } : {},
+    );
+    if (!updated) {
+      throw new ValidationError('Не хватает бонусов');
+    }
+  }
+
+  async learnPassiveSkill(skillId: string, lvl: number, bonusCost = 0) {
+    const filter: QueryFilter<Char> | undefined =
+      bonusCost > 0 ? { bonus: { $gte: bonusCost } } : undefined;
+    const updated = await this.persistUpdate(
+      {
+        $set: { [`passiveSkills.${skillId}`]: lvl },
+        ...(bonusCost ? { $inc: { bonus: -bonusCost } } : {}),
+      },
+      filter ? { filter } : {},
+    );
+    if (!updated) {
+      throw new ValidationError('Не хватает бонусов');
+    }
+  }
+
+  async setNotificationSettings(settings: Partial<NonNullable<Char['notificationSettings']>>) {
+    const notificationSettings = {
+      ...this.charObj.notificationSettings,
+      ...settings,
     };
-    await this.saveToDb();
+    await this.persistUpdate({ $set: { notificationSettings } });
   }
 
-  async learnPassiveSkill(skillId: string, lvl: number) {
-    this.charObj.passiveSkills = {
-      ...this.charObj.passiveSkills,
-      [skillId]: lvl,
-    };
-
-    await this.saveToDb();
+  async setLastForest(date: Date | null) {
+    await this.persistUpdate({ $set: { lastForest: date } });
   }
 
-  /**
-   * Выполняет блок мутаций персонажа, объединяя все вызовы save()/saveToDb() внутри в один запрос в БД.
-   */
-  async batchSave<T>(fn: () => Promise<T> | T): Promise<T> {
-    const existingBatch = this.batchState.getStore();
-    if (existingBatch) {
-      existingBatch.depth++;
-      try {
-        return await fn();
-      } finally {
-        existingBatch.depth--;
-      }
+  async persistUpdate(
+    query: UpdateQuery<Char>,
+    options: { filter?: QueryFilter<Char>; session?: ClientSession } = {},
+  ): Promise<Char | null> {
+    if (this.isBot) {
+      applyCharacterUpdate(this.charObj, query, { skipRelations: true });
+      return this.charObj;
     }
 
-    const batch = { depth: 1, dirty: false };
-    const result = await this.batchState.run(batch, fn);
-
-    if (batch.dirty) {
-      await this.flushSaveToDb();
-    }
-
-    return result;
-  }
-
-  /**
-   * Сохраняет состояние чара в базу
-   * @param {import('mongoose').UpdateQuery<import ('@/models/character').Char>} [query]
-   */
-  async save(query: UpdateQuery<Char>, session?: ClientSession) {
-    const batch = this.batchState.getStore();
-    if (batch && batch.depth > 0) {
-      batch.dirty = true;
-      return;
-    }
-    console.log('Saving char :: id', this.id);
     try {
-      return await updateCharacter(this.id, query, session);
+      const updated = options.filter
+        ? await updateCharacterIf(this.id, options.filter, query, options.session)
+        : await updateCharacter(this.id, query, options.session);
+      if (!updated) {
+        return null;
+      }
+      this.syncFromDocument(updated);
+      return this.charObj;
     } catch (e) {
       console.error('Fail on CharSave:', e);
       throw e;
     }
   }
 
-  /**
-   * Сохраняет состояние чара в базу
-   * @todo важная функция которая сохраняет параметры чара в базу
-   * @deprecated
-   */
-  async saveToDb(session?: ClientSession) {
-    const batch = this.batchState.getStore();
-    if (batch && batch.depth > 0) {
-      batch.dirty = true;
+  private syncFromDocument(doc: unknown) {
+    const source =
+      typeof (doc as { toObject?: unknown })?.toObject === 'function'
+        ? (
+            doc as { toObject: (options: { minimize: boolean; depopulate: boolean }) => unknown }
+          ).toObject({ minimize: false, depopulate: true })
+        : doc;
+
+    if (!source || typeof source !== 'object') {
       return;
     }
-    return this.flushSaveToDb(session);
-  }
 
-  private async flushSaveToDb(session?: ClientSession) {
-    try {
-      if (this.isBot) {
-        return;
+    const sourceObj = source as Record<string, unknown>;
+    const char = this.charObj as unknown as Record<string, unknown>;
+    const fields = [
+      'nickname',
+      'gold',
+      'exp',
+      'bonus',
+      'free',
+      'statistics',
+      'psr',
+      'harks',
+      'magics',
+      'branches',
+      'skills',
+      'passiveSkills',
+      'penalty',
+      'lastFight',
+      'lastTower',
+      'lastForest',
+      'towerAvailable',
+      'notificationSettings',
+      'contracts',
+      'contractsGeneratedAt',
+      'unlockedTitles',
+      'claimedAchievements',
+    ];
+
+    for (const key of fields) {
+      if (!(key in sourceObj)) {
+        continue;
       }
-      console.log('Saving char :: id', this.id);
-      const { clan, lastFight, lastTower, lastForest, towerAvailable } = this;
-      const { gold, components, exp, free, bonus, vigor } = this.resources;
-      const { items, equipment } = this.inventory;
+      char[key] = cloneValue(sourceObj[key]);
+    }
 
-      return await updateCharacter(
-        this.id,
-        {
-          nickname: this.charObj.nickname,
-          gold,
-          exp,
-          magics: this.charObj.magics,
-          branches: this.charObj.branches,
-          bonus,
-          skills: this.charObj.skills,
-          clan,
-          passiveSkills: this.charObj.passiveSkills,
-          components,
-          penalty: this.charObj.penalty,
-          free,
-          statistics: this.charObj.statistics,
-          psr: this.charObj.psr,
-          harks: this.charObj.harks,
-          items,
-          equipment,
-          lastFight,
-          lastTower,
-          lastForest,
-          towerAvailable,
-          notificationSettings: this.charObj.notificationSettings,
-          contracts: this.charObj.contracts,
-          contractsGeneratedAt: this.charObj.contractsGeneratedAt,
-          activeTitle: this.charObj.activeTitle,
-          unlockedTitles: this.charObj.unlockedTitles,
-          claimedAchievements: this.charObj.claimedAchievements,
-          vigor,
-        },
-        session,
-      );
-    } catch (e) {
-      console.error('Fail on CharSave:', e);
-      throw e;
+    if ('activeTitle' in sourceObj) {
+      this.charObj.activeTitle = (sourceObj.activeTitle as string | null | undefined) ?? undefined;
+    }
+
+    if ('vigor' in sourceObj) {
+      const vigor = sourceObj.vigor as
+        | { energy?: number; lastResetDate?: Date | string }
+        | null
+        | undefined;
+      if (vigor) {
+        this.charObj.vigor = {
+          ...(vigor as Char['vigor']),
+          lastResetDate: vigor.lastResetDate ? new Date(vigor.lastResetDate) : new Date(),
+        };
+      } else {
+        this.charObj.vigor = vigor as unknown as Char['vigor'];
+      }
+    }
+
+    if ('components' in sourceObj) {
+      const rawComponents = sourceObj.components;
+      const entries: Array<[string, number]> = [];
+
+      if (rawComponents instanceof Map) {
+        for (const [key, value] of rawComponents.entries()) {
+          if (typeof key === 'string' && !key.startsWith('$')) {
+            entries.push([key, value as number]);
+          }
+        }
+      } else if (
+        rawComponents &&
+        typeof rawComponents === 'object' &&
+        typeof (rawComponents as Map<string, number>).entries === 'function'
+      ) {
+        for (const [key, value] of (rawComponents as Map<string, number>).entries()) {
+          if (typeof key === 'string' && !key.startsWith('$')) {
+            entries.push([key, value as number]);
+          }
+        }
+      } else if (rawComponents && typeof rawComponents === 'object') {
+        for (const [key, value] of Object.entries(rawComponents)) {
+          if (!key.startsWith('$')) {
+            entries.push([key, value as number]);
+          }
+        }
+      }
+
+      const currentComponents = this.charObj.components as unknown as {
+        clear?: () => void;
+        set?: (key: string, value: number) => void;
+      };
+      if (
+        typeof currentComponents?.clear === 'function' &&
+        typeof currentComponents?.set === 'function'
+      ) {
+        currentComponents.clear();
+        for (const [key, value] of entries) {
+          currentComponents.set(key, value);
+        }
+      } else {
+        this.charObj.components = Object.fromEntries(entries) as unknown as Char['components'];
+      }
     }
   }
 
@@ -651,5 +718,16 @@ export class CharacterService {
 
   static toPublicObject(charObj: Char): CharacterPublic {
     return toPublicObject(charObj);
+  }
+}
+
+function cloneValue<T>(value: T): T {
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+  try {
+    return structuredClone(value);
+  } catch {
+    return value;
   }
 }

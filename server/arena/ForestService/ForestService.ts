@@ -568,7 +568,7 @@ export class ForestService extends EventEmitter<{
 
     // Обновляем персонажа
     this.character.forestID = '';
-    this.character.lastForest = new Date();
+    const lastForest = new Date();
 
     const winner = reason !== 'death';
     const gold = winner ? this.player.stats.collect.gold : 0;
@@ -589,18 +589,18 @@ export class ForestService extends EventEmitter<{
 
     delete arena.forests?.[this.id];
 
-    await this.character.batchSave(async () => {
-      if (!winner) {
-        await this.character.updatePenalty('forest_death', 60);
-      }
+    await this.character.setLastForest(lastForest);
 
-      await this.character.resources.addResources({ gold, exp, components, vigor });
+    if (!winner) {
+      await this.character.updatePenalty('forest_death', 60);
+    }
 
-      // Обновление лесных контрактов (после завершения, одним накопленным счётчиком)
-      await this.character.quests.updateForestContractProgress(eventsCount);
+    await this.character.resources.addResources({ gold, exp, components, vigor });
 
-      ForestService.emitter.emit('end', this, reason, result);
-    });
+    // Обновление лесных контрактов (после завершения, одним накопленным счётчиком)
+    await this.character.quests.updateForestContractProgress(eventsCount);
+
+    ForestService.emitter.emit('end', this, reason, result);
 
     this.emit('end', this, reason, result);
     this.removeAllListeners();

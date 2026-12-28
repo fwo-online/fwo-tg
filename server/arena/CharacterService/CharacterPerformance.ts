@@ -1,4 +1,5 @@
 import type { GameResult } from '@fwo/shared';
+import type { UpdateQuery } from 'mongoose';
 import type { CharacterService } from '@/arena/CharacterService/CharacterService';
 import type { Char } from '@/models/character';
 import { LadderModel } from '@/models/ladder';
@@ -21,74 +22,52 @@ export class CharacterPerformance {
   }
 
   async setPsr(psr: number) {
-    this.charObj.psr = Math.max(0, psr);
-    await this.character.saveToDb();
+    await this.character.persistUpdate({ $set: { psr: Math.max(0, psr) } });
   }
 
   async addGameStat(performance: GameResult, psr?: number) {
-    if (!this.charObj.statistics) {
-      this.charObj.statistics = {
-        games: 0,
-        kills: 0,
-        death: 0,
-        runs: 0,
-        wins: 0,
-        damage: 0,
-        heal: 0,
-      };
-    }
-
-    this.charObj.statistics.games += 1;
+    const inc: Record<string, number> = { 'statistics.games': 1 };
 
     if (!performance.alive) {
-      this.charObj.statistics.death += 1;
+      inc['statistics.death'] = 1;
     }
 
     if (performance.kills) {
-      this.charObj.statistics.kills += performance.kills;
+      inc['statistics.kills'] = performance.kills;
     }
 
     if (performance.winner) {
-      this.charObj.statistics.wins += 1;
+      inc['statistics.wins'] = 1;
     }
 
     if (performance.damage) {
-      this.charObj.statistics.damage += performance.damage;
+      inc['statistics.damage'] = performance.damage;
     }
 
     if (performance.heal) {
-      this.charObj.statistics.heal += performance.heal;
+      inc['statistics.heal'] = performance.heal;
     }
 
+    const update: Record<string, unknown> = { $inc: inc };
     if (psr !== undefined) {
-      this.charObj.psr = Math.max(0, psr);
+      update.$set = { psr: Math.max(0, psr) };
     }
 
-    await this.character.saveToDb();
+    await this.character.persistUpdate(update as UpdateQuery<Char>);
   }
 
   async addGameRun() {
-    this.charObj.statistics.games += 1;
-    this.charObj.statistics.runs += 1;
-    this.charObj.psr = Math.max(0, this.charObj.psr - 15);
-
-    await this.character.saveToDb();
+    const newPsr = Math.max(0, this.charObj.psr - 15);
+    await this.character.persistUpdate({
+      $inc: { 'statistics.games': 1, 'statistics.runs': 1 },
+      $set: { psr: newPsr },
+    } as UpdateQuery<Char>);
   }
 
   async addStat(key: keyof Char['statistics'], amount = 1) {
-    if (!this.charObj.statistics) {
-      this.charObj.statistics = {
-        games: 0,
-        kills: 0,
-        death: 0,
-        runs: 0,
-        wins: 0,
-        damage: 0,
-        heal: 0,
-      };
-    }
-    this.charObj.statistics[key] = (this.charObj.statistics[key] ?? 0) + amount;
-    await this.character.saveToDb();
+    await this.character.persistUpdate({
+      $inc: { [`statistics.${key}`]: amount },
+    } as UpdateQuery<Char>);
   }
 
   async getAveragePerformance() {

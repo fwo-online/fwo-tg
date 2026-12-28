@@ -1,7 +1,7 @@
 import EventEmitter from 'node:events';
 import { monstersClanName, playersClanName, TowerState } from '@fwo/shared';
 import { times } from 'es-toolkit/compat';
-import { type HydratedDocument, Types } from 'mongoose';
+import { type HydratedDocument, Types, type UpdateQuery } from 'mongoose';
 import arena from '@/arena';
 import { CharacterService } from '@/arena/CharacterService';
 import type GameService from '@/arena/GameService';
@@ -10,6 +10,7 @@ import { createAlpha } from '@/arena/MonsterService/monsters/alpha';
 import { createWolf } from '@/arena/MonsterService/monsters/wolf';
 import type { Player } from '@/arena/PlayersService';
 import { createTowerGame } from '@/helpers/gameHelper';
+import type { Char } from '@/models/character';
 import { ClanModel } from '@/models/clan';
 import { type Tower, TowerModel } from '@/models/tower';
 
@@ -198,23 +199,30 @@ export class TowerService extends EventEmitter<{
     game.players.botPlayers.forEach(({ id }) => delete arena.characters[id]);
   }
 
-  resetTowerIds(characters: CharacterService[], lose = true) {
-    characters.forEach((character) => {
-      character.towerID = '';
-      character.lastTower = new Date();
-      if (lose) {
-        character.towerAvailable = false;
-      }
-      character.saveToDb().catch((error) => {
-        console.error('Failed to save character after tower reset:', error);
-      });
-    });
+  async resetTowerIds(characters: CharacterService[], lose = true) {
+    await Promise.all(
+      characters.map(async (character) => {
+        if (!character) {
+          return;
+        }
+        character.towerID = '';
+        try {
+          const $set = {
+            lastTower: new Date(),
+            ...(lose ? { towerAvailable: false } : {}),
+          };
+          await character.persistUpdate({ $set } as UpdateQuery<Char>);
+        } catch (error) {
+          console.error('Failed to save character after tower reset:', error);
+        }
+      }),
+    );
   }
 
   sortDead(dead: Player[]) {
     const nonBotDead = dead.filter(({ isBot }) => !isBot);
     this.init = this.init.filter((id) => nonBotDead.some((player) => player.id === id));
-    this.resetTowerIds(nonBotDead.map(({ id }) => arena.characters[id]));
+    void this.resetTowerIds(nonBotDead.map(({ id }) => arena.characters[id]));
   }
 
   async handleAcceptNext(character: CharacterService, accept: boolean) {
@@ -255,7 +263,7 @@ export class TowerService extends EventEmitter<{
   }
 
   async endTower(win: boolean) {
-    this.resetTowerIds(this.characters, !win);
+    await this.resetTowerIds(this.characters, !win);
 
     this.state = TowerState.Finished;
     this.tower.win = win;

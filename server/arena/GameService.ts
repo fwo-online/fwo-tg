@@ -161,7 +161,9 @@ export default class GameService extends EventEmitter<{
     this.emit('kick', { reason, player });
 
     const char = arena.characters[id];
-    void char.performance.addGameRun();
+    void char.performance
+      .addGameRun()
+      .catch((e) => console.error('Failed to update game run stats:', e));
     char.autoreg = false;
     this.players.kick(id);
     this.info.players.splice(this.info.players.indexOf(id), 1);

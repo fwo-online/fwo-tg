@@ -1,5 +1,5 @@
 import { entries, type ItemComponent } from '@fwo/shared';
-import type { ClientSession } from 'mongoose';
+import type { ClientSession, QueryFilter, UpdateQuery } from 'mongoose';
 import type { CharacterService } from '@/arena/CharacterService/CharacterService';
 import { calculateLvl } from '@/arena/CharacterService/utils/calculateLvl';
 import ValidationError from '@/arena/errors/ValidationError';
@@ -84,7 +84,7 @@ export class CharacterResources {
   } {
     const oldLvl = this.character.lvl;
 
-    this.charObj.bonus += Math.round(value / 100);
+    this.addBonus(Math.round(value / 100));
     this.charObj.exp += value;
 
     const newLvl = this.character.lvl;
@@ -217,33 +217,79 @@ export class CharacterResources {
         | { leveledUp: boolean; oldLvl: number; newLvl: number; freeAdded: number }
         | undefined;
 
-      if (vigor) {
-        this.checkVigorReset();
-        this.charObj.vigor.energy = Math.max(0, this.charObj.vigor.energy + vigor);
-        this.charObj.vigor.lastResetDate = new Date();
+      const inc: Record<string, number> = {};
+      let set: Record<string, unknown> | undefined;
+
+      if (gold) {
+        inc.gold = gold;
+      }
+
+      let freeAdded = 0;
+      let bonusFromExp = 0;
+      if (exp) {
+        const oldLvl = this.character.lvl;
+        const newLvl = calculateLvl(this.charObj.exp + exp);
+        const lvlDifference = newLvl - oldLvl;
+        freeAdded = lvlDifference > 0 ? Math.round(lvlDifference) * 10 : 0;
+        bonusFromExp = Math.round(exp / 100);
+
+        levelUpInfo = {
+          leveledUp: lvlDifference > 0,
+          oldLvl,
+          newLvl,
+          freeAdded,
+        };
+
+        inc.exp = exp;
+      }
+
+      const bonusDelta = (bonus ?? 0) + bonusFromExp;
+      if (bonusDelta) {
+        inc.bonus = bonusDelta;
+      }
+
+      const freeDelta = (free ?? 0) + freeAdded;
+      if (freeDelta) {
+        inc.free = freeDelta;
       }
 
       if (components) {
-        this.addComponents(components);
+        entries(CharacterResources.normalizeComponents(components)).forEach(([key, value]) => {
+          if (value) {
+            inc[`components.${key}`] = value;
+          }
+        });
       }
 
-      if (gold) {
-        this.addGold(gold);
+      if (vigor) {
+        const now = new Date();
+        const last = this.charObj.vigor?.lastResetDate
+          ? new Date(this.charObj.vigor.lastResetDate)
+          : undefined;
+        const isSameDay =
+          !!this.charObj.vigor &&
+          !!last &&
+          last.getUTCFullYear() === now.getUTCFullYear() &&
+          last.getUTCMonth() === now.getUTCMonth() &&
+          last.getUTCDate() === now.getUTCDate();
+        const baseEnergy = isSameDay && this.charObj.vigor ? this.charObj.vigor.energy : 100;
+        const newEnergy = Math.max(0, baseEnergy + vigor);
+        set = { vigor: { energy: newEnergy, lastResetDate: now } };
       }
 
-      if (exp) {
-        levelUpInfo = this.addExp(exp);
+      const query: Record<string, unknown> = {};
+      if (Object.keys(inc).length) {
+        query.$inc = inc;
+      }
+      if (set) {
+        query.$set = set;
       }
 
-      if (free) {
-        this.addFree(free);
+      if (!query.$inc && !query.$set) {
+        return levelUpInfo;
       }
 
-      if (bonus) {
-        this.addBonus(bonus);
-      }
-
-      await this.character.saveToDb(session);
+      await this.character.persistUpdate(query as UpdateQuery<Char>, { session });
 
       return levelUpInfo;
     });
@@ -257,27 +303,44 @@ export class CharacterResources {
     await withCharacterLock(this.character.id, async () => {
       this.validateResources({ components, gold, free, bonus });
 
+      const inc: Record<string, number> = {};
+      const filter: Record<string, unknown> = {};
+
+      if (gold) {
+        inc.gold = -gold;
+        filter.gold = { $gte: gold };
+      }
+
+      if (free) {
+        inc.free = -free;
+        filter.free = { $gte: free };
+      }
+
+      if (bonus) {
+        inc.bonus = -bonus;
+        filter.bonus = { $gte: bonus };
+      }
+
       if (components) {
-        this.charObj.components.forEach((value, key) => {
-          if (components[key]) {
-            this.charObj.components.set(key, value - components[key]);
+        entries(components).forEach(([key, value]) => {
+          if (value) {
+            inc[`components.${key}`] = -value;
+            filter[`components.${key}`] = { $gte: value };
           }
         });
       }
 
-      if (gold) {
-        this.charObj.gold -= gold;
+      if (!Object.keys(inc).length) {
+        return;
       }
 
-      if (free) {
-        this.charObj.free -= free;
+      const updated = await this.character.persistUpdate({ $inc: inc } as UpdateQuery<Char>, {
+        filter: filter as QueryFilter<Char>,
+        session,
+      });
+      if (!updated) {
+        throw new ValidationError('Недостаточно ресурсов');
       }
-
-      if (bonus) {
-        this.charObj.bonus -= bonus;
-      }
-
-      await this.character.saveToDb(session);
     });
   }
 

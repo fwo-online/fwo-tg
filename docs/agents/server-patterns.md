@@ -13,14 +13,12 @@
 | `static getCharacter(owner)` | Загружает **активного** персонажа по tgId. Фильтр: `{ owner, active: true, deleted: false }` |
 | `static getCharacterById(id)` | Загружает персонажа по `_id` (без фильтра `active`). Используется для списков, игр |
 | `static getAllCharacters(owner)` | Все не-удалённые персонажи пользователя. Синхронизирует `active` с кешем |
-| `saveToDb(session?)` | Сохраняет **все** поля персонажа в БД (опциональный `ClientSession` для транзакции) |
-| `save(query, session?)` | Частичное обновление через `updateCharacter` |
+| `persistUpdate(query, { filter?, session? })` | Атомарное точечное обновление: `updateCharacter`/`updateCharacterIf` с `$inc`, `$set`/`$unset`/`$push`/`$pull`/`$addToSet` и dotted-путями. Опциональный `filter` — условный `findOneAndUpdate`, возвращает `null`, если guard не выполнен. С MongoDB `returnDocument: 'after'` синхронизирует скалярные поля кеша из ответа БД (`syncFromDocument`, кроме populated-связей `items`/`equipment`/`clan`). Боты пропускают БД и применяют апдейт локально (`applyCharacterUpdate`) |
 | `remove()` | Soft-delete (`deleted: true`) + авто-активация другого персонажа (под `owner`-локом) |
 | `activate()` | Делает персонажа активным, деактивирует остальных и помечает их инстансы в кеше `active: false` (не удаляя из кеша) |
-| `batchSave(fn)` | Объединяет `save()/saveToDb()` внутри `fn` в один запрос (состояние батча хранится в `AsyncLocalStorage`, а не на инстансе) |
 | `toObject()` | Возвращает `Character` для API |
 
-**Ошибки сохранения:** `save()` и `saveToDb()` пробрасывают ошибку БД наверх (после `console.error`), чтобы клиент не получал `200 OK` при несохранённых данных. Fire-and-forget вызовы должны сами ловить ошибку (`.catch(...)`).
+**Ошибки сохранения:** `persistUpdate()` пробрасывает ошибку БД наверх (после `console.error`), чтобы клиент не получал `200 OK` при несохранённых данных. Fire-and-forget вызовы должны сами ловить ошибку (`.catch(...)`).
 
 ### in-memory поля
 ```typescript
@@ -57,8 +55,11 @@ arena.characters[id] = CharacterService
 | `owner:<tgId>` | `createCharacter`, `activate`, `remove` (жизненный цикл персонажа) |
 | `character:<id>` | `CharacterResources.addResources/takeResources`, прокачка (`increaseAttributes`, `MagicService`, `SkillService`, `PassiveSkillService`, `BranchService`), `CharacterQuests.claimContract/updateContractProgress/updateForestContractProgress`, ленивая генерация контрактов в `GET /contracts`, операции `MarketItemService` (для покупки — сразу два ключа buyer + seller) |
 
+- **Ресурсы (`CharacterResources`):** начисления идут через `$inc` (золото/опыт/бонус/`free`/компоненты dotted-путями), списания — `$inc` с отрицательными значениями и guard-фильтром `$gte` по каждому списываемому полю. Если guard не выполнен, `persistUpdate` возвращает `null` и бросается `ValidationError('Недостаточно ресурсов')` — двойное списание и потерянные обновления исключены.
+- **Статистика и прогресс:** `CharacterPerformance` обновляет `statistics.*` через `$inc`, PSR — через `$set`; `CharacterAttributes.increaseAttributes` одним условным апдейтом (`$set harks` + `$inc free` с фильтром `free: { $gte }`); изучение магии/умений/пассивок — один условный апдейт с `bonus: { $gte }`; прогресс контрактов — dotted-пути `contracts.<idx>.progress` через `$set`.
+- **Достижения (`AchievementService`):** один условный апдейт с `$addToSet` (`claimedAchievements`, `unlockedTitles`) + `$inc` наград с фильтром `claimedAchievements: { $ne: achievementId }` — повторная выдача награды невозможна.
 - `claimContractReward(id, idx, goal, reward)` в `api/character.ts` — условный атомарный `findOneAndUpdate` (`claimed: false` + `progress >= goal`), который в том же запросе помечает `claimed: true` и начисляет награду (`$inc` золота/опыта/бонуса/`free`/компонентов). Защищает от повторной выдачи даже между процессами и не оставляет частичных изменений; кэш синхронизируется через `resources.applyRewardToCache()` после успешного апдейта.
-- `MarketItemService.buyMarketItem` выполняет пометку лота проданным и изменения ресурсов/инвентаря в `mongoose.connection.transaction()`: `session` передаётся в `updateCharacter`/`saveToDb` и `resources.takeResources/addResources`, `inventory.addItem`. При ошибке или ретрае колбэка кэш персонажей откатывается из снимков `resources.snapshot()/restore()`. `removeMarketItem` удаляет лот через `findOneAndDelete({ sold: false })`.
+- `MarketItemService` выполняет создание/отмену/покупку лота в `mongoose.connection.transaction()`: `session` передаётся в `persistUpdate` (через `resources`/`inventory`) и в операции над `MarketItemModel` (`create`/`findOneAndDelete`/`updateOne`); `buyMarketItem` дополнительно проверяет `modifiedCount` при пометке `sold: true`. При ошибке или ретрае колбэка кэш персонажей откатывается из снимков (`resources.snapshot()/restore()`, копия `charObj.items`).
 
 ### Индексы `CharModel`
 
@@ -79,7 +80,8 @@ arena.characters[id] = CharacterService
 | `findCharacters(query)` | `find` + populate + toObject | Без `.lean()` (нужны виртуалы) |
 | `hasCharacter(query)` | `exists` | Добавляет `deleted: false, active: true` |
 | `createCharacter(obj)` | `create` + деактивация остальных | Убирает старый лимит «1 на owner» |
-| `updateCharacter(id, query)` | `findByIdAndUpdate` | |
+| `updateCharacter(id, query, session?)` | `findByIdAndUpdate` | `orFail`, `returnDocument: 'after'` |
+| `updateCharacterIf(id, filter, query, session?)` | `findOneAndUpdate` | Условное обновление с `filter` (без `orFail`): возвращает `null`, если guard не выполнен |
 | `claimContractReward(id, idx, goal, reward)` | `findOneAndUpdate` | Условная пометка `claimed: true` + атомарное начисление награды `$inc` (защита от дюпа награды) |
 | `removeCharacter(id)` | `findOneAndUpdate({ deleted: true })` | Soft-delete |
 | `deactivateOtherCharacters(owner, excludeId)` | `updateMany` | Явный `new Types.ObjectId(excludeId)` |

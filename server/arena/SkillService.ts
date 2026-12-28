@@ -1,9 +1,9 @@
 import type { CostType, Skill } from '@fwo/shared';
-import { withCharacterLock } from '@/utils/keyedLock';
 import type { Prof } from '@/data/profs';
+import { withCharacterLock } from '@/utils/keyedLock';
+import BranchService from './BranchService';
 import type { CharacterService } from './CharacterService';
 import ValidationError from './errors/ValidationError';
-import BranchService from './BranchService';
 import * as skills from './skills';
 
 export type SkillsNames = keyof typeof skills;
@@ -37,8 +37,7 @@ export default class SkillService {
         throw new ValidationError(`Умение ${skill.displayName} имеет максимальный уровень`);
       }
 
-      await char.resources.takeResources({ bonus: skill.bonusCost[charSkillLvl] });
-      await char.learnSkill(id, charSkillLvl + 1);
+      await char.learnSkill(id, charSkillLvl + 1, skill.bonusCost[charSkillLvl]);
       return char;
     });
   }

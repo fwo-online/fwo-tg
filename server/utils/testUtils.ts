@@ -16,6 +16,209 @@ import { type Char, CharModel } from '@/models/character';
 import { type Clan, ClanModel } from '@/models/clan';
 import { ForestModel } from '@/models/forest';
 import { ItemModel } from '@/models/item';
+import { applyCharacterUpdate } from '@/utils/applyCharacterUpdate';
+
+function getPathValue(obj: unknown, path: string): unknown {
+  let current = obj;
+
+  for (const segment of path.split('.')) {
+    if (current == null) {
+      return undefined;
+    }
+
+    if (current instanceof Map) {
+      current = current.get(segment);
+      continue;
+    }
+
+    if (typeof current === 'object') {
+      const record = current as Record<string, unknown>;
+      if (Array.isArray(current) && /^\d+$/.test(segment)) {
+        current = current[Number(segment)];
+      } else if (
+        typeof (record as { get?: unknown }).get === 'function' &&
+        typeof (record as { has?: unknown }).has === 'function'
+      ) {
+        current = (record as unknown as Map<string, unknown>).get(segment);
+      } else {
+        current = record[segment];
+      }
+    } else {
+      return undefined;
+    }
+  }
+
+  return current;
+}
+
+function filterValuesEqual(a: unknown, b: unknown): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (a == null || b == null) {
+    return false;
+  }
+  if (a instanceof Date || b instanceof Date) {
+    const aTime = a instanceof Date ? a.getTime() : Number(a);
+    const bTime = b instanceof Date ? b.getTime() : Number(b);
+    return !Number.isNaN(aTime) && aTime === bTime;
+  }
+  if (typeof a === 'object' || typeof b === 'object') {
+    const aObj = a as Record<string, unknown> & {
+      toString?: () => string;
+      equals?: (value: unknown) => boolean;
+    };
+    const bObj = b as Record<string, unknown> & {
+      toString?: () => string;
+      equals?: (value: unknown) => boolean;
+    };
+
+    if (typeof aObj.equals === 'function') {
+      try {
+        if (aObj.equals(b)) return true;
+      } catch {
+        // ignore incompatible equals implementations
+      }
+    }
+    if (typeof bObj.equals === 'function') {
+      try {
+        if (bObj.equals(a)) return true;
+      } catch {
+        // ignore incompatible equals implementations
+      }
+    }
+
+    const aHasCustomToString =
+      typeof aObj.toString === 'function' && aObj.toString !== Object.prototype.toString;
+    const bHasCustomToString =
+      typeof bObj.toString === 'function' && bObj.toString !== Object.prototype.toString;
+    if (aHasCustomToString && bHasCustomToString) {
+      return String(a) === String(b);
+    }
+
+    const aId = aObj._id ?? aObj.id;
+    const bId = bObj._id ?? bObj.id;
+    if (aId != null && bId != null) {
+      return filterValuesEqual(aId, bId);
+    }
+
+    try {
+      return JSON.stringify(a) === JSON.stringify(b);
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
+}
+
+function toComparable(value: unknown): number | null {
+  if (value instanceof Date) {
+    return value.getTime();
+  }
+  if (typeof value === 'number') {
+    return Number.isNaN(value) ? null : value;
+  }
+  if (typeof value === 'string' && value.trim() !== '') {
+    const num = Number(value);
+    return Number.isNaN(num) ? null : num;
+  }
+  return null;
+}
+
+function isOperatorCondition(condition: unknown): condition is Record<string, unknown> {
+  if (
+    condition === null ||
+    typeof condition !== 'object' ||
+    Array.isArray(condition) ||
+    condition instanceof Date ||
+    condition instanceof Map
+  ) {
+    return false;
+  }
+
+  const keys = Object.keys(condition);
+  return keys.length > 0 && keys.every((key) => key.startsWith('$'));
+}
+
+function matchesCondition(value: unknown, condition: unknown): boolean {
+  if (isOperatorCondition(condition)) {
+    return Object.entries(condition).every(([operator, expected]) =>
+      matchesOperator(value, operator, expected),
+    );
+  }
+
+  if (Array.isArray(value) && !Array.isArray(condition)) {
+    return value.some((item) => filterValuesEqual(item, condition));
+  }
+
+  return filterValuesEqual(value, condition);
+}
+
+function matchesOperator(value: unknown, operator: string, expected: unknown): boolean {
+  switch (operator) {
+    case '$gte':
+    case '$gt':
+    case '$lte':
+    case '$lt': {
+      const actual = toComparable(value);
+      const target = toComparable(expected);
+      if (actual === null || target === null) {
+        return false;
+      }
+      if (operator === '$gte') return actual >= target;
+      if (operator === '$gt') return actual > target;
+      if (operator === '$lte') return actual <= target;
+      return actual < target;
+    }
+    case '$ne': {
+      if (Array.isArray(value)) {
+        return !value.some((item) => filterValuesEqual(item, expected));
+      }
+      return !filterValuesEqual(value, expected);
+    }
+    case '$eq':
+      return matchesCondition(value, expected);
+    case '$in': {
+      if (!Array.isArray(expected)) {
+        return false;
+      }
+      if (Array.isArray(value)) {
+        return value.some((item) =>
+          expected.some((candidate) => filterValuesEqual(item, candidate)),
+        );
+      }
+      return expected.some((candidate) => filterValuesEqual(value, candidate));
+    }
+    case '$nin': {
+      if (!Array.isArray(expected)) {
+        return false;
+      }
+      if (Array.isArray(value)) {
+        return !value.some((item) =>
+          expected.some((candidate) => filterValuesEqual(item, candidate)),
+        );
+      }
+      return !expected.some((candidate) => filterValuesEqual(value, candidate));
+    }
+    case '$exists':
+      return expected
+        ? value !== undefined && value !== null
+        : value === undefined || value === null;
+    default:
+      return false;
+  }
+}
+
+function matchesFilter(charObj: Char, filter: unknown): boolean {
+  if (!filter || typeof filter !== 'object') {
+    return true;
+  }
+
+  return Object.entries(filter as Record<string, unknown>).every(([path, condition]) =>
+    matchesCondition(getPathValue(charObj, path), condition),
+  );
+}
 
 export default class TestUtils {
   static charCount = 0;
@@ -48,9 +251,21 @@ export default class TestUtils {
     }
 
     arena.characters[char.id] = new CharacterService(char);
-    spyOn(arena.characters[char.id], 'saveToDb').mockImplementation(() => Promise.resolve());
+    TestUtils.mockPersistence(arena.characters[char.id]);
 
     return char;
+  }
+
+  static mockPersistence(character: CharacterService) {
+    return spyOn(character, 'persistUpdate').mockImplementation(
+      async (query: any, options?: any) => {
+        if (options?.filter && !matchesFilter(character.charObj, options.filter)) {
+          return null;
+        }
+        applyCharacterUpdate(character.charObj, query, { skipRelations: true });
+        return character.charObj;
+      },
+    );
   }
 
   static async getCharacter(id: string) {

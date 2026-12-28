@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { CharacterClass } from '@fwo/shared';
 import arena from '@/arena';
 import type { CharacterService } from '@/arena/CharacterService';
+import { applyCharacterUpdate } from '@/utils/applyCharacterUpdate';
 import TestUtils from '@/utils/testUtils';
 import { ACHIEVEMENT_DEFINITIONS } from './AchievementDefinitions';
 import { AchievementService } from './AchievementService';
@@ -117,29 +118,36 @@ describe('AchievementService (Stats-Based) & Vigor', () => {
   //     character: char,
   //     damage: 1500,
   //   });
-  // 
+  //
   //   const list = AchievementService.getAchievements(char);
   //   const boss50k = list.find((a) => a.id === 'boss_damage_50k');
   //   expect(boss50k?.progress).toBe(1500);
   // });
 
-  it('should forward claimedAchievements to updateCharacter during saveToDb', async () => {
-    let passedUpdatePayload: any = null;
-    const characterApi = await import('@/api/character');
-    const updateSpy = spyOn(characterApi, 'updateCharacter').mockImplementation((_id, query) => {
-      passedUpdatePayload = query;
-      return Promise.resolve({} as any);
-    });
-
-    // Restore real saveToDb for this character
-    (char.saveToDb as any).mockRestore?.();
-
+  it('should claim reward atomically with guard filter and update operators', async () => {
     await char.performance.addStat('wins', 10);
+
+    const calls: Array<{ query: any; options: any }> = [];
+    const persistSpy = spyOn(char, 'persistUpdate').mockImplementation(
+      async (query: any, options?: any) => {
+        calls.push({ query, options });
+        applyCharacterUpdate(char.charObj, query, { skipRelations: true });
+        return char.charObj;
+      },
+    );
+
     await AchievementService.claim(char, 'arena_wins_10');
 
-    expect(passedUpdatePayload).toBeDefined();
-    expect(passedUpdatePayload.claimedAchievements).toContain('arena_wins_10');
+    expect(calls).toHaveLength(1);
+    const [{ query, options }] = calls;
+    expect(options.filter).toEqual({ claimedAchievements: { $ne: 'arena_wins_10' } });
+    expect(query.$addToSet).toEqual({
+      claimedAchievements: 'arena_wins_10',
+      unlockedTitles: 'Гладиатор',
+    });
+    expect(query.$inc).toMatchObject({ gold: 50, exp: 300 });
+    expect(char.charObj.claimedAchievements).toContain('arena_wins_10');
 
-    updateSpy.mockRestore();
+    persistSpy.mockRestore();
   });
 });

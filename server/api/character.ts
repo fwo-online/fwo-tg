@@ -103,6 +103,18 @@ export async function updateCharacter(
   );
 }
 
+export async function updateCharacterIf(
+  id: string,
+  filter: QueryFilter<Char>,
+  query: UpdateQuery<Char>,
+  session?: ClientSession,
+) {
+  return CharModel.findOneAndUpdate({ _id: id, deleted: false, ...filter }, query, {
+    returnDocument: 'after',
+    session,
+  });
+}
+
 export async function deactivateOtherCharacters(owner: string, excludeId?: string) {
   return CharModel.updateMany(
     {

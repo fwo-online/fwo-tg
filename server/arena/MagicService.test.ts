@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, spyOn } from 'bun:test';
+import { beforeEach, describe, expect, it } from 'bun:test';
 import { CharacterClass } from '@fwo/shared';
 import { registerGlobals } from '@/utils/registerGlobals';
 import TestUtils from '@/utils/testUtils';
@@ -18,16 +18,12 @@ describe('MagicService with branches', () => {
       harks: { str: 10, dex: 10, wis: 20, int: 20, con: 10 },
     });
     mage = await CharacterService.getCharacterById(mageChar.id);
-    // @ts-expect-error
-    spyOn(mage, 'saveToDb').mockImplementation(async () => mage.charObj);
 
     const priestChar = await TestUtils.createCharacter({
       prof: CharacterClass.Priest,
       harks: { str: 10, dex: 10, wis: 20, int: 20, con: 10 },
     });
     priest = await CharacterService.getCharacterById(priestChar.id);
-    // @ts-expect-error
-    spyOn(priest, 'saveToDb').mockImplementation(async () => priest.charObj);
   });
 
   describe('learnSpecificMagic', () => {
@@ -97,8 +93,6 @@ describe('MagicService with branches', () => {
           harks: { str: 10, dex: 10, wis: 20, int: 20, con: 10 },
         });
         const darkMage = await CharacterService.getCharacterById(darkMageChar.id);
-        // @ts-expect-error
-        spyOn(darkMage, 'saveToDb').mockImplementation(async () => darkMage.charObj);
         await BranchService.selectBranch(darkMage, 'darkness');
         await darkMage.resources.addResources({ bonus: 200 });
 

@@ -1,7 +1,7 @@
 import type { ItemSet, Modifiers } from '@fwo/shared';
 import { type Attributes, attributesSchema, ItemWear } from '@fwo/shared';
 import { every } from 'es-toolkit/compat';
-import type { ClientSession } from 'mongoose';
+import type { ClientSession, UpdateQuery } from 'mongoose';
 import { array, parse } from 'valibot';
 import arena from '@/arena';
 import { ActionService } from '@/arena/ActionService';
@@ -144,7 +144,6 @@ export class CharacterInventory {
       }
     });
 
-    await this.character.saveToDb();
     this.updateHarkFromItems();
   }
 
@@ -155,12 +154,14 @@ export class CharacterInventory {
   }
 
   async addItem(item: Item, session?: ClientSession) {
+    const itemId = item._id ?? item.id;
+    await this.character.persistUpdate({ $push: { items: itemId } } as UpdateQuery<Char>, {
+      session,
+    });
     this.charObj.items.push(item);
-
-    await this.character.saveToDb(session);
   }
 
-  async removeItem(itemId: string) {
+  async removeItem(itemId: string, session?: ClientSession) {
     const item = this.getItem(itemId);
     if (!item) {
       throw new ValidationError('Предмет не найден');
@@ -169,10 +170,12 @@ export class CharacterInventory {
       throw new ValidationError('Нельзя продать надетый предмет');
     }
 
+    await this.character.persistUpdate(
+      { $pull: { items: item._id ?? item.id } } as UpdateQuery<Char>,
+      { session },
+    );
     this.charObj.items = this.charObj.items.filter(({ id }) => item.id !== id);
-    this.unEquipNonEquippableItems();
-
-    await this.character.saveToDb();
+    await this.unEquipNonEquippableItems(session);
 
     return item;
   }
@@ -191,25 +194,31 @@ export class CharacterInventory {
       throw new ValidationError('На этом месте уже надет другой предмет');
     }
 
+    const itemIdValue = item._id ?? item.id;
+    await this.character.persistUpdate({
+      $set: { [`equipment.${item.wear}`]: itemIdValue },
+    } as UpdateQuery<Char>);
     this.equipment.set(item.wear, item);
     this.updateHarkFromItems();
-
-    await this.character.saveToDb();
   }
 
-  async unEquipItem(itemId: string) {
+  async unEquipItem(itemId: string, session?: ClientSession) {
     const item = this.getItem(itemId);
     if (!item) {
       throw new ValidationError('Предмет не найден');
     }
 
+    await this.character.persistUpdate(
+      {
+        $unset: { [`equipment.${item.wear}`]: '' },
+      } as UpdateQuery<Char>,
+      { session },
+    );
     this.equipment.delete(item.wear);
-    await this.unEquipNonEquippableItems();
-
-    await this.character.saveToDb();
+    await this.unEquipNonEquippableItems(session);
   }
 
-  async unEquipNonEquippableItems() {
+  async unEquipNonEquippableItems(session?: ClientSession) {
     this.updateHarkFromItems();
 
     for (const wear in this.equipment) {
@@ -220,7 +229,7 @@ export class CharacterInventory {
 
       const item = this.getItem(equippedItem.id);
       if (item && (!this.hasRequiredAttributes(item) || !this.canEquip(item))) {
-        return this.unEquipItem(item.id);
+        return this.unEquipItem(item.id, session);
       }
     }
   }

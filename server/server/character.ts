@@ -101,12 +101,7 @@ export const character = new Hono()
       const character = c.get('character');
       const settings = c.req.valid('json');
 
-      character.charObj.notificationSettings = {
-        ...character.charObj.notificationSettings,
-        ...settings,
-      };
-
-      await withValidation(character.saveToDb());
+      await withValidation(character.setNotificationSettings(settings));
 
       return c.json(character.toObject(), 200);
     },

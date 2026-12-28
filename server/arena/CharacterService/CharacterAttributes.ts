@@ -1,6 +1,7 @@
 import { calculateDynamicAttributes } from '@fwo/shared';
 import { sum } from 'es-toolkit';
 import { every } from 'es-toolkit/compat';
+import type { QueryFilter, UpdateQuery } from 'mongoose';
 import type { CharacterService } from '@/arena/CharacterService';
 import ValidationError from '@/arena/errors/ValidationError';
 import type { HarksLvl } from '@/data/harks';
@@ -49,11 +50,18 @@ export class CharacterAttributes {
       }
 
       const free = sum(Object.values(harks)) - sum(Object.values(this.charObj.harks));
+      const query: Record<string, unknown> = { $set: { harks } };
+      if (free) {
+        query.$inc = { free: -free };
+      }
 
-      await this.character.resources.takeResources({ free });
-      this.charObj.harks = harks;
-
-      await this.character.saveToDb();
+      const updated = await this.character.persistUpdate(
+        query as UpdateQuery<Char>,
+        free > 0 ? { filter: { free: { $gte: free } } as QueryFilter<Char> } : {},
+      );
+      if (!updated) {
+        throw new ValidationError('Недостаточно очков');
+      }
     });
   }
 
@@ -61,9 +69,12 @@ export class CharacterAttributes {
     await withCharacterLock(this.character.id, async () => {
       const defaultAttributes = profsData[this.character.class].hark;
       const free = sum(Object.values(this.charObj.harks)) - sum(Object.values(defaultAttributes));
+      const query: Record<string, unknown> = { $set: { harks: defaultAttributes } };
+      if (free) {
+        query.$inc = { free };
+      }
 
-      this.charObj.harks = defaultAttributes;
-      await this.character.resources.addResources({ free });
+      await this.character.persistUpdate(query as UpdateQuery<Char>);
     });
   }
 }

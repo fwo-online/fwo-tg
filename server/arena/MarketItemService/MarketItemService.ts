@@ -47,27 +47,27 @@ export class MarketItemService {
         throw new ValidationError('Цена слишком высокая');
       }
 
-      let removedItem: Item | undefined;
+      const itemsSnapshot = [...character.charObj.items];
+      const equipmentSnapshot = new Map(character.charObj.equipment);
       try {
-        removedItem = await character.inventory.removeItem(itemID);
-        /**
-         * @todo было бы здорово такие места в транзации делать
-         */
-        const marketItem = await MarketItemModel.create({
-          seller: character.id,
-          item,
-          price,
+        const created = await mongoose.connection.transaction(async (session) => {
+          // Драйвер может повторить колбэк при временной ошибке — перед попыткой
+          // возвращаем кэш инвентаря и экипировки к снимку, чтобы не применить изменения дважды.
+          character.charObj.items = [...itemsSnapshot];
+          character.charObj.equipment = new Map(equipmentSnapshot);
+          await character.inventory.removeItem(itemID, session);
+          const [marketItem] = await MarketItemModel.create(
+            [{ seller: character.id, item, price }],
+            { session },
+          );
+          return marketItem;
         });
 
-        return marketItem.toObject();
+        return created.toObject();
       } catch (e) {
-        if (removedItem) {
-          try {
-            await character.inventory.addItem(removedItem);
-          } catch (restoreError) {
-            console.error('Failed to restore item after market creation error:', restoreError);
-          }
-        }
+        // Транзакция откатила изменения в БД — синхронизируем кэш со снимком.
+        character.charObj.items = [...itemsSnapshot];
+        character.charObj.equipment = new Map(equipmentSnapshot);
         console.error(e);
         throw new ValidationError('Не удалось создать лот');
       }
@@ -90,16 +90,27 @@ export class MarketItemService {
         throw new ValidationError('Вы не можете отменить чужой лот');
       }
 
+      const itemsSnapshot = [...character.charObj.items];
+      const equipmentSnapshot = new Map(character.charObj.equipment);
       try {
-        const deleted = await MarketItemModel.findOneAndDelete({
-          _id: marketItem._id,
-          sold: false,
+        await mongoose.connection.transaction(async (session) => {
+          // Драйвер может повторить колбэк при временной ошибке — перед попыткой
+          // возвращаем кэш инвентаря и экипировки к снимку, чтобы не применить изменения дважды.
+          character.charObj.items = [...itemsSnapshot];
+          character.charObj.equipment = new Map(equipmentSnapshot);
+          const deleted = await MarketItemModel.findOneAndDelete(
+            { _id: marketItem._id, sold: false },
+            { session },
+          );
+          if (!deleted) {
+            throw new ValidationError('Лот уже продан');
+          }
+          await character.inventory.addItem(marketItem.item.toObject(), session);
         });
-        if (!deleted) {
-          throw new ValidationError('Лот уже продан');
-        }
-        await character.inventory.addItem(marketItem.item.toObject());
       } catch (e) {
+        // Транзакция откатила изменения в БД — синхронизируем кэш со снимком.
+        character.charObj.items = [...itemsSnapshot];
+        character.charObj.equipment = new Map(equipmentSnapshot);
         if (e instanceof ValidationError) {
           throw e;
         }
