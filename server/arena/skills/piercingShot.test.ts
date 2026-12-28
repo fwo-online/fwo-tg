@@ -45,10 +45,7 @@ describe('piercingShot', () => {
   });
 
   it('should not add extra damage compared to a regular attack', async () => {
-    const plainGame = await TestUtils.createGame([
-      { weapon: { type: 'range' } },
-      {},
-    ]);
+    const plainGame = await TestUtils.createGame([{ weapon: { type: 'range' } }, {}]);
     const [plainP1, plainP2] = plainGame.players.players;
     plainP1.stats.set('en', 50);
     plainP2.stats.set('hp', 100);
