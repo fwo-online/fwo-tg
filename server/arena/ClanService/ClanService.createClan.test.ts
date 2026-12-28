@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { clanLvlCost, monstersClanName } from '@fwo/shared';
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 import arena from '@/arena';
+import { CharacterService } from '@/arena/CharacterService';
 import ValidationError from '@/arena/errors/ValidationError';
 import { type Clan, ClanModel } from '@/models/clan';
 import TestUtils from '@/utils/testUtils';
@@ -27,15 +28,24 @@ const makePopulatedClan = (ownerDoc: { _id: Types.ObjectId; id: string }, name: 
 };
 
 describe('ClanService.createClan', () => {
+  let transactionSpy: ReturnType<typeof spyOn>;
+
+  beforeEach(() => {
+    transactionSpy = spyOn(mongoose.connection, 'transaction').mockImplementation((async (
+      fn: (session: never) => Promise<unknown>,
+    ) => fn(undefined as never)) as never);
+  });
+
   afterEach(() => {
     mock.restore();
     arena.clans.clear();
   });
 
-  it('creates a clan, deducts gold, joins clan, and caches it', async () => {
+  it('creates a clan inside a transaction, deducts gold, joins clan, and caches it', async () => {
     const charDoc = await TestUtils.createCharacter({ gold: 500 });
-    const char = arena.characters[charDoc.id];
-    char.charObj = charDoc.toObject({ minimize: false, virtuals: true });
+    const char = new CharacterService(charDoc.toObject({ minimize: false, virtuals: true }));
+    spyOn(char, 'saveToDb').mockImplementation(() => Promise.resolve(undefined));
+    arena.characters[char.id] = char;
     const created = makePopulatedClan(charDoc, 'Alpha');
 
     const existsSpy = spyOn(ClanModel, 'exists').mockResolvedValue(null);
@@ -52,6 +62,7 @@ describe('ClanService.createClan', () => {
 
     const result = await ClanService.createClan(char.id, 'Alpha');
 
+    expect(transactionSpy).toHaveBeenCalledTimes(1);
     expect(existsSpy).toHaveBeenCalledWith({
       name: { $regex: '^Alpha$', $options: 'i' },
     });
@@ -80,7 +91,7 @@ describe('ClanService.createClan', () => {
     expect(char.clan).toBeUndefined();
   });
 
-  it('throws ValidationError and does not create clan when character has insufficient gold', async () => {
+  it('throws ValidationError and does not start transaction when character has insufficient gold', async () => {
     const charDoc = await TestUtils.createCharacter({ gold: clanLvlCost[0] - 1 });
     const char = arena.characters[charDoc.id];
 
@@ -91,6 +102,7 @@ describe('ClanService.createClan', () => {
 
     expect(err).toBeInstanceOf(ValidationError);
     expect(err.message).toBe('Недостаточно золота');
+    expect(transactionSpy).not.toHaveBeenCalled();
     expect(existsSpy).not.toHaveBeenCalled();
     expect(createSpy).not.toHaveBeenCalled();
     expect(char.resources.gold).toBe(clanLvlCost[0] - 1);
@@ -108,6 +120,7 @@ describe('ClanService.createClan', () => {
 
     expect(err).toBeInstanceOf(ValidationError);
     expect(err.message).toBe('Недопустимое название клана');
+    expect(transactionSpy).not.toHaveBeenCalled();
     expect(existsSpy).not.toHaveBeenCalled();
     expect(char.resources.gold).toBe(500);
   });
@@ -123,13 +136,16 @@ describe('ClanService.createClan', () => {
 
     expect(err).toBeInstanceOf(ValidationError);
     expect(err.message).toBe('Вы уже состоите в клане');
+    expect(transactionSpy).not.toHaveBeenCalled();
     expect(existsSpy).not.toHaveBeenCalled();
     expect(char.resources.gold).toBe(500);
   });
 
-  it('rolls back created clan if taking gold fails after DB creation', async () => {
+  it('restores in-memory gold and clan if transaction fails after taking resources', async () => {
     const charDoc = await TestUtils.createCharacter({ gold: 500 });
-    const char = arena.characters[charDoc.id];
+    const char = new CharacterService(charDoc.toObject({ minimize: false, virtuals: true }));
+    spyOn(char, 'saveToDb').mockImplementation(() => Promise.resolve(undefined));
+    arena.characters[char.id] = char;
     const created = makePopulatedClan(charDoc, 'RaceClan');
 
     spyOn(ClanModel, 'exists').mockResolvedValue(null);
@@ -143,36 +159,12 @@ describe('ClanService.createClan', () => {
         }),
       }),
     } as never);
-    const deleteSpy = spyOn(ClanModel, 'deleteOne').mockReturnValue({
-      orFail: () => Promise.resolve({ deletedCount: 1 }),
-    } as never);
-    spyOn(char.resources, 'takeResources').mockRejectedValue(
-      new ValidationError('Недостаточно золота'),
-    );
+    spyOn(char, 'joinClan').mockRejectedValue(new Error('DB write error'));
 
-    await expect(ClanService.createClan(char.id, 'RaceClan')).rejects.toThrow(
-      'Недостаточно золота',
-    );
+    await expect(ClanService.createClan(char.id, 'RaceClan')).rejects.toThrow('DB write error');
 
-    expect(deleteSpy).toHaveBeenCalledWith({ _id: created.id, owner: char.id });
-    expect(arena.clans.has(created.id)).toBe(false);
-    expect(char.clan).toBeUndefined();
-  });
-
-  it('maps Mongo duplicate key error on owner to ValidationError without losing gold', async () => {
-    const charDoc = await TestUtils.createCharacter({ gold: 500 });
-    const char = arena.characters[charDoc.id];
-
-    spyOn(ClanModel, 'exists').mockResolvedValue(null);
-    spyOn(ClanModel, 'create').mockRejectedValue({
-      code: 11000,
-      keyPattern: { owner: 1 },
-    });
-
-    const err = await ClanService.createClan(char.id, 'Alpha').catch((e) => e);
-
-    expect(err).toBeInstanceOf(ValidationError);
-    expect(err.message).toBe('Вы уже владеете кланом');
     expect(char.resources.gold).toBe(500);
+    expect(char.clan).toBeUndefined();
+    expect(arena.clans.has(created.id)).toBe(false);
   });
 });

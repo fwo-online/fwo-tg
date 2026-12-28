@@ -8,7 +8,7 @@ import {
   playersClanName,
   reservedClanName,
 } from '@fwo/shared';
-import type { UpdateQuery } from 'mongoose';
+import mongoose, { type UpdateQuery } from 'mongoose';
 import {
   createClan,
   deleteClan,
@@ -73,21 +73,19 @@ export class ClanService {
     }
     char.resources.validateResources({ gold: clanLvlCost[0] });
 
-    const clan = await createClan(charId, name);
-    let goldTaken = false;
+    const prevGold = char.charObj.gold;
+    const prevClan = char.charObj.clan;
+    let clan: Clan;
     try {
-      await char.resources.takeResources({ gold: clanLvlCost[0] });
-      goldTaken = true;
-      await char.joinClan(clan);
-    } catch (e) {
-      if (goldTaken) {
-        await char.resources.addResources({ gold: clanLvlCost[0] }).catch((refundErr) => {
-          console.error('Failed to refund gold after clan creation failure:', refundErr);
-        });
-      }
-      await deleteClan(clan.id, charId).catch((deleteErr) => {
-        console.error('Failed to rollback clan creation:', deleteErr);
+      clan = await mongoose.connection.transaction(async () => {
+        const created = await createClan(charId, name);
+        await char.resources.takeResources({ gold: clanLvlCost[0] });
+        await char.joinClan(created);
+        return created;
       });
+    } catch (e) {
+      char.charObj.gold = prevGold;
+      char.charObj.clan = prevClan;
       throw e;
     }
 
