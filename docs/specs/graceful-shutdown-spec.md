@@ -1,6 +1,6 @@
 # Спецификация: Graceful Shutdown и режим обслуживания через Telegram
 
-- **Статус:** Draft (на ревью)
+- **Статус:** Реализовано
 - **Затрагиваемые слои:** `server` (`services/maintenance`, `bot`, `arena`, `server/ws`, `helpers`, `fwo.ts`, `.env.example`), `docs/agents/`
 
 ---
@@ -168,8 +168,11 @@ export interface MaintenanceSnapshot {
 
 Логика эвакуации (`MaintenanceService.evacuateForests()`):
 
-1. Сначала отменяет все незавершённые PvP-встречи в лесу через новый метод `ForestEnemyPlayerHandler.clearAllSessions()` (очищает `sessions` и `forestToSession` без вызова `resumeForest()`, так как не-боевые леса сейчас завершатся).
-2. Проходит по снимку `Object.values(arena.forests)`:
+1. Выставляет флаг `evacuationInFlight = true`:
+   - новые вызовы `ForestService.handleEventAction()` на время эвакуации отклоняются с `ValidationError('Поход завершается из-за обновления сервера')`;
+   - предварительно дожидается завершения уже запущенных асинхронных обработчиков событий по активным лесам (`forest.waitForPendingEvent()`), чтобы не закрыть поход во время создания боя (`createForestGame()`). В качестве дополнительной защиты `startBattle()` и `handleEventAction()` игнорируют уже завершённый лес (`ForestState.Finished`).
+2. Отменяет все оставшиеся незавершённые PvP-встречи в лесу через новый метод `ForestEnemyPlayerHandler.clearAllSessions()` (очищает `sessions` и `forestToSession` без вызова `resumeForest()`, так как не-боевые леса сейчас завершатся).
+3. Проходит по снимку `Object.values(arena.forests)`:
    - **Если `forest.forest.state === ForestState.Battle`:**
      - Бой **не прерывается**.
      - На экземпляре `ForestService` выставляется флаг `forest.evacuateAfterBattle = true`.
@@ -181,8 +184,8 @@ export interface MaintenanceSnapshot {
        - дебафф `forest_death` **не накладывается**;
        - прогресс лесных контрактов обновляется штатно;
        - клиент получает WS-событие `forest:end` и корректно возвращается на главный экран.
-3. При вызове `cancelDrain()` флаг `evacuateAfterBattle` сбрасывается в `false` у всех оставшихся лесов.
-4. Метод возвращает сводку `{ evacuatedNow, deferredAfterBattle, failed }` для отображения админу.
+4. При вызове `cancelDrain()` флаг `evacuateAfterBattle` сбрасывается в `false` у всех оставшихся лесов.
+5. Метод возвращает сводку `{ evacuatedNow, deferredAfterBattle, failed }` для отображения админу.
 
 ---
 
@@ -308,6 +311,7 @@ docker compose exec -T server bun -e 'console.log(await (await fetch("http://127
    - `await bot.stop()` — освобождает Telegram long polling до старта нового контейнера (предотвращает `409 Conflict`);
    - `await io.close()` — закрывает WebSocket-подключения;
    - `await httpServer.stop()` — останавливает `Bun.serve` (ссылка на экземпляр сохраняется в `server/fwo.ts`);
+   - `await maintenanceService.waitForPendingWork(5000)` — дожидается завершения уже запущенных сохранений в БД (`batchSave()`, квесты, статистика) в пределах 5s;
    - `await mongoose.disconnect()` — корректно закрывает соединение с MongoDB (**не** `closeDatabase()`, которая удаляет базу!).
 5. Выход `process.exit(0)`.
 

@@ -11,6 +11,7 @@ import arena from '@/arena';
 import ValidationError from '@/arena/errors/ValidationError';
 import type { ForestService } from '@/arena/ForestService/ForestService';
 import { createForestGame } from '@/helpers/gameHelper';
+import { maintenanceService } from '@/services/maintenance/MaintenanceService';
 import type { ForestEventHandler } from './getEventHandler';
 
 type PvPSession = {
@@ -71,6 +72,10 @@ export class ForestEnemyPlayerHandler {
   }
 
   static matchPlayers() {
+    if (maintenanceService.isMaintenanceActive()) {
+      return;
+    }
+
     const forests = shuffle(
       Object.values(arena.forests)
         .filter(isNotNil)
@@ -221,6 +226,13 @@ export class ForestEnemyPlayerHandler {
     this.sessions.delete(session.id);
     this.forestToSession.delete(session.forestA.id);
     this.forestToSession.delete(session.forestB.id);
+  }
+
+  static clearAllSessions() {
+    for (const session of Array.from(this.sessions.values())) {
+      session.resolved = true;
+      this.cleanupSession(session);
+    }
   }
 }
 
