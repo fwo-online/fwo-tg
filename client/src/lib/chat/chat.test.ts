@@ -11,6 +11,9 @@ import {
   isChatTickerHidden,
   MAX_CACHED_MESSAGES,
   mergeChatMessages,
+  SWIPE_CLOSE_THRESHOLD_PX,
+  shouldCloseDrawerOnSwipe,
+  shouldStartDrawerDrag,
   wasChatTrimmed,
 } from './chat';
 
@@ -176,6 +179,39 @@ describe('isChatTickerHidden', () => {
       expect(isChatTickerHidden(path)).toBe(false);
     },
   );
+});
+
+describe('shouldCloseDrawerOnSwipe', () => {
+  it('uses the default threshold', () => {
+    expect(shouldCloseDrawerOnSwipe(0)).toBe(false);
+    expect(shouldCloseDrawerOnSwipe(-10)).toBe(false);
+    expect(shouldCloseDrawerOnSwipe(SWIPE_CLOSE_THRESHOLD_PX - 1)).toBe(false);
+    expect(shouldCloseDrawerOnSwipe(SWIPE_CLOSE_THRESHOLD_PX)).toBe(true);
+    expect(shouldCloseDrawerOnSwipe(SWIPE_CLOSE_THRESHOLD_PX + 100)).toBe(true);
+  });
+
+  it('supports a custom threshold', () => {
+    expect(shouldCloseDrawerOnSwipe(30, 40)).toBe(false);
+    expect(shouldCloseDrawerOnSwipe(40, 40)).toBe(true);
+    expect(shouldCloseDrawerOnSwipe(120, 100)).toBe(true);
+  });
+});
+
+describe('shouldStartDrawerDrag', () => {
+  it('returns false when the target is or is inside a button', () => {
+    const buttonTarget = { closest: (selector: string) => (selector === 'button' ? {} : null) };
+    expect(shouldStartDrawerDrag(buttonTarget as unknown as EventTarget)).toBe(false);
+  });
+
+  it('returns true when the target is not inside a button', () => {
+    const headerTarget = { closest: () => null };
+    expect(shouldStartDrawerDrag(headerTarget as unknown as EventTarget)).toBe(true);
+  });
+
+  it('returns true when the target has no closest method or is null', () => {
+    expect(shouldStartDrawerDrag({} as EventTarget)).toBe(true);
+    expect(shouldStartDrawerDrag(null)).toBe(true);
+  });
 });
 
 describe('isChatNearBottom', () => {

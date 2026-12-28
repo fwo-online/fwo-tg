@@ -1,6 +1,7 @@
 import type { ChatAuthor, ChatMessage } from '@fwo/shared';
 
 export const MAX_CACHED_MESSAGES = 200;
+export const SWIPE_CLOSE_THRESHOLD_PX = 80;
 export const CHAT_BOTTOM_THRESHOLD_PX = 40;
 export const CHAT_PREVIEW_EMPTY = 'Чат';
 
@@ -58,6 +59,19 @@ export const formatChatTime = (iso: string): string => {
 // Peek ticker is hidden on battle screens. True for hash/path starting with /game or #/game
 // followed by end of string or '/'; false otherwise.
 export const isChatTickerHidden = (path: string): boolean => /^#?\/game(\/|$)/.test(path);
+
+export const shouldCloseDrawerOnSwipe = (
+  offsetPx: number,
+  thresholdPx = SWIPE_CLOSE_THRESHOLD_PX,
+): boolean => offsetPx >= thresholdPx;
+
+// Do not start a header drag / pointer capture when pressing an interactive control
+// (e.g. the close button), otherwise pointer capture steals the click from it.
+export const shouldStartDrawerDrag = (target: EventTarget | null): boolean => {
+  const element = target as { closest?: (selector: string) => unknown } | null;
+  const button = element?.closest?.('button');
+  return button === null || button === undefined;
+};
 
 export const isChatNearBottom = (
   {
