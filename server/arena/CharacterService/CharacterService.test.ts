@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { CharacterClass, ItemWear, QuestType } from '@fwo/shared';
 import * as characterApi from '@/api/character';
+import arena from '@/arena';
 import { profsData } from '@/data/profs';
 import { ItemModel } from '@/models/item';
 import TestUtils from '@/utils/testUtils';
@@ -75,6 +76,53 @@ describe('CharacterService', () => {
     await character.attributes.resetAttributes();
 
     expect(character.attributes.attributes).toMatchObject(profsData[character.class].hark);
+  });
+
+  describe('cache loading', () => {
+    it('deduplicates concurrent getCharacterById loads (singleflight)', async () => {
+      const char = await TestUtils.createCharacter({});
+      const id = char.id;
+      delete arena.characters[id];
+
+      const findSpy = spyOn(characterApi, 'findCharacter').mockImplementation(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return char as any;
+      });
+
+      const [first, second] = await Promise.all([
+        CharacterService.getCharacterById(id),
+        CharacterService.getCharacterById(id),
+      ]);
+
+      expect(findSpy).toHaveBeenCalledTimes(1);
+      expect(first).toBe(second);
+    });
+
+    it('deduplicates concurrent getCharacter loads (singleflight)', async () => {
+      const char = await TestUtils.createCharacter({});
+      delete arena.characters[char.id];
+
+      const findSpy = spyOn(characterApi, 'findCharacter').mockImplementation(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return char as any;
+      });
+
+      const [first, second] = await Promise.all([
+        CharacterService.getCharacter(char.owner),
+        CharacterService.getCharacter(char.owner),
+      ]);
+
+      expect(findSpy).toHaveBeenCalledTimes(1);
+      expect(first).toBe(second);
+    });
+  });
+
+  it('propagates database errors from saveToDb', async () => {
+    const char = await TestUtils.createCharacter({});
+    const service = new CharacterService(char as any);
+    spyOn(characterApi, 'updateCharacter').mockRejectedValue(new Error('db down'));
+
+    await expect(service.saveToDb()).rejects.toThrow('db down');
   });
 
   describe('CharacterQuests', () => {

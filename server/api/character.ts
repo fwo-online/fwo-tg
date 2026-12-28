@@ -48,6 +48,23 @@ export async function createCharacter(
   return CharModel.create(charObj);
 }
 
+/**
+ * Атомарно помечает контракт как полученный, только если он ещё не получен и выполнен.
+ * Возвращает обновлённый документ или null, если условие не выполнено.
+ */
+export async function claimContractReward(id: string, idx: number, goal: number) {
+  return CharModel.findOneAndUpdate(
+    {
+      _id: id,
+      deleted: false,
+      [`contracts.${idx}.claimed`]: false,
+      [`contracts.${idx}.progress`]: { $gte: goal },
+    },
+    { $set: { [`contracts.${idx}.claimed`]: true } },
+    { returnDocument: 'after' },
+  );
+}
+
 export async function updateCharacter(id: string, query: UpdateQuery<Char>) {
   return CharModel.findByIdAndUpdate(id, query, { returnDocument: 'after' }).orFail(
     new Error('Персонаж не найден'),
@@ -58,22 +75,30 @@ export async function deactivateOtherCharacters(owner: string, excludeId?: strin
   return CharModel.updateMany(
     {
       owner,
-      ...(excludeId ? { _id: { $ne: new Types.ObjectId(excludeId) } } : { active: true }),
+      ...(excludeId ? { _id: { $ne: new Types.ObjectId(excludeId) } } : {}),
       deleted: false,
     },
-    { active: false },
+    { $set: { active: false } },
   );
 }
 
 export async function activateCharacter(id: string) {
-  return CharModel.findByIdAndUpdate(id, { active: true }).orFail(new Error('Персонаж не найден'));
+  return CharModel.findByIdAndUpdate(id, { $set: { active: true } }).orFail(
+    new Error('Персонаж не найден'),
+  );
 }
 
 export async function activateAnyCharacter(owner: string) {
-  const character = await CharModel.findOne({ owner, deleted: false });
-  if (character) {
-    await CharModel.updateOne({ _id: character._id }, { active: true });
+  const character = await CharModel.findOne({ owner, deleted: false }).sort({
+    active: -1,
+    _id: 1,
+  });
+  if (!character) {
+    return;
   }
+
+  await deactivateOtherCharacters(owner, character._id.toString());
+  await CharModel.updateOne({ _id: character._id }, { $set: { active: true } });
 }
 
 export async function getCharactersByPSR({ limit = 25, games = 25 } = {}) {

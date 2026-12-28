@@ -1,5 +1,6 @@
 import { entries, type ItemComponent } from '@fwo/shared';
 import type { CharacterService } from '@/arena/CharacterService/CharacterService';
+import { withCharacterLock } from '@/utils/keyedLock';
 import ValidationError from '@/arena/errors/ValidationError';
 import type { Char } from '@/models/character';
 
@@ -111,66 +112,70 @@ export class CharacterResources {
   }
 
   async addResources({ components, gold, exp, free, bonus, vigor }: Partial<Resources>) {
-    let levelUpInfo:
-      | { leveledUp: boolean; oldLvl: number; newLvl: number; freeAdded: number }
-      | undefined;
+    return withCharacterLock(this.character.id, async () => {
+      let levelUpInfo:
+        | { leveledUp: boolean; oldLvl: number; newLvl: number; freeAdded: number }
+        | undefined;
 
-    if (vigor) {
-      this.checkVigorReset();
-      this.charObj.vigor.energy = Math.max(0, this.charObj.vigor.energy + vigor);
-      this.charObj.vigor.lastResetDate = new Date();
-    }
+      if (vigor) {
+        this.checkVigorReset();
+        this.charObj.vigor.energy = Math.max(0, this.charObj.vigor.energy + vigor);
+        this.charObj.vigor.lastResetDate = new Date();
+      }
 
-    if (components) {
-      this.addComponents(components);
-    }
+      if (components) {
+        this.addComponents(components);
+      }
 
-    if (gold) {
-      this.addGold(gold);
-    }
+      if (gold) {
+        this.addGold(gold);
+      }
 
-    if (exp) {
-      levelUpInfo = this.addExp(exp);
-    }
+      if (exp) {
+        levelUpInfo = this.addExp(exp);
+      }
 
-    if (free) {
-      this.addFree(free);
-    }
+      if (free) {
+        this.addFree(free);
+      }
 
-    if (bonus) {
-      this.addBonus(bonus);
-    }
+      if (bonus) {
+        this.addBonus(bonus);
+      }
 
-    await this.character.saveToDb();
+      await this.character.saveToDb();
 
-    return levelUpInfo;
+      return levelUpInfo;
+    });
   }
 
   /** @throws {ValidationError} */
   async takeResources({ components, gold, free, bonus }: Partial<Resources>) {
-    this.validateResources({ components, gold, free, bonus });
+    await withCharacterLock(this.character.id, async () => {
+      this.validateResources({ components, gold, free, bonus });
 
-    if (components) {
-      this.charObj.components.forEach((value, key) => {
-        if (components[key]) {
-          this.charObj.components.set(key, value - components[key]);
-        }
-      });
-    }
+      if (components) {
+        this.charObj.components.forEach((value, key) => {
+          if (components[key]) {
+            this.charObj.components.set(key, value - components[key]);
+          }
+        });
+      }
 
-    if (gold) {
-      this.charObj.gold -= gold;
-    }
+      if (gold) {
+        this.charObj.gold -= gold;
+      }
 
-    if (free) {
-      this.charObj.free -= free;
-    }
+      if (free) {
+        this.charObj.free -= free;
+      }
 
-    if (bonus) {
-      this.charObj.bonus -= bonus;
-    }
+      if (bonus) {
+        this.charObj.bonus -= bonus;
+      }
 
-    await this.character.saveToDb();
+      await this.character.saveToDb();
+    });
   }
 
   /** @throws {ValidationError} */
