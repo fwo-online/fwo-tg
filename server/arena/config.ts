@@ -37,12 +37,13 @@ export default {
     m: 'staff',
   }, // Порядок выполнения магия (ОЧЕНЬ ОПАСНО!)
   stages: [
-    'concussion', // Reapply saved stat reductions before this round's actions.
     'silence',
     'magicDefense',
     // 'mass_silence',
     'dispel',
     'exorcism',
+    // Reapply saved stat reductions after dispel/exorcism cleansing and before round actions.
+    'concussion',
     'anathema',
     // 8mpb armag
     // 8pmb podmena?!?

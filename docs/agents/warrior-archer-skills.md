@@ -99,7 +99,7 @@
 
 #### Эффект «Контузия» (`concussion`)
 
-Файл: `server/arena/effects/concussion.ts`. Стадия `concussion` стоит первой в `config.stages`, чтобы сохранённые снижения характеристик переприменялись до действий раунда.
+Файл: `server/arena/effects/concussion.ts`. Стадия `concussion` стоит после `dispel`/`exorcism` и до действий раунда, чтобы снятые цели не получали снижение повторно, а сохранённые снижения переприменялись до действий раунда.
 
 - **Тип**: `long-effect` с `duration: 2` — снижение действует **2 раунда, включая текущий**.
 - **Эффект**: снижает `phys.attack` и `magic.attack` цели на `value%` (`stats.mul('phys.attack', 1 - value/100)` и аналогично для `magic.attack`); при наложении от `weightyArgument` `value` равно 10/20/25%.

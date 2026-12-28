@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { engine } from '@/arena/EngineService';
 import type GameService from '@/arena/GameService';
+import { dispel, exorcism } from '@/arena/magics';
 import type { Player } from '@/arena/PlayersService';
 import TestUtils from '@/utils/testUtils';
 import { concussion } from './concussion';
@@ -84,6 +85,63 @@ describe('concussion', () => {
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
 
     nextRound();
+    expect(target.affects.getEffectsByAction('concussion')).toHaveLength(0);
+    expect(target.stats.val('phys.attack')).toBe(basePhys);
+    expect(target.stats.val('magic.attack')).toBe(baseMagic);
+  });
+
+  function cleansedPlayerAttacks(cleanser: typeof dispel | typeof exorcism, orderId: string) {
+    const [initiator, target] = game.players.players;
+    const chanceSpy = spyOn(cleanser, 'getChance').mockReturnValue(100);
+    try {
+      nextRound();
+      initiator.stats.set('mp', 100);
+      target.stats.set('hit.physical.min', 10);
+      target.stats.set('hit.physical.max', 10);
+      game.orders.ordersList.push(
+        {
+          id: `${orderId}-cast`,
+          action: cleanser.name,
+          initiator: initiator.id,
+          target: target.id,
+          proc: 100,
+        },
+        {
+          id: `${orderId}-attack`,
+          action: 'attack',
+          initiator: target.id,
+          target: initiator.id,
+          proc: 100,
+        },
+      );
+
+      expect(engine(game)).toBe(game);
+    } finally {
+      chanceSpy.mockRestore();
+    }
+  }
+
+  it('restores attacks when dispel removes concussion in the same round', () => {
+    const [initiator, target] = game.players.players;
+    addConcussion(initiator, target);
+    expect(target.stats.val('phys.attack')).toBe(90);
+    expect(target.stats.val('magic.attack')).toBe(90);
+
+    cleansedPlayerAttacks(dispel, 'concussion-dispel');
+
+    expect(target.affects.getEffectsByAction('concussion')).toHaveLength(0);
+    expect(target.stats.val('phys.attack')).toBe(basePhys);
+    expect(target.stats.val('magic.attack')).toBe(baseMagic);
+  });
+
+  it('restores attacks when exorcism removes concussion in the same round', () => {
+    const [initiator, target] = game.players.players;
+    addConcussion(initiator, target);
+    expect(target.stats.val('phys.attack')).toBe(90);
+    expect(target.stats.val('magic.attack')).toBe(90);
+
+    cleansedPlayerAttacks(exorcism, 'concussion-exorcism');
+
     expect(target.affects.getEffectsByAction('concussion')).toHaveLength(0);
     expect(target.stats.val('phys.attack')).toBe(basePhys);
     expect(target.stats.val('magic.attack')).toBe(baseMagic);
