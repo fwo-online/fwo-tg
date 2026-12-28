@@ -33,6 +33,7 @@ import {
 import { DonationHelper } from '@/helpers/donationHelper';
 import { ClanModel } from '@/models/clan';
 import { NotificationService } from '@/services/NotificationService';
+import { maintenanceService } from '@/services/maintenance/MaintenanceService';
 import { bold } from '@/utils/formatString';
 
 class Broadcast {
@@ -110,13 +111,14 @@ export async function createGame(players: string[], options?: GameOptions, chat?
   });
 
   game.on('end', async ({ results }) => {
-    const resultsByClan = Object.groupBy(
-      results,
-      ({ player }) => player.clan?.name ?? reservedClanName,
-    );
+    await maintenanceService.trackPendingWork(async () => {
+      const resultsByClan = Object.groupBy(
+        results,
+        ({ player }) => player.clan?.name ?? reservedClanName,
+      );
 
-    await broadcast.send('Игра завершена');
-    await broadcast.send(`${bold`Статистика игры`}
+      await broadcast.send('Игра завершена');
+      await broadcast.send(`${bold`Статистика игры`}
 ${Object.entries(resultsByClan)
   .map(
     ([clan, players]) =>
@@ -124,41 +126,42 @@ ${Object.entries(resultsByClan)
   )
   .join('\n\n')}`);
 
-    try {
-      const promises = results.map(async (result) => {
-        const character = arena.characters[result.player.id];
-        if (character) {
-          await character.quests.updateQuestProgress(result);
-          await character.performance.addGameStat(result);
+      try {
+        const promises = results.map(async (result) => {
+          const character = arena.characters[result.player.id];
+          if (character) {
+            await character.quests.updateQuestProgress(result);
+            await character.performance.addGameStat(result);
 
-          if (!result.levelUp) {
-            return;
+            if (!result.levelUp) {
+              return;
+            }
+
+            const { newLevel, freePoints } = result.levelUp;
+
+            // Личное сообщение
+            void sendLevelUpCongratulations(
+              result.player.owner,
+              result.player.name,
+              newLevel,
+              freePoints,
+            ).catch((e) => console.error('Failed to send personal level up message:', e));
+
+            // Сообщение в канал
+            void broadcastLevelUp(
+              result.player.name,
+              newLevel,
+              result.player.class,
+              result.player.clan?.name,
+            ).catch((e) => console.error('Failed to broadcast level up:', e));
           }
+        });
 
-          const { newLevel, freePoints } = result.levelUp;
-
-          // Личное сообщение
-          void sendLevelUpCongratulations(
-            result.player.owner,
-            result.player.name,
-            newLevel,
-            freePoints,
-          ).catch((e) => console.error('Failed to send personal level up message:', e));
-
-          // Сообщение в канал
-          void broadcastLevelUp(
-            result.player.name,
-            newLevel,
-            result.player.class,
-            result.player.clan?.name,
-          ).catch((e) => console.error('Failed to broadcast level up:', e));
-        }
-      });
-
-      await Promise.all(promises);
-    } catch (e) {
-      console.error('Failed to updateQuestProgress or game stats:', e);
-    }
+        await Promise.all(promises);
+      } catch (e) {
+        console.error('Failed to updateQuestProgress or game stats:', e);
+      }
+    });
 
     await sleep(10000);
 

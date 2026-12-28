@@ -1,6 +1,6 @@
 # Спецификация: Graceful Shutdown и режим обслуживания через Telegram
 
-- **Статус:** Draft (на ревью)
+- **Статус:** Реализовано
 - **Затрагиваемые слои:** `server` (`services/maintenance`, `bot`, `arena`, `server/ws`, `helpers`, `fwo.ts`, `.env.example`), `docs/agents/`
 
 ---
