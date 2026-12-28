@@ -1,7 +1,5 @@
 <script lang="ts">
-  import { goto } from "$app/navigation";
-  import { navigating, page } from "$app/state";
-  import favicon from "$lib/assets/favicon.svg";
+  import { navigating } from "$app/state";
   import PopupHost from "$lib/components/Popup/PopupHost.svelte";
   import { setCharactertContext } from "$lib/constext/character";
   import { setSocket } from "$lib/constext/socket";
@@ -10,14 +8,6 @@
   import "./layout.css";
 
   let { children, data }: LayoutProps = $props();
-  let redirecting = $state(false);
-
-  if (!data.character && page.url.hash !== "#/help") {
-    redirecting = true;
-    goto("#/create", { replaceState: true }).finally(() => {
-      redirecting = false;
-    });
-  }
 
   setSocket(data.socket);
   setCharactertContext(() => data.character!);
@@ -51,8 +41,6 @@
   });
 </script>
 
-<svelte:head><link rel="icon" href={favicon} /></svelte:head>
-
 {#if showLoader}
   <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
     <div class="nes-container is-rounded is-dark p-3">
@@ -63,6 +51,4 @@
 
 <PopupHost />
 
-{#if !redirecting}
-  {@render children()}
-{/if}
+{@render children()}

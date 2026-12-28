@@ -209,6 +209,17 @@ const character = new Schema<Char, CharModel>({
   },
 });
 
+character.index({ owner: 1, deleted: 1 });
+character.index(
+  { owner: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { active: true, deleted: false },
+    name: 'one_active_character_per_owner',
+  },
+);
+character.index({ deleted: 1, psr: -1, 'statistics.games': 1 });
+
 character.loadClass(Char);
 
 export const CharModel = mongoose.model<Char, CharModel>('Character', character);

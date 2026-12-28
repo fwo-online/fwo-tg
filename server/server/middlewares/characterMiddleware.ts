@@ -15,8 +15,12 @@ export const characterMiddleware = createMiddleware<CharacterEnv>(async (c, next
   try {
     const character = await CharacterService.getCharacter(user.id.toString());
     c.set('character', character);
-  } catch {
-    throw new HTTPException(401);
+  } catch (error) {
+    if (error instanceof Error && error.message === 'Персонаж не найден') {
+      throw new HTTPException(404, { message: 'Персонаж не найден' });
+    }
+
+    throw new HTTPException(500, { message: 'Не удалось загрузить персонажа' });
   }
   await next();
 });

@@ -24,7 +24,7 @@ export const createRequestRunner = <T extends (...args: any[]) => Promise<any>>(
         const isDisabled = pending || (options?.disabled ? options.disabled() : false);
 
         if ('disabled' in element) {
-          (element as HTMLButtonElement).disabled = pending;
+          (element as HTMLButtonElement).disabled = isDisabled;
         } else {
           if (isDisabled) {
             element.setAttribute('disabled', 'true');

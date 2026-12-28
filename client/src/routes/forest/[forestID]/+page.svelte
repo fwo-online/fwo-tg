@@ -9,7 +9,7 @@
   } from "@fwo/shared";
   import { useInterval } from "runed";
   import { onMount } from "svelte";
-  import { goto } from "$app/navigation";
+  import { goto, invalidate } from "$app/navigation";
   import Button from "$lib/components/Button.svelte";
   import Card from "$lib/components/Card.svelte";
   import { componentsImageMap } from "$lib/constants/components";
@@ -70,6 +70,7 @@
   let status = $state.raw<ForestStatus | null>(null);
   let lastResult = $state.raw<any>(null);
   let loading = $state(false);
+  let connectError = $state<string | null>(null);
   let remainingSeconds = $state(0);
   const isWaiting = $derived(status?.state === ForestState.Waiting);
   const isEvent = $derived(status?.state === ForestState.Event);
@@ -114,14 +115,19 @@
     }
   });
 
-  onSocket("forest:end", (_reason, result) => {
+  onSocket("forest:end", async (_reason, result) => {
     character().forest = undefined;
-    goto("#/");
+    try {
+      await invalidate("app:character");
+    } finally {
+      goto("#/");
+    }
     // game result handled by game guard
   });
 
   onSocket("forest:updateStatus", (s) => {
     status = s;
+    connectError = null;
   });
 
   onSocket("forest:eventResolved", (result) => {
@@ -136,34 +142,58 @@
   const handleAction = async (action: ForestEventAction) => {
     loading = true;
     lastResult = null;
-    const res = await socket.emitWithAck("forest:handleEvent", action);
-    if (!res.error && res.result) {
-      lastResult = res.result;
+    try {
+      const res = await socket.timeout(10000).emitWithAck("forest:handleEvent", action);
+      if (!res.error && res.result && !lastResult?.resolved) {
+        lastResult = res.result;
+      }
+    } finally {
+      loading = false;
     }
-    loading = false;
   };
 
   const handleExit = async () => {
-    await socket.emitWithAck("forest:exit");
+    try {
+      await socket.timeout(10000).emitWithAck("forest:exit");
+    } catch {
+      // ignore exit timeout
+    }
   };
 
   const clearLastResult = () => {
     lastResult = null;
   };
 
-  onMount(async () => {
-    const res = await socket.emitWithAck("forest:connect");
-    if (res.error) {
-      goto("#/");
-    } else {
-      status = res;
+  const connectToForest = async () => {
+    connectError = null;
+    try {
+      const res = await socket.timeout(10000).emitWithAck("forest:connect");
+      if (res.error) {
+        character().forest = undefined;
+        goto("#/");
+      } else {
+        status = res;
+      }
+    } catch {
+      connectError = "Ошибка соединения";
     }
+  };
+
+  onMount(() => {
+    void connectToForest();
   });
 </script>
 
 {#if !status}
   <Card header="Лес" class="m-4">
-    <div class="text-center">Загрузка...</div>
+    {#if connectError}
+      <div class="flex flex-col items-center gap-2 text-center">
+        <div class="text-red-500 text-sm">{connectError}</div>
+        <Button onclick={connectToForest} class="is-primary">Повторить</Button>
+      </div>
+    {:else}
+      <div class="text-center">Загрузка...</div>
+    {/if}
   </Card>
 {:else}
   <Card header="Лес" class="m-4">
@@ -301,7 +331,7 @@
       </div>
     {/if}
 
-    {#if isWaiting && !status.escaping}
+    {#if isWaiting && !status.escaping && (!lastResult || lastResult.resolved)}
       <div class="mt-4">
         <Button onclick={handleExit} disabled={loading} class="w-full">
           Выйти из леса

@@ -223,24 +223,30 @@ flowchart TD
    }
    ```
    При локальной разработке (`bun run dev`) `config.js` отсутствует, и используется стандартный fallback на `import.meta.env`.
+5. Для Socket.IO (`client/src/lib/api.ts`) используется хелпер `getSocketUrl(apiUrl)` из `client/src/lib/config.ts`:
+   - HTTP-клиент (`hc`) получает полный `VITE_API_URL` (включая путь вроде `/api` или `https://domain/api`);
+   - в `io(...)` передаётся только `origin` абсолютного URL (или `undefined` для относительного пути `/api`), так как `socket.io-client` интерпретирует путь в URL как имя Socket.IO namespace, а сервер принимает подключения на корневом namespace `'/'` по пути `/socket.io/`.
 
 ---
 
 ## 6. Организация `test` и `prod` на одном сервере
 
-Оба окружения разворачиваются на одном VPS в изолированных директориях:
+Оба окружения разворачиваются на одном VPS в изолированных директориях и используют **один общий контейнер MongoDB** (экономия RAM/CPU) с двумя изолированными базами данных (`fwo` и `fwo_test`) и отдельными пользователями БД:
 
 ```text
+/opt/fwo-db/              # опционально: общий контейнер db (или сервис db живёт только в /opt/fwo-prod/)
+└── docker-compose.yml    # mongo:8 с --replSet rs0 в общей внешней сети fwo
+
 /opt/fwo-test/
-├── docker-compose.yml    # управляется локально на VDS (Traefik/сети/MongoDB), CI не перезаписывает
-├── .env                  # секреты и конфиг test-окружения (без GITHUB_DEPLOY_TOKEN)
+├── docker-compose.yml    # только ui + server (без второго db), управляется локально на VDS
+├── .env                  # MONGO -> .../fwo_test (без GITHUB_DEPLOY_TOKEN)
 └── .env.release          # IMAGE_TAG=sha-xxxxxxx (обновляется при деплое)
 
 /opt/fwo-prod/
-├── docker-compose.yml    # управляется локально на VDS (Traefik/сети/MongoDB), CI не перезаписывает
-├── .env                  # секреты и конфиг prod-окружения (+ DEPLOY_ADMIN_IDS, GITHUB_DEPLOY_TOKEN)
+├── docker-compose.yml    # ui + server (+ db, если не вынесена в /opt/fwo-db/), управляется локально на VDS
+├── .env                  # MONGO -> .../fwo (+ DEPLOY_ADMIN_IDS, GITHUB_DEPLOY_TOKEN, опц. MONGO_CONTAINER)
 ├── .env.release          # IMAGE_TAG=sha-xxxxxxx (обновляется при деплое)
-└── backups/              # дампы MongoDB перед миграциями (ротация: 5 последних)
+└── backups/              # дампы только БД fwo перед миграциями (ротация: 5 последних)
 ```
 
 ### Изоляция окружений
@@ -248,10 +254,10 @@ flowchart TD
 | Параметр | `test` | `prod` |
 |---|---|---|
 | `COMPOSE_PROJECT_NAME` | `fwo-test` | `fwo-prod` |
-| Docker volume MongoDB | `fwo-test_db` | `fwo-prod_db` |
-| Порт UI (localhost) | `127.0.0.1:8081` | `127.0.0.1:8080` |
-| Порт Backend (localhost) | `127.0.0.1:3001` | `127.0.0.1:3000` |
-| Порт MongoDB | не публикуется наружу (только внутри compose-сети) | не публикуется наружу |
+| MongoDB (1 общий контейнер `db`) | БД `fwo_test`, пользователь `fwo_test` (`readWrite` только на `fwo_test`, `authSource=admin`) | БД `fwo`, пользователь `fwo_prod` (`readWrite` только на `fwo`, `authSource=admin`) |
+| Порт UI (`UI_PORT`, без Traefik) | `127.0.0.1:8081` | `127.0.0.1:8080` |
+| Порт Backend (`SERVER_PORT`, без Traefik) | `127.0.0.1:3001` | `127.0.0.1:3000` |
+| Порт MongoDB | не публикуется наружу (доступна внутри общей сети `fwo` по имени `db`) | не публикуется наружу |
 | Telegram Bot | отдельный test-бот (`BOT_TOKEN`, `BOT_CHATID`, `CHANGELOG_CHAT_ID`) | основной prod-бот (+ `DEPLOY_ADMIN_IDS`, `GITHUB_DEPLOY_TOKEN`) |
 | `VITE_API_URL` / `VITE_CHANNEL_URL` | test-домен / test-канал | prod-домен / prod-канал |
 
@@ -264,7 +270,7 @@ flowchart TD
 Контракт серверного `docker-compose.yml` для CI:
 - `ui` использует `image: ghcr.io/fwo-online/fwo-tg/ui:${IMAGE_TAG:-latest}` и получает `VITE_API_URL` и `VITE_CHANNEL_URL` из `.env`.
 - `server` использует `image: ghcr.io/fwo-online/fwo-tg/backend:${IMAGE_TAG:-latest}` и `env_file: [.env]`.
-- `db` запускается с `--replSet rs0` (обязательно для транзакций MongoDB, например `CharacterQuests.claimContract()`); если включена авторизация (`MONGO_INITDB_ROOT_USERNAME` / `MONGO_INITDB_ROOT_PASSWORD`), `scripts/deploy-remote.sh` автоматически передаёт их в `mongosh` и `mongodump`.
+- `db` запускается с `--replSet rs0` (обязательно для транзакций MongoDB, например `ClanService.createClan()`); если включена авторизация (`MONGO_INITDB_ROOT_USERNAME` / `MONGO_INITDB_ROOT_PASSWORD`), `scripts/deploy-remote.sh` автоматически передаёт их в `mongosh` и `mongodump`.
 
 ---
 
@@ -302,24 +308,24 @@ flowchart TD
 2. **Авторизация в GHCR** (`docker login ghcr.io` через `GITHUB_TOKEN`).
 3. **Проверка наличия локального `docker-compose.yml` и `.env` в `${DEPLOY_PATH}`** и экспорт `export IMAGE_TAG="<tag>"` в текущей оболочке скрипта (`.env.release` обновляется только после успешного запуска новых контейнеров; `docker-compose.yml` на сервере не перезаписывается).
 4. **Загрузка образов:** `docker compose --env-file .env pull` (если указанного тега нет в GHCR — деплой падает на этом шаге до любых изменений на сервере).
-5. **Запуск MongoDB, идемпотентная инициализация `rs0` и ожидание `PRIMARY` (в `test` и `prod`):**
-   - `docker compose --env-file .env up -d db` (без `--wait`).
-   - Все вызовы `mongosh` и `mongodump` выполняются внутри контейнера `db` и автоматически используют `-u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin`, если эти переменные заданы в контейнере `db`.
-   - Ожидание ответа `mongod` (`db.runCommand({ ping: 1 }).ok`, таймаут ~30s).
-   - Идемпотентная инициализация replica set: если `rs.status()` возвращает `NotYetInitialized` (код `94`), выполняется `rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "db:27017" }] })`; если уже инициализирован — шаг пропускается без ошибки.
-   - Ожидание готовности `PRIMARY` (`rs.hello().isWritablePrimary === true`, таймаут ~30s).
-6. **Бэкап БД (только `prod`):**
+5. **Проверка MongoDB и replica set `rs0`:**
+   - Если в текущем `docker-compose.yml` есть локальный сервис `db` (например, в `prod`): выполняется `docker compose --env-file .env up -d db`, ожидание `ping` (~30s), идемпотентная инициализация `rs0` при коде `94` (`NotYetInitialized`, с fallback на localhost exception для свежего `--keyFile`) и ожидание `PRIMARY` (~30s).
+   - Если локального сервиса `db` нет, но в `.env` задан `MONGO_CONTAINER` (вынесенный `/opt/fwo-db/`): проверяется `ping` и `PRIMARY` внешнего контейнера через `docker exec -i "$MONGO_CONTAINER"`.
+   - Если в `test` используется внешняя общая MongoDB без локального `db` и без `MONGO_CONTAINER`: шаг пропускается, а доступность БД проверяется при запуске `bun run migrate`.
+6. **Бэкап прод-БД (только `prod`):**
+   - Дампится **только прод-БД** (`--db="${MONGO_DB}"`, имя извлекается из `MONGO` в `.env`, по умолчанию `fwo`), чтобы не затрагивать `fwo_test`:
    ```bash
    mkdir -p backups
    DUMP_FILE=""
    trap '[ -n "${DUMP_FILE:-}" ] && rm -f "${DUMP_FILE}.tmp"' EXIT
    DUMP_FILE="backups/dump-$(date -u +%Y%m%dT%H%M%SZ)-${IMAGE_TAG}.gz"
-   docker compose --env-file .env exec -T db \
-     mongodump --archive --gzip > "${DUMP_FILE}.tmp"
+   # exec_db — docker compose exec -T db или docker exec -i "$MONGO_CONTAINER"
+   exec_db mongodump --db="${MONGO_DB}" --archive --gzip ... > "${DUMP_FILE}.tmp"
    mv "${DUMP_FILE}.tmp" "${DUMP_FILE}"
    DUMP_FILE=""
    ls -1t backups/dump-*.gz | tail -n +6 | xargs -r rm -f
    ```
+   - Если в `prod` нет ни локального `db`, ни `MONGO_CONTAINER`, деплой завершается с ошибкой до миграций (защита от выкатки без бэкапа).
 7. **Прогон миграций в новом образе до перезапуска приложения:**
    ```bash
    docker compose --env-file .env run --rm --no-deps server bun run migrate
@@ -360,11 +366,14 @@ flowchart TD
 1. В GitHub Actions открыть workflow `deploy-prod` → **Run workflow** (или выполнить `gh workflow run deploy-prod.yml -f image_tag=sha-a1b2c3d`).
 2. Указать `image_tag` предыдущего стабильного релиза (например, `sha-a1b2c3d`).
 3. Для отката `test` — аналогично запустить `ci.yml` через **Run workflow** с указанием `image_tag`.
-4. При необходимости восстановления данных БД — на сервере выполнить:
+4. При необходимости восстановления данных прод-БД (без затрагивания `fwo_test`) — на сервере выполнить:
    ```bash
-   docker compose --env-file .env --env-file .env.release exec -T db \
-     mongorestore --archive --gzip --drop < backups/dump-<timestamp>-<tag>.gz
+   docker compose --env-file .env exec -T db \
+     mongorestore --archive --gzip --nsInclude="fwo.*" --drop \
+     -u <root_user> -p <root_pass> --authenticationDatabase admin \
+     < backups/dump-<timestamp>-<tag>.gz
    ```
+   *(Если `db` вынесена в отдельный контейнер, заменить `docker compose --env-file .env exec -T db` на `docker exec -i <MONGO_CONTAINER>`.)*
 
 ---
 

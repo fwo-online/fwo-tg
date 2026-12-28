@@ -3,29 +3,67 @@ import type { ClientToServerMessage, ServerToClientMessage } from '@fwo/shared';
 import { initData } from '@tma.js/sdk-svelte';
 import { hc, type InferRequestType, type InferResponseType } from 'hono/client';
 import { io, type Socket } from 'socket.io-client';
-import { getRuntimeEnv } from '$lib/config';
+import { getRuntimeEnv, getSocketUrl } from '$lib/config';
 
 const apiUrl = getRuntimeEnv('VITE_API_URL');
+const socketUrl = getSocketUrl(apiUrl);
 
 const getToken = () => {
   return `tma ${initData.raw()}`;
 };
 
-const socket = io(apiUrl, {
+export const socket: Socket<ServerToClientMessage, ClientToServerMessage> = io(socketUrl, {
   autoConnect: false,
   auth: (cb) => cb({ authorization: getToken() }),
 });
 
-export const createWebSocket = async () => {
-  return new Promise<Socket<ServerToClientMessage, ClientToServerMessage>>((resolve) => {
+socket.on('connect_error', (err) => {
+  console.error('Socket connect_error:', err.message);
+});
+
+const WS_CONNECT_TIMEOUT_MS = 15000;
+
+export const createWebSocket = async (timeoutMs = WS_CONNECT_TIMEOUT_MS) => {
+  return new Promise<Socket<ServerToClientMessage, ClientToServerMessage>>((resolve, reject) => {
     if (socket.connected) {
       resolve(socket);
-    } else {
-      socket.connect();
-      socket.io.on('open', () => {
-        resolve(socket);
-      });
+      return;
     }
+
+    let lastError: Error | undefined;
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      socket.off('connect', onConnect);
+      socket.off('connect_error', onConnectError);
+    };
+
+    const onConnect = () => {
+      cleanup();
+      resolve(socket);
+    };
+
+    const onConnectError = (err: Error) => {
+      lastError = err;
+      // Transient transport errors keep socket.active === true while Socket.IO retries;
+      // keep waiting up to timeoutMs so game pages do not mount with an unconnected socket.
+      if (socket.active) {
+        return;
+      }
+
+      cleanup();
+      reject(err);
+    };
+
+    const timer = setTimeout(() => {
+      cleanup();
+      socket.disconnect();
+      reject(lastError ?? new Error('Не удалось подключиться к серверу'));
+    }, timeoutMs);
+
+    socket.on('connect', onConnect);
+    socket.on('connect_error', onConnectError);
+    socket.connect();
   });
 };
 
@@ -35,6 +73,16 @@ export const client = hc<Server>(apiUrl ?? '/api', {
   }),
 });
 
+export class RequestError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'RequestError';
+    this.status = status;
+  }
+}
+
 export const createRequest =
   <T extends (args: any) => any>(method: T) =>
   async (args: InferRequestType<T>): Promise<InferResponseType<T>> => {
@@ -43,5 +91,5 @@ export const createRequest =
       return await res.json();
     }
 
-    throw new Error(await res.text());
+    throw new RequestError(res.status, await res.text());
   };

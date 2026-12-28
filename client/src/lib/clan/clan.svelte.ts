@@ -1,5 +1,5 @@
 import type { CharacterPublic } from '@fwo/shared';
-import { invalidate } from '$app/navigation';
+import { goto, invalidate } from '$app/navigation';
 import { client, createRequest } from '$lib/api';
 import { popup } from '$lib/components/Popup/popup.svelte';
 import { createRequestRunner } from '$lib/utils/create-request.svelte';
@@ -7,9 +7,10 @@ import { createRequestRunner } from '$lib/utils/create-request.svelte';
 export const createClan = createRequestRunner(async (name: string) => {
   const clan = await createRequest(client.clan.$post)({ json: { name } });
   if (clan) {
-    popup.info({ message: 'Клан создан' });
     await invalidate('app:clans');
     await invalidate('app:character');
+    await goto('#/character/clan', { replaceState: true });
+    popup.info({ message: 'Клан создан' });
   }
 });
 
