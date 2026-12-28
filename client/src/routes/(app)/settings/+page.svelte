@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { NotificationType } from "@fwo/shared";
   import { themeParams, useSignal } from "@tma.js/sdk-svelte";
+  import { onMount } from "svelte";
   import { invalidate } from "$app/navigation";
   import { client, createRequest } from "$lib/api";
   import { activateCharacter } from "$lib/character/utils/activate-character";
@@ -9,6 +10,8 @@
   import { popup } from "$lib/components/Popup/popup.svelte";
   import { characterClassNameMap } from "$lib/constants/character";
   import { getCharacterContext } from "$lib/constext/character";
+  import { isFullscreenEnabled, shouldRequestFullscreen } from "$lib/fullscreen";
+  import { getCurrentPlatform, setFullscreenPreference } from "$lib/init";
   import { createRequestRunner } from "$lib/utils/create-request.svelte";
   import type { PageProps } from "./$types";
 
@@ -22,6 +25,31 @@
   const isDark = useSignal(themeParams.isDark);
 
   const isClanOwner = $derived(character().clan?.owner === character().id);
+
+  let fullscreenEnabled = $state(true);
+  let fullscreenAvailable = $state(false);
+  let fullscreenPending = $state(false);
+
+  onMount(() => {
+    fullscreenEnabled = isFullscreenEnabled();
+    fullscreenAvailable = shouldRequestFullscreen(getCurrentPlatform());
+  });
+
+  const toggleFullscreen = async (input: HTMLInputElement) => {
+    const enabled = input.checked;
+    fullscreenPending = true;
+    try {
+      await setFullscreenPreference(enabled);
+      fullscreenEnabled = enabled;
+    } catch (e) {
+      console.warn("[fullscreen] failed to update preference", e);
+      fullscreenEnabled = isFullscreenEnabled();
+    } finally {
+      fullscreenPending = false;
+      // После async-операции (в т.ч. при откате из-за ошибки) держим DOM и состояние согласованными.
+      input.checked = fullscreenEnabled;
+    }
+  };
 
   const toggleNotification = createRequestRunner(
     async (type: NotificationType, enabled: boolean) => {
@@ -56,6 +84,28 @@
 <div class="h-full overflow-y-auto flex flex-col gap-4">
   <Card header="Помощь">
     <Button class="is-primary w-full" href="#/help">Помощь по игре</Button>
+  </Card>
+
+  <Card header="Интерфейс">
+    <div class="grid grid-cols-3">
+      <span class="col-start-1 col-end-3">
+        Полноэкранный режим
+        {#if !fullscreenAvailable}
+          <span class="block text-sm opacity-50">Недоступно на этом устройстве</span>
+        {/if}
+      </span>
+
+      <label class="col-start-3">
+        <input
+          type="checkbox"
+          class={["nes-checkbox", { "is-dark": isDark }]}
+          checked={fullscreenEnabled}
+          disabled={!fullscreenAvailable || fullscreenPending}
+          onchange={(event) => toggleFullscreen(event.currentTarget)}
+        />
+        <span>{fullscreenEnabled ? "Вкл" : "Выкл"}</span>
+      </label>
+    </div>
   </Card>
 
   <Card header="Уведомления">
