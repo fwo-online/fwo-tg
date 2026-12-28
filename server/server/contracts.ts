@@ -5,6 +5,7 @@ import { replaceContract, saveContracts } from '@/api/contracts';
 import { ContractService } from '@/arena/ContractService/ContractService';
 import { handleValidationError } from '@/server/utils/handleValidationError';
 import { withValidation } from '@/server/utils/withValidation';
+import { withCharacterLock } from '@/utils/keyedLock';
 import { characterMiddleware, userMiddleware } from './middlewares';
 
 export const contracts = new Hono()
@@ -14,16 +15,18 @@ export const contracts = new Hono()
     const character = c.get('character');
 
     // Ленивая генерация — если новый день
-    const today = new Date();
-    today.setUTCHours(0, 0, 0, 0);
-    const generatedAt = character.charObj.contractsGeneratedAt;
+    await withCharacterLock(character.id, async () => {
+      const today = new Date();
+      today.setUTCHours(0, 0, 0, 0);
+      const generatedAt = character.charObj.contractsGeneratedAt;
 
-    if (!generatedAt || new Date(generatedAt) < today) {
-      const newContracts = ContractService.generateContracts(character);
-      const date = new Date();
-      await saveContracts(character.id, newContracts, date);
-      character.quests.setContracts(newContracts, date);
-    }
+      if (!generatedAt || new Date(generatedAt) < today) {
+        const newContracts = ContractService.generateContracts(character);
+        const date = new Date();
+        await saveContracts(character.id, newContracts, date);
+        character.quests.setContracts(newContracts, date);
+      }
+    });
 
     return c.json(character.charObj.contracts ?? [], 200);
   })
@@ -38,7 +41,7 @@ export const contracts = new Hono()
       const character = c.get('character');
       const { idx } = c.req.valid('param');
 
-      withValidation(character.quests.claimContract(idx));
+      await withValidation(character.quests.claimContract(idx));
 
       return c.json({}, 200);
     },

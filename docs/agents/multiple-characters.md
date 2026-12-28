@@ -40,11 +40,11 @@ cd server && bun run migrate-active
 
 ### Решения
 
-1. **`activate()`** — удаляет деактивированных из `arena.characters`:
+1. **`activate()`** — помечает деактивированных в кеше `active: false`, не удаляя их из `arena.characters` (инстанс может участвовать в бою/башне/лесу, его пересоздание потеряет игровое состояние):
 ```typescript
-for (const id of Object.keys(arena.characters)) {
-  if (arena.characters[id].owner === this.owner && id !== this.id) {
-    delete arena.characters[id];
+for (const [id, cached] of Object.entries(arena.characters)) {
+  if (cached.owner === this.owner && id !== this.id) {
+    cached.charObj.active = false;
   }
 }
 ```

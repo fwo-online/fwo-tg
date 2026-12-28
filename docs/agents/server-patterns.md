@@ -13,11 +13,14 @@
 | `static getCharacter(owner)` | Загружает **активного** персонажа по tgId. Фильтр: `{ owner, active: true, deleted: false }` |
 | `static getCharacterById(id)` | Загружает персонажа по `_id` (без фильтра `active`). Используется для списков, игр |
 | `static getAllCharacters(owner)` | Все не-удалённые персонажи пользователя. Синхронизирует `active` с кешем |
-| `saveToDb()` | Сохраняет **все** поля персонажа в БД |
-| `save(query)` | Частичное обновление через `updateCharacter` |
-| `remove()` | Soft-delete (`deleted: true`) + авто-активация другого персонажа |
-| `activate()` | Делает персонажа активным, деактивирует остальных, чистит кеш |
+| `saveToDb(session?)` | Сохраняет **все** поля персонажа в БД (опциональный `ClientSession` для транзакции) |
+| `save(query, session?)` | Частичное обновление через `updateCharacter` |
+| `remove()` | Soft-delete (`deleted: true`) + авто-активация другого персонажа (под `owner`-локом) |
+| `activate()` | Делает персонажа активным, деактивирует остальных и помечает их инстансы в кеше `active: false` (не удаляя из кеша) |
+| `batchSave(fn)` | Объединяет `save()/saveToDb()` внутри `fn` в один запрос (состояние батча хранится в `AsyncLocalStorage`, а не на инстансе) |
 | `toObject()` | Возвращает `Character` для API |
+
+**Ошибки сохранения:** `save()` и `saveToDb()` пробрасывают ошибку БД наверх (после `console.error`), чтобы клиент не получал `200 OK` при несохранённых данных. Fire-and-forget вызовы должны сами ловить ошибку (`.catch(...)`).
 
 ### in-memory поля
 ```typescript
@@ -35,11 +38,36 @@ arena.characters[id] = CharacterService
 
 // Жизненный цикл:
 // - Добавляется при getCharacter / getCharacterById / getAllCharacters
-// - Удаляется при remove() и activate() (для деактивированных)
+// - Удаляется только при remove()
+// - activate() помечает остальные инстансы пользователя active: false, не удаляя их
+//   (инстанс может участвовать в бою/башне/лесу и не должен создаваться заново)
 // - getAllCharacters синхронизирует active с БД
 ```
 
-**Важно**: кеш хранит `CharacterService`, у которого `charObj.active` может устареть. `activate()` явно удаляет деактивированных из кеша. `getAllCharacters()` обновляет `cached.charObj.active` из БД.
+**Singleflight:** параллельные `getCharacter(owner)` / `getCharacterById(id)` на холодный кеш дедуплицируются через `inFlight`-промисы, после `await` кеш проверяется повторно — дубли инстансов не создаются.
+
+**Важно**: кеш хранит `CharacterService`, у которого `charObj.active` может устареть. `getAllCharacters()` обновляет `cached.charObj.active` из БД.
+
+### Локи и атомарные обновления
+
+`server/utils/keyedLock.ts` — in-memory `KeyedLock` (FIFO-очередь по ключу, реентерабельность через `AsyncLocalStorage`, несколько ключей сортируются для защиты от дедлоков).
+
+| Ключ | Где используется |
+|---|---|
+| `owner:<tgId>` | `createCharacter`, `activate`, `remove` (жизненный цикл персонажа) |
+| `character:<id>` | `CharacterResources.addResources/takeResources`, прокачка (`increaseAttributes`, `MagicService`, `SkillService`, `PassiveSkillService`, `BranchService`), `CharacterQuests.claimContract/updateContractProgress/updateForestContractProgress`, ленивая генерация контрактов в `GET /contracts`, операции `MarketItemService` (для покупки — сразу два ключа buyer + seller) |
+
+- `claimContractReward(id, idx, goal, reward)` в `api/character.ts` — условный атомарный `findOneAndUpdate` (`claimed: false` + `progress >= goal`), который в том же запросе помечает `claimed: true` и начисляет награду (`$inc` золота/опыта/бонуса/`free`/компонентов). Защищает от повторной выдачи даже между процессами и не оставляет частичных изменений; кэш синхронизируется через `resources.applyRewardToCache()` после успешного апдейта.
+- `MarketItemService.buyMarketItem` выполняет пометку лота проданным и изменения ресурсов/инвентаря в `mongoose.connection.transaction()`: `session` передаётся в `updateCharacter`/`saveToDb` и `resources.takeResources/addResources`, `inventory.addItem`. При ошибке или ретрае колбэка кэш персонажей откатывается из снимков `resources.snapshot()/restore()`. `removeMarketItem` удаляет лот через `findOneAndDelete({ sold: false })`.
+
+### Индексы `CharModel`
+
+В `server/models/character.ts` объявлены индексы:
+- `{ owner: 1, deleted: 1 }` — ускоряет поиск персонажей владельца;
+- partial unique `one_active_character_per_owner` на `{ owner: 1 }` с `{ active: true, deleted: false }` — гарантия одного активного персонажа на уровне БД;
+- `{ deleted: 1, psr: -1, 'statistics.games': 1 }` — ладдер.
+
+Миграция `server/migrations/20261228_001_dedupe_active_characters.ts` перед созданием unique-индекса оставляет у каждого владельца одного активного персонажа (наибольший `exp`, затем более новый `_id`) и вызывает `CharModel.syncIndexes()`.
 
 ## API layer (`server/api/`)
 
@@ -52,10 +80,11 @@ arena.characters[id] = CharacterService
 | `hasCharacter(query)` | `exists` | Добавляет `deleted: false, active: true` |
 | `createCharacter(obj)` | `create` + деактивация остальных | Убирает старый лимит «1 на owner» |
 | `updateCharacter(id, query)` | `findByIdAndUpdate` | |
+| `claimContractReward(id, idx, goal, reward)` | `findOneAndUpdate` | Условная пометка `claimed: true` + атомарное начисление награды `$inc` (защита от дюпа награды) |
 | `removeCharacter(id)` | `findOneAndUpdate({ deleted: true })` | Soft-delete |
 | `deactivateOtherCharacters(owner, excludeId)` | `updateMany` | Явный `new Types.ObjectId(excludeId)` |
 | `activateCharacter(id)` | `findByIdAndUpdate` | |
-| `activateAnyCharacter(owner)` | `findOne` + `updateOne` | Для авто-активации после удаления |
+| `activateAnyCharacter(owner)` | `findOne` + деактивация остальных + `updateOne` | Для авто-активации после удаления; оставляет ровно одного активного |
 | `getCharactersByPSR()` | `find` + sort + limit | Ладдер |
 
 ## Middleware

@@ -205,7 +205,9 @@ export class TowerService extends EventEmitter<{
       if (lose) {
         character.towerAvailable = false;
       }
-      void character.saveToDb();
+      character.saveToDb().catch((error) => {
+        console.error('Failed to save character after tower reset:', error);
+      });
     });
   }
 

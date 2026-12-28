@@ -1,6 +1,7 @@
 import type { ItemSet, Modifiers } from '@fwo/shared';
 import { type Attributes, attributesSchema, ItemWear } from '@fwo/shared';
 import { every } from 'es-toolkit/compat';
+import type { ClientSession } from 'mongoose';
 import { array, parse } from 'valibot';
 import arena from '@/arena';
 import { ActionService } from '@/arena/ActionService';
@@ -153,10 +154,10 @@ export class CharacterInventory {
     );
   }
 
-  async addItem(item: Item) {
+  async addItem(item: Item, session?: ClientSession) {
     this.charObj.items.push(item);
 
-    await this.character.saveToDb();
+    await this.character.saveToDb(session);
   }
 
   async removeItem(itemId: string) {

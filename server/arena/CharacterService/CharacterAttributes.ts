@@ -7,6 +7,7 @@ import type { HarksLvl } from '@/data/harks';
 import { profsData } from '@/data/profs';
 import type { Char } from '@/models/character';
 import { assignWithSum } from '@/utils/assignWithSum';
+import { withCharacterLock } from '@/utils/keyedLock';
 
 /**
  * Класс описывающий персонажа внутри игры
@@ -41,24 +42,28 @@ export class CharacterAttributes {
   }
 
   async increaseAttributes(harks: HarksLvl) {
-    const isValid = every(harks, (value, key) => value >= this.charObj.harks[key]);
-    if (!isValid) {
-      throw new ValidationError('Аттрибут не может быть уменьшен');
-    }
+    await withCharacterLock(this.character.id, async () => {
+      const isValid = every(harks, (value, key) => value >= this.charObj.harks[key]);
+      if (!isValid) {
+        throw new ValidationError('Аттрибут не может быть уменьшен');
+      }
 
-    const free = sum(Object.values(harks)) - sum(Object.values(this.charObj.harks));
+      const free = sum(Object.values(harks)) - sum(Object.values(this.charObj.harks));
 
-    await this.character.resources.takeResources({ free });
-    this.charObj.harks = harks;
+      await this.character.resources.takeResources({ free });
+      this.charObj.harks = harks;
 
-    await this.character.saveToDb();
+      await this.character.saveToDb();
+    });
   }
 
   async resetAttributes() {
-    const defaultAttributes = profsData[this.character.class].hark;
-    const free = sum(Object.values(this.charObj.harks)) - sum(Object.values(defaultAttributes));
+    await withCharacterLock(this.character.id, async () => {
+      const defaultAttributes = profsData[this.character.class].hark;
+      const free = sum(Object.values(this.charObj.harks)) - sum(Object.values(defaultAttributes));
 
-    this.charObj.harks = defaultAttributes;
-    await this.character.resources.addResources({ free });
+      this.charObj.harks = defaultAttributes;
+      await this.character.resources.addResources({ free });
+    });
   }
 }
