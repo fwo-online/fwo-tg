@@ -2,15 +2,19 @@ import { describe, expect, it } from 'bun:test';
 import type { ChatAuthor, ChatMessage } from '@fwo/shared';
 import {
   appendChatMessage,
+  CHAT_BOTTOM_THRESHOLD_PX,
   CHAT_PREVIEW_EMPTY,
   formatChatTime,
   getChatAuthorName,
   getChatPreviewText,
+  isChatNearBottom,
   isChatTickerHidden,
   MAX_CACHED_MESSAGES,
   mergeChatMessages,
   SWIPE_CLOSE_THRESHOLD_PX,
   shouldCloseDrawerOnSwipe,
+  shouldStartDrawerDrag,
+  wasChatTrimmed,
 } from './chat';
 
 const author = (overrides: Partial<ChatAuthor> = {}): ChatAuthor => ({
@@ -190,5 +194,57 @@ describe('shouldCloseDrawerOnSwipe', () => {
     expect(shouldCloseDrawerOnSwipe(30, 40)).toBe(false);
     expect(shouldCloseDrawerOnSwipe(40, 40)).toBe(true);
     expect(shouldCloseDrawerOnSwipe(120, 100)).toBe(true);
+  });
+});
+
+describe('shouldStartDrawerDrag', () => {
+  it('returns false when the target is or is inside a button', () => {
+    const buttonTarget = { closest: (selector: string) => (selector === 'button' ? {} : null) };
+    expect(shouldStartDrawerDrag(buttonTarget as unknown as EventTarget)).toBe(false);
+  });
+
+  it('returns true when the target is not inside a button', () => {
+    const headerTarget = { closest: () => null };
+    expect(shouldStartDrawerDrag(headerTarget as unknown as EventTarget)).toBe(true);
+  });
+
+  it('returns true when the target has no closest method or is null', () => {
+    expect(shouldStartDrawerDrag({} as EventTarget)).toBe(true);
+    expect(shouldStartDrawerDrag(null)).toBe(true);
+  });
+});
+
+describe('isChatNearBottom', () => {
+  it('uses the default threshold', () => {
+    expect(
+      isChatNearBottom({
+        scrollHeight: 1000,
+        scrollTop: 1000 - 300 - CHAT_BOTTOM_THRESHOLD_PX,
+        clientHeight: 300,
+      }),
+    ).toBe(true);
+    expect(
+      isChatNearBottom({
+        scrollHeight: 1000,
+        scrollTop: 1000 - 300 - CHAT_BOTTOM_THRESHOLD_PX - 1,
+        clientHeight: 300,
+      }),
+    ).toBe(false);
+  });
+
+  it('supports a custom threshold', () => {
+    const metrics = { scrollHeight: 1000, scrollTop: 670, clientHeight: 300 };
+    expect(isChatNearBottom(metrics, 40)).toBe(true);
+    expect(isChatNearBottom(metrics, 20)).toBe(false);
+  });
+});
+
+describe('wasChatTrimmed', () => {
+  it('returns true only when both oldest ids exist and differ', () => {
+    expect(wasChatTrimmed('a', 'b')).toBe(true);
+    expect(wasChatTrimmed('a', 'a')).toBe(false);
+    expect(wasChatTrimmed(undefined, 'a')).toBe(false);
+    expect(wasChatTrimmed('a', undefined)).toBe(false);
+    expect(wasChatTrimmed(undefined, undefined)).toBe(false);
   });
 });

@@ -8,7 +8,7 @@ import { onMount } from 'svelte';
 import { popup } from '$lib/components/Popup/popup.svelte';
 import { getSocket } from '$lib/constext/socket';
 import { onSocket } from '$lib/utils/on-socket';
-import { appendChatMessage, MAX_CACHED_MESSAGES, mergeChatMessages } from './chat';
+import { appendChatMessage, MAX_CACHED_MESSAGES, mergeChatMessages, wasChatTrimmed } from './chat';
 
 const HISTORY_LOAD_ERROR = 'Не удалось загрузить историю чата';
 const SEND_ERROR = 'Не удалось отправить сообщение';
@@ -81,6 +81,15 @@ export const useChat = () => {
     }
   };
 
+  const appendMessage = (message: ChatMessage) => {
+    const previousOldestId = messages[0]?.id;
+    const nextMessages = appendChatMessage(messages, message);
+    messages = nextMessages;
+    if (wasChatTrimmed(previousOldestId, nextMessages[0]?.id)) {
+      hasMore = true;
+    }
+  };
+
   const send = async (rawText: string): Promise<boolean> => {
     if (isSending) {
       return false;
@@ -105,7 +114,7 @@ export const useChat = () => {
         return false;
       }
 
-      messages = appendChatMessage(messages, res.message);
+      appendMessage(res.message);
       return true;
     } catch {
       popup.info({ message: SEND_ERROR });
@@ -120,7 +129,7 @@ export const useChat = () => {
       return;
     }
 
-    messages = appendChatMessage(messages, message);
+    appendMessage(message);
 
     if (!isOpen) {
       unreadCount += 1;
