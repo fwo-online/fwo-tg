@@ -33,6 +33,7 @@ describe('piercingShot', () => {
     attack.cast(p1, p2, game, { proc: 1 });
 
     expect(p2.stats.val('hp')).toBeLessThan(initialHp);
+    expect(p2.stats.val('phys.defence')).toBe(70);
     expect(TestUtils.normalizeRoundHistory(game.getRoundResults())).toMatchSnapshot();
   });
 

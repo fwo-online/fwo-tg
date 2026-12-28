@@ -24,7 +24,7 @@ class FireArrow extends Skill {
       orderType: OrderType.Self,
       aoeType: 'target',
       chance: [80, 85, 90],
-      effect: [2, 4, 6],
+      effect: [20, 30, 40],
       profList: { l: 3 },
       bonusCost: [10, 20, 30],
       branches: ['barrage'],
@@ -57,7 +57,7 @@ class FireArrow extends Skill {
    */
   onBeforeDamageDeal(ctx: BaseActionContext, value: number) {
     if (ctx.action.isOfType('phys') && fireArrow.checkWeapon(ctx.initiator)) {
-      ctx.status.addEffectPart(EffectType.Fire, floatNumber(value));
+      ctx.status.addEffectPart(EffectType.Fire, floatNumber(value * 0.5));
     }
   }
 
