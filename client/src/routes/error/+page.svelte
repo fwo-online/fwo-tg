@@ -15,9 +15,11 @@
       <p class="text-sm opacity-70">{description}</p>
     {/if}
   </div>
-  {#if action}
-    <div class="fixed bottom-4 left-2 right-2 flex flex-col pb-content-safe-bottom">
+  <div class="fixed bottom-4 left-2 right-2 flex flex-col pb-content-safe-bottom">
+    {#if action}
       {@render action()}
-    </div>
-  {/if}
+    {:else}
+      <button class="nes-btn" onclick={() => window.location.reload()}>Перезагрузить</button>
+    {/if}
+  </div>
 </div>

@@ -1,34 +1,38 @@
-import { error } from '@sveltejs/kit';
-import { client, createRequest, createWebSocket } from '$lib/api';
+import { redirect } from '@sveltejs/kit';
+import { client, createRequest, createWebSocket, RequestError } from '$lib/api';
 
-export const load = async ({ depends }) => {
+export const load = async ({ depends, url }) => {
   depends('app:character');
-  const character = await createRequest(client.character.$get)({}).catch(() => {});
 
-  if (!character) {
+  const hashPath = url.hash.split('?')[0];
+
+  if (hashPath === '#/error') {
     return {
       character: undefined,
       socket: undefined,
     };
   }
 
-  const socket = await createWebSocket().catch(() => undefined);
+  try {
+    const character = await createRequest(client.character.$get)({});
+    const socket = await createWebSocket();
 
-  if (!character) {
     return {
       character,
       socket,
     };
-  }
-
-  try {
-    const connectedSocket = await createWebSocket();
-
-    return {
-      character,
-      socket: connectedSocket,
-    };
   } catch (e) {
-    error(503, e instanceof Error ? e.message : 'Ошибка подключения к серверу');
+    if (e instanceof RequestError && e.status === 404) {
+      if (hashPath === '#/create' || hashPath === '#/help') {
+        return {
+          character: undefined,
+          socket: undefined,
+        };
+      }
+
+      redirect(307, '#/create');
+    }
+
+    redirect(307, '#/error');
   }
 };
