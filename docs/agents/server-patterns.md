@@ -13,8 +13,8 @@
 | `static getCharacter(owner)` | Загружает **активного** персонажа по tgId. Фильтр: `{ owner, active: true, deleted: false }` |
 | `static getCharacterById(id)` | Загружает персонажа по `_id` (без фильтра `active`). Используется для списков, игр |
 | `static getAllCharacters(owner)` | Все не-удалённые персонажи пользователя. Синхронизирует `active` с кешем |
-| `saveToDb()` | Сохраняет **все** поля персонажа в БД |
-| `save(query)` | Частичное обновление через `updateCharacter` |
+| `saveToDb(session?)` | Сохраняет **все** поля персонажа в БД (опциональный `ClientSession` для транзакции) |
+| `save(query, session?)` | Частичное обновление через `updateCharacter` |
 | `remove()` | Soft-delete (`deleted: true`) + авто-активация другого персонажа (под `owner`-локом) |
 | `activate()` | Делает персонажа активным, деактивирует остальных и помечает их инстансы в кеше `active: false` (не удаляя из кеша) |
 | `batchSave(fn)` | Объединяет `save()/saveToDb()` внутри `fn` в один запрос (состояние батча хранится в `AsyncLocalStorage`, а не на инстансе) |
@@ -58,7 +58,7 @@ arena.characters[id] = CharacterService
 | `character:<id>` | `CharacterResources.addResources/takeResources`, прокачка (`increaseAttributes`, `MagicService`, `SkillService`, `PassiveSkillService`, `BranchService`), `CharacterQuests.claimContract/updateContractProgress/updateForestContractProgress`, ленивая генерация контрактов в `GET /contracts`, операции `MarketItemService` (для покупки — сразу два ключа buyer + seller) |
 
 - `claimContractReward(id, idx, goal, reward)` в `api/character.ts` — условный атомарный `findOneAndUpdate` (`claimed: false` + `progress >= goal`), который в том же запросе помечает `claimed: true` и начисляет награду (`$inc` золота/опыта/бонуса/`free`/компонентов). Защищает от повторной выдачи даже между процессами и не оставляет частичных изменений; кэш синхронизируется через `resources.applyRewardToCache()` после успешного апдейта.
-- `MarketItemService.buyMarketItem` помечает лот проданным условным `updateOne({ sold: false })`; при ошибке откатывает изменения покупателя и продавца из снимков `resources.snapshot()/restore()`, сохраняет их и только после успешного отката снова открывает лот (`sold: false`). `removeMarketItem` удаляет лот через `findOneAndDelete({ sold: false })`.
+- `MarketItemService.buyMarketItem` выполняет пометку лота проданным и изменения ресурсов/инвентаря в `mongoose.connection.transaction()`: `session` передаётся в `updateCharacter`/`saveToDb` и `resources.takeResources/addResources`, `inventory.addItem`. При ошибке или ретрае колбэка кэш персонажей откатывается из снимков `resources.snapshot()/restore()`. `removeMarketItem` удаляет лот через `findOneAndDelete({ sold: false })`.
 
 ### Индексы `CharModel`
 

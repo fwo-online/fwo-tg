@@ -1,4 +1,5 @@
 import { entries, type ItemComponent } from '@fwo/shared';
+import type { ClientSession } from 'mongoose';
 import type { CharacterService } from '@/arena/CharacterService/CharacterService';
 import { calculateLvl } from '@/arena/CharacterService/utils/calculateLvl';
 import ValidationError from '@/arena/errors/ValidationError';
@@ -207,7 +208,10 @@ export class CharacterResources {
     }
   }
 
-  async addResources({ components, gold, exp, free, bonus, vigor }: Partial<Resources>) {
+  async addResources(
+    { components, gold, exp, free, bonus, vigor }: Partial<Resources>,
+    session?: ClientSession,
+  ) {
     return withCharacterLock(this.character.id, async () => {
       let levelUpInfo:
         | { leveledUp: boolean; oldLvl: number; newLvl: number; freeAdded: number }
@@ -239,14 +243,17 @@ export class CharacterResources {
         this.addBonus(bonus);
       }
 
-      await this.character.saveToDb();
+      await this.character.saveToDb(session);
 
       return levelUpInfo;
     });
   }
 
   /** @throws {ValidationError} */
-  async takeResources({ components, gold, free, bonus }: Partial<Resources>) {
+  async takeResources(
+    { components, gold, free, bonus }: Partial<Resources>,
+    session?: ClientSession,
+  ) {
     await withCharacterLock(this.character.id, async () => {
       this.validateResources({ components, gold, free, bonus });
 
@@ -270,7 +277,7 @@ export class CharacterResources {
         this.charObj.bonus -= bonus;
       }
 
-      await this.character.saveToDb();
+      await this.character.saveToDb(session);
     });
   }
 

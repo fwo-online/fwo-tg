@@ -1,6 +1,5 @@
-import type { Document } from 'mongoose';
+import mongoose, { type Document } from 'mongoose';
 import { CharacterService } from '@/arena/CharacterService';
-import type { CharacterResourcesState } from '@/arena/CharacterService/CharacterResources';
 import ValidationError from '@/arena/errors/ValidationError';
 import type { Char } from '@/models/character';
 import type { Item } from '@/models/item';
@@ -131,68 +130,37 @@ export class MarketItemService {
     await keyedLock.run([characterLockKey(character.id), characterLockKey(sellerId)], async () => {
       character.resources.validateResources({ gold: marketItem.price });
 
-      const result = await MarketItemModel.updateOne(
-        { _id: marketItem._id, sold: false },
-        { $set: { sold: true } },
-      );
-      if (result.modifiedCount === 0) {
-        throw new ValidationError('Лот больше не существует');
-      }
-
+      const seller = await CharacterService.getCharacterById(sellerId);
       const buyerResources = character.resources.snapshot();
       const buyerItems = [...character.inventory.items];
-      let buyerTouched = false;
-      let sellerTouched = false;
-      let seller: CharacterService | undefined;
-      let sellerResources: CharacterResourcesState | undefined;
+      const sellerResources = seller.resources.snapshot();
 
       try {
-        seller = await CharacterService.getCharacterById(sellerId);
-        sellerResources = seller.resources.snapshot();
-
-        buyerTouched = true;
-        await character.resources.takeResources({ gold: marketItem.price });
-        await character.inventory.addItem(item);
-
-        sellerTouched = true;
-        await seller.resources.addResources({ gold: sellerReward });
-      } catch (e) {
-        // Откатываем изменения покупателя и продавца и возвращаем лот в продажу
-        // только если откат удался: иначе купленный предмет/золото останутся
-        // у покупателя, а лот снова можно будет купить (дюп предмета).
-        let rolledBack = true;
-
-        if (sellerTouched && seller && sellerResources) {
-          seller.resources.restore(sellerResources);
-          try {
-            await seller.saveToDb();
-          } catch (rollbackError) {
-            rolledBack = false;
-            console.error('Failed to roll back seller after market buy error:', rollbackError);
-          }
-        }
-
-        if (buyerTouched) {
+        await mongoose.connection.transaction(async (session) => {
+          // Драйвер может повторить колбэк при временной ошибке — перед попыткой
+          // возвращаем кэш персонажей к снимкам, чтобы не применить изменения дважды.
           character.resources.restore(buyerResources);
           character.charObj.items = [...buyerItems];
-          try {
-            await character.saveToDb();
-          } catch (rollbackError) {
-            rolledBack = false;
-            console.error('Failed to roll back buyer after market buy error:', rollbackError);
-          }
-        }
+          seller.resources.restore(sellerResources);
 
-        if (rolledBack) {
-          try {
-            await MarketItemModel.updateOne(
-              { _id: marketItem._id, sold: true },
-              { $set: { sold: false } },
-            );
-          } catch (reopenError) {
-            console.error('Failed to reopen market item after rollback:', reopenError);
+          const result = await MarketItemModel.updateOne(
+            { _id: marketItem._id, sold: false },
+            { $set: { sold: true } },
+            { session },
+          );
+          if (result.modifiedCount === 0) {
+            throw new ValidationError('Лот больше не существует');
           }
-        }
+
+          await character.resources.takeResources({ gold: marketItem.price }, session);
+          await character.inventory.addItem(item, session);
+          await seller.resources.addResources({ gold: sellerReward }, session);
+        });
+      } catch (e) {
+        // Транзакция откатила изменения в БД — синхронизируем кэш со снимками.
+        character.resources.restore(buyerResources);
+        character.charObj.items = [...buyerItems];
+        seller.resources.restore(sellerResources);
 
         if (e instanceof ValidationError) {
           throw e;

@@ -8,7 +8,7 @@ import {
   ItemWear,
   MAGIC_BRANCHES,
 } from '@fwo/shared';
-import type { UpdateQuery } from 'mongoose';
+import type { ClientSession, UpdateQuery } from 'mongoose';
 import {
   activateAnyCharacter,
   activateCharacter,
@@ -488,7 +488,7 @@ export class CharacterService {
    * Сохраняет состояние чара в базу
    * @param {import('mongoose').UpdateQuery<import ('@/models/character').Char>} [query]
    */
-  async save(query: UpdateQuery<Char>) {
+  async save(query: UpdateQuery<Char>, session?: ClientSession) {
     const batch = this.batchState.getStore();
     if (batch && batch.depth > 0) {
       batch.dirty = true;
@@ -496,7 +496,7 @@ export class CharacterService {
     }
     console.log('Saving char :: id', this.id);
     try {
-      return await updateCharacter(this.id, query);
+      return await updateCharacter(this.id, query, session);
     } catch (e) {
       console.error('Fail on CharSave:', e);
       throw e;
@@ -508,16 +508,16 @@ export class CharacterService {
    * @todo важная функция которая сохраняет параметры чара в базу
    * @deprecated
    */
-  async saveToDb() {
+  async saveToDb(session?: ClientSession) {
     const batch = this.batchState.getStore();
     if (batch && batch.depth > 0) {
       batch.dirty = true;
       return;
     }
-    return this.flushSaveToDb();
+    return this.flushSaveToDb(session);
   }
 
-  private async flushSaveToDb() {
+  private async flushSaveToDb(session?: ClientSession) {
     try {
       if (this.isBot) {
         return;
@@ -527,36 +527,40 @@ export class CharacterService {
       const { gold, components, exp, free, bonus, vigor } = this.resources;
       const { items, equipment } = this.inventory;
 
-      return await updateCharacter(this.id, {
-        nickname: this.charObj.nickname,
-        gold,
-        exp,
-        magics: this.charObj.magics,
-        branches: this.charObj.branches,
-        bonus,
-        skills: this.charObj.skills,
-        clan,
-        passiveSkills: this.charObj.passiveSkills,
-        components,
-        penalty: this.charObj.penalty,
-        free,
-        statistics: this.charObj.statistics,
-        psr: this.charObj.psr,
-        harks: this.charObj.harks,
-        items,
-        equipment,
-        lastFight,
-        lastTower,
-        lastForest,
-        towerAvailable,
-        notificationSettings: this.charObj.notificationSettings,
-        contracts: this.charObj.contracts,
-        contractsGeneratedAt: this.charObj.contractsGeneratedAt,
-        activeTitle: this.charObj.activeTitle,
-        unlockedTitles: this.charObj.unlockedTitles,
-        claimedAchievements: this.charObj.claimedAchievements,
-        vigor,
-      });
+      return await updateCharacter(
+        this.id,
+        {
+          nickname: this.charObj.nickname,
+          gold,
+          exp,
+          magics: this.charObj.magics,
+          branches: this.charObj.branches,
+          bonus,
+          skills: this.charObj.skills,
+          clan,
+          passiveSkills: this.charObj.passiveSkills,
+          components,
+          penalty: this.charObj.penalty,
+          free,
+          statistics: this.charObj.statistics,
+          psr: this.charObj.psr,
+          harks: this.charObj.harks,
+          items,
+          equipment,
+          lastFight,
+          lastTower,
+          lastForest,
+          towerAvailable,
+          notificationSettings: this.charObj.notificationSettings,
+          contracts: this.charObj.contracts,
+          contractsGeneratedAt: this.charObj.contractsGeneratedAt,
+          activeTitle: this.charObj.activeTitle,
+          unlockedTitles: this.charObj.unlockedTitles,
+          claimedAchievements: this.charObj.claimedAchievements,
+          vigor,
+        },
+        session,
+      );
     } catch (e) {
       console.error('Fail on CharSave:', e);
       throw e;

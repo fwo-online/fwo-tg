@@ -1,5 +1,5 @@
 import type { ItemWear } from '@fwo/shared';
-import type { QueryFilter, UpdateQuery } from 'mongoose';
+import type { ClientSession, QueryFilter, UpdateQuery } from 'mongoose';
 import { Types } from 'mongoose';
 import type { Char } from '@/models/character';
 import { CharModel } from '@/models/character';
@@ -93,8 +93,12 @@ export async function claimContractReward(
   );
 }
 
-export async function updateCharacter(id: string, query: UpdateQuery<Char>) {
-  return CharModel.findByIdAndUpdate(id, query, { returnDocument: 'after' }).orFail(
+export async function updateCharacter(
+  id: string,
+  query: UpdateQuery<Char>,
+  session?: ClientSession,
+) {
+  return CharModel.findByIdAndUpdate(id, query, { returnDocument: 'after', session }).orFail(
     new Error('Персонаж не найден'),
   );
 }
