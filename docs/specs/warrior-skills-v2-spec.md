@@ -1,6 +1,6 @@
 # Спецификация: Новые умения Воина v2 (shieldBash, bloodthirst, weightyArgument, riposte, concussion)
 
-- **Статус:** Draft (на ревью)
+- **Статус:** Draft (на ревью; реализация в ПР #646 не мержится до апрува этой спецификации)
 - **Затрагиваемые слои:** `shared`, `server`, `docs`
 - **Связанные документы:**
   - [`warrior-archer-skills-pruning-spec.md`](warrior-archer-skills-pruning-spec.md) — целевой состав веток Воина и Лучника (2 активных умения + 1 пассивка), метаданные запланированных умений Воина
