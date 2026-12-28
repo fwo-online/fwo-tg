@@ -9,7 +9,7 @@
   } from "@fwo/shared";
   import { useInterval } from "runed";
   import { onMount } from "svelte";
-  import { goto } from "$app/navigation";
+  import { goto, invalidate } from "$app/navigation";
   import Button from "$lib/components/Button.svelte";
   import Card from "$lib/components/Card.svelte";
   import { componentsImageMap } from "$lib/constants/components";
@@ -115,9 +115,13 @@
     }
   });
 
-  onSocket("forest:end", (_reason, result) => {
+  onSocket("forest:end", async (_reason, result) => {
     character().forest = undefined;
-    goto("#/");
+    try {
+      await invalidate("app:character");
+    } finally {
+      goto("#/");
+    }
     // game result handled by game guard
   });
 

@@ -219,7 +219,7 @@ clone.proc; // 1 — дефолт конструктора, а не 0.4
 ### 5.4. Типичные сценарии клонирования
 
 - **Цепные и AOE-магии** — клон на каждую цель с тем же `proc`, что и основной каст: `magics/chainLightning.ts:58`, `magics/fireBall.ts:59`, `magics/fireRain.ts:49`.
-- **Пассивки, бьющие вторую цель** — `passiveSkills/ricochet.ts:61,85`, `passiveSkills/sweepingBlow.ts:70`.
+- **Пассивки, бьющие вторую цель** — `passiveSkills/sweepingBlow.ts:72`.
 - **Пассивки, добавляющие аффект от лица клона** — `passiveSkills/fieldMedic.ts:46,62`, `passiveSkills/criticalStrike.ts:41`, `passiveSkills/momentum.ts:75`, `passiveSkills/markedShot.ts:43`, `passiveSkills/huntersMark.ts:52`, `passiveSkills/consussion.ts:47`.
 
 ```typescript
@@ -279,7 +279,7 @@ type BaseAffect = {
 };
 ```
 
-При наложении длительного эффекта аффект запоминает `proc: ctx.proc`, а при перекасте передаёт его обратно в контекст (`skills/fireArrow.ts:72-81`, `skills/poisonArrow.ts:72-81`, `magics/blessing.ts:38-47`, `passiveSkills/huntersMark.ts:41-50`):
+При наложении длительного эффекта аффект запоминает `proc: ctx.proc`, а при перекасте передаёт его обратно в контекст (`skills/fireArrow.ts:71-80`, `magics/blessing.ts:38-47`, `passiveSkills/huntersMark.ts:40-50`):
 
 ```typescript
 target.affects.addLongEffect({
@@ -327,8 +327,8 @@ const subCtx = ctx.action.cast(ctx.initiator, randomTarget, ctx.game, {
 const context = ctx.cloneWith(target);
 context.status.effect = this.aoeEffectVal(context);
 
-// 4. Перекаст длительного эффекта с сохранёнными proc/duration (skills/poisonArrow.ts:79)
-poison.cast(initiator, target, game, { duration: this.duration, proc: this.proc });
+// 4. Перекаст длительного эффекта с сохранёнными proc/duration (skills/fireArrow.ts:78)
+burning.cast(initiator, target, game, { duration: this.duration, proc: this.proc });
 
 // 5. Защита использует долю силы атакующего из контекста (ProtectConstructor.ts:49,84-87)
 const attack = ctx.initiator.stats.val('phys.attack') * ctx.proc;
@@ -340,6 +340,6 @@ const context = this.createContext(initiator, target, game, { proc });
 ## 9. Замечания и известные ограничения
 
 - **Сигнатуры `cast`:** в абстрактном `BaseAction` опции опциональны, в конкретных конструкторах — обязательны (раздел 4.2). Это ограничение типов, рантайм допускает отсутствие четвёртого аргумента.
-- **Захардкоженная длительность:** `fireArrow`/`poisonArrow` записывают в аффект `duration: 2` литералом (`fireArrow.ts:74`, `poisonArrow.ts:74`) и не прокидывают `ctx.duration`; для этих умений длительность не настраивается контекстом.
+- **Захардкоженная длительность:** `fireArrow` записывает в аффект `duration: 2` литералом (`fireArrow.ts:73`) и не прокидывает `ctx.duration`; для этого умения длительность не настраивается контекстом.
 - **Переопределение клоном не используется:** в текущем коде `clone()`/`cloneWith()` вызываются без второго аргумента, поэтому наследование `proc`/`isAffect`/`duration` всегда полное; спред-переопределение покрыто контрактом, но не вызовами.
 - **`WithLongEffect` и `@ts-expect-error`:** вызов `super.cast(...)` в миксине помечен `@ts-expect-error` (`WithLongEffect.ts:19`), поскольку `super` типизирован как абстрактный конструктор, а не конкретный `Magic`.

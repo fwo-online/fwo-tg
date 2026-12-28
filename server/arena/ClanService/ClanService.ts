@@ -8,7 +8,7 @@ import {
   playersClanName,
   reservedClanName,
 } from '@fwo/shared';
-import type { UpdateQuery } from 'mongoose';
+import mongoose, { type UpdateQuery } from 'mongoose';
 import {
   createClan,
   deleteClan,
@@ -61,13 +61,33 @@ export class ClanService {
    */
   static async createClan(charId: string, name: string) {
     const char = await CharacterService.getCharacterById(charId);
-    if ([reservedClanName, monstersClanName, playersClanName].includes(name)) {
+    if (char.clan) {
+      throw new ValidationError('Вы уже состоите в клане');
+    }
+    if (
+      [reservedClanName, monstersClanName, playersClanName].some(
+        (reserved) => reserved.toLowerCase() === name.toLowerCase(),
+      )
+    ) {
       throw new ValidationError('Недопустимое название клана');
     }
-    await char.resources.takeResources({ gold: clanLvlCost[0] });
+    char.resources.validateResources({ gold: clanLvlCost[0] });
 
-    const clan = await createClan(charId, name);
-    await char.joinClan(clan);
+    const prevGold = char.charObj.gold;
+    const prevClan = char.charObj.clan;
+    let clan: Clan;
+    try {
+      clan = await mongoose.connection.transaction(async () => {
+        const created = await createClan(charId, name);
+        await char.resources.takeResources({ gold: clanLvlCost[0] });
+        await char.joinClan(created);
+        return created;
+      });
+    } catch (e) {
+      char.charObj.gold = prevGold;
+      char.charObj.clan = prevClan;
+      throw e;
+    }
 
     arena.clans.set(clan.id, clan);
     return ClanService.toObject(clan);
@@ -331,7 +351,7 @@ export class ClanService {
       maxPlayers: clan.maxPlayers,
       forge: {
         active: clan.isForgeActive,
-        lvl: clan.forge.lvl ?? ClanService.getForgeLevel(clan.lvl),
+        lvl: clan.forge?.lvl ?? ClanService.getForgeLevel(clan.lvl),
         expiresAt: clan.forge?.expiresAt?.toString() ?? null,
       },
       channel: clan.channel,

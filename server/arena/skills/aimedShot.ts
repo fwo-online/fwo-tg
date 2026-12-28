@@ -26,7 +26,6 @@ class AimedShot extends Skill {
       effect: [1.25, 1.35, 1.5],
       profList: { l: 2 },
       bonusCost: [10, 20, 30],
-      branch: 'marksman',
       branches: ['marksman'],
       weaponTypes: ['range'],
     });

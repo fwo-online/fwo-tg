@@ -25,7 +25,6 @@ class DoubleShot extends Skill {
       effect: [60, 75, 90],
       profList: { l: 2 },
       bonusCost: [10, 20, 30],
-      branch: 'barrage',
       branches: ['barrage'],
       weaponTypes: ['range'],
     });

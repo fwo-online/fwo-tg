@@ -14,8 +14,7 @@ class HuntersMark extends PassiveSkillConstructor {
       effect: [10, 20, 30],
       profList: { l: 1 },
       bonusCost: [10, 20, 30],
-      branch: 'marksman',
-      branches: ['marksman', 'scout'],
+      branches: ['marksman'],
       weaponTypes: ['range'],
       actionTypes: ['phys'],
     });
