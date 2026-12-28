@@ -1,6 +1,6 @@
 import { type Contract, ContractType, type GameResult, QuestType } from '@fwo/shared';
 import { isNotNil } from 'es-toolkit';
-import type { UpdateQuery } from 'mongoose';
+import type { ClientSession, UpdateQuery } from 'mongoose';
 import { claimContractReward } from '@/api/character';
 import type { CharacterService } from '@/arena/CharacterService/CharacterService';
 import { ContractService } from '@/arena/ContractService/ContractService';
@@ -118,7 +118,7 @@ export class CharacterQuests {
   }
 
   /** Обновить прогресс лесных контрактов (вызывается при окончании леса) */
-  async updateForestContractProgress(resolvedCount: number) {
+  async updateForestContractProgress(resolvedCount: number, session?: ClientSession) {
     if (!resolvedCount) {
       return;
     }
@@ -147,7 +147,7 @@ export class CharacterQuests {
       });
 
       if (Object.keys(fields).length) {
-        await this.character.persistUpdate({ $set: fields } as UpdateQuery<Char>);
+        await this.character.persistUpdate({ $set: fields } as UpdateQuery<Char>, { session });
       }
     });
   }

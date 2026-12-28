@@ -208,9 +208,9 @@ export class CharacterService {
    * @param {string} reason
    * @param {number} minutes
    */
-  async updatePenalty(reason: string, minutes: number) {
+  async updatePenalty(reason: string, minutes: number, session?: ClientSession) {
     const penalty = this.buildPenalty(reason, minutes);
-    await this.persistUpdate({ $set: { penalty } });
+    await this.persistUpdate({ $set: { penalty } }, { session });
   }
 
   private buildPenalty(reason: string, minutes: number) {
@@ -218,7 +218,13 @@ export class CharacterService {
     date.setHours(date.getHours(), date.getMinutes() + minutes);
 
     const penalty = { reason, date };
-    const existing = [...(this.charObj.penalty ?? [])];
+    // Mongoose subdocuments содержат служебное поле `_id`, которое после
+    // structuredClone превращается в обычный объект и ломает cast при сохранении.
+    // Собираем только plain-поля, которые принимает схема.
+    const existing = (this.charObj.penalty ?? []).map(({ reason: entryReason, date: entryDate }) => ({
+      reason: entryReason,
+      date: new Date(entryDate),
+    }));
     const index = existing.findIndex((p) => p.reason === reason);
 
     if (index === -1) {
@@ -488,15 +494,22 @@ export class CharacterService {
   }
 
   async setNotificationSettings(settings: Partial<NonNullable<Char['notificationSettings']>>) {
-    const notificationSettings = {
-      ...this.charObj.notificationSettings,
-      ...settings,
-    };
-    await this.persistUpdate({ $set: { notificationSettings } });
+    const fields: Record<string, boolean> = {};
+    for (const [key, value] of Object.entries(settings)) {
+      if (value !== undefined) {
+        fields[`notificationSettings.${key}`] = value;
+      }
+    }
+
+    if (!Object.keys(fields).length) {
+      return;
+    }
+
+    await this.persistUpdate({ $set: fields } as UpdateQuery<Char>);
   }
 
-  async setLastForest(date: Date | null) {
-    await this.persistUpdate({ $set: { lastForest: date } });
+  async setLastForest(date: Date | null, session?: ClientSession) {
+    await this.persistUpdate({ $set: { lastForest: date } }, { session });
   }
 
   async persistUpdate(
@@ -550,7 +563,6 @@ export class CharacterService {
       'branches',
       'skills',
       'passiveSkills',
-      'penalty',
       'lastFight',
       'lastTower',
       'lastForest',
@@ -567,6 +579,21 @@ export class CharacterService {
         continue;
       }
       char[key] = cloneValue(sourceObj[key]);
+    }
+
+    if ('penalty' in sourceObj) {
+      const rawPenalty = sourceObj.penalty;
+      this.charObj.penalty = Array.isArray(rawPenalty)
+        ? rawPenalty
+            .filter(
+              (entry): entry is { reason: string; date: Date | string } =>
+                entry !== null && typeof entry === 'object',
+            )
+            .map(({ reason, date }) => ({
+              reason,
+              date: date instanceof Date ? new Date(date) : new Date(date),
+            }))
+        : [];
     }
 
     if ('activeTitle' in sourceObj) {

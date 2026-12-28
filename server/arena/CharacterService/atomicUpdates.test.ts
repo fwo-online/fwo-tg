@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { CharacterClass, ContractTier, ContractType, ItemComponent } from '@fwo/shared';
+import { Types } from 'mongoose';
 import arena from '@/arena';
 import { AchievementService } from '@/arena/AchievementService/AchievementService';
+import { CharModel } from '@/models/character';
 import { applyCharacterUpdate } from '@/utils/applyCharacterUpdate';
 import TestUtils from '@/utils/testUtils';
 import type { CharacterService } from './CharacterService';
@@ -321,6 +323,114 @@ describe('atomic character updates', () => {
       expect(calls[0][0]).toEqual({ $set: { 'contracts.0.progress': 10 } });
       expect(character.charObj.contracts[0].progress).toBe(10);
       expect(character.charObj.contracts[1].progress).toBe(5);
+    });
+  });
+
+  describe('CharacterService penalty and notification settings', () => {
+    it('updatePenalty persists plain entries without subdocument _id fields', async () => {
+      const existingDate = new Date(Date.now() + 2 * 60_000);
+      const charDoc = await TestUtils.createCharacter({
+        prof: CharacterClass.Warrior,
+        penalty: [
+          {
+            _id: new Types.ObjectId(),
+            reason: 'clan_leave',
+            date: existingDate,
+          } as any,
+        ],
+      });
+      const character = arena.characters[charDoc.id];
+      const calls = capturePersistence(character);
+
+      await character.updatePenalty('forest_death', 60);
+
+      expect(calls).toHaveLength(1);
+      const penalty = calls[0][0].$set.penalty;
+      expect(penalty).toHaveLength(2);
+      expect(penalty.find((entry: any) => entry.reason === 'clan_leave')).toEqual({
+        reason: 'clan_leave',
+        date: existingDate,
+      });
+      const created = penalty.find((entry: any) => entry.reason === 'forest_death');
+      expect(created).toMatchObject({ reason: 'forest_death' });
+      expect(created.date).toBeInstanceOf(Date);
+      for (const entry of penalty) {
+        expect(Object.keys(entry).sort()).toEqual(['date', 'reason']);
+        expect('_id' in entry).toBe(false);
+      }
+
+      expect(character.charObj.penalty.map((entry) => entry.reason).sort()).toEqual([
+        'clan_leave',
+        'forest_death',
+      ]);
+      for (const entry of character.charObj.penalty as any[]) {
+        if ('_id' in entry) {
+          expect(entry._id).toBeInstanceOf(Types.ObjectId);
+        }
+      }
+
+      const castQuery = CharModel.findOneAndUpdate({}, calls[0][0]);
+      expect(() => castQuery.cast(CharModel)).not.toThrow();
+      expect(castQuery.getUpdate().$set.penalty).toHaveLength(2);
+    });
+
+    it('syncFromDocument normalizes penalty entries to plain reason/date objects', async () => {
+      const charDoc = await TestUtils.createCharacter({ prof: CharacterClass.Warrior });
+      const character = arena.characters[charDoc.id];
+      const existingDate = new Date(Date.now() + 60_000);
+
+      (character as any).syncFromDocument({
+        penalty: [{ _id: new Types.ObjectId(), reason: 'clan_request', date: existingDate }],
+      });
+
+      expect(character.charObj.penalty).toHaveLength(1);
+      const entry = character.charObj.penalty[0] as any;
+      expect(entry.reason).toBe('clan_request');
+      expect(entry.date).toBeInstanceOf(Date);
+      expect(entry.date.getTime()).toBe(existingDate.getTime());
+      if ('_id' in entry) {
+        expect(entry._id).toBeInstanceOf(Types.ObjectId);
+      }
+    });
+
+    it('setNotificationSettings sends dotted $set for provided keys only', async () => {
+      const charDoc = await TestUtils.createCharacter({ prof: CharacterClass.Warrior });
+      const character = arena.characters[charDoc.id];
+      const calls = capturePersistence(character);
+
+      await character.setNotificationSettings({ gameEnd: true });
+
+      expect(calls).toHaveLength(1);
+      expect(calls[0][0]).toEqual({ $set: { 'notificationSettings.gameEnd': true } });
+      expect(character.charObj.notificationSettings).toMatchObject({
+        gameStart: true,
+        gameEnd: true,
+        afkWarning: false,
+        dailyRewards: false,
+        levelUp: false,
+      });
+    });
+
+    it('setNotificationSettings skips persistUpdate when nothing is provided', async () => {
+      const charDoc = await TestUtils.createCharacter({ prof: CharacterClass.Warrior });
+      const character = arena.characters[charDoc.id];
+      const calls = capturePersistence(character);
+
+      await character.setNotificationSettings({});
+
+      expect(calls).toHaveLength(0);
+    });
+
+    it('mongoose keeps dotted notificationSettings keys when casting the update', () => {
+      const query = CharModel.findOneAndUpdate(
+        {},
+        { $set: { 'notificationSettings.gameEnd': true } },
+      );
+      query.cast(CharModel);
+
+      expect(query.getUpdate()).toEqual({
+        $set: { 'notificationSettings.gameEnd': true },
+      });
     });
   });
 

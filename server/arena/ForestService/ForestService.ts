@@ -19,7 +19,7 @@ import {
   getForestRewardMultiplier,
   keys,
 } from '@fwo/shared';
-import type { HydratedDocument } from 'mongoose';
+import mongoose, { type HydratedDocument } from 'mongoose';
 import arena from '@/arena';
 import { CharacterService } from '@/arena/CharacterService';
 import ValidationError from '@/arena/errors/ValidationError';
@@ -28,10 +28,40 @@ import MiscService from '@/arena/MiscService';
 import { Player } from '@/arena/PlayersService';
 import { deathEcho } from '@/arena/passiveSkills';
 import { RewardService } from '@/arena/RewardService';
+import type { Char } from '@/models/character';
 import { type Forest, type ForestEventData, ForestModel } from '@/models/forest';
+import { withCharacterLock } from '@/utils/keyedLock';
 import { getActionByType, getEventHandler, getRandomEvent } from './events';
 
 const CHECK_INTERVAL = 2000; // Проверка каждую секунду
+
+function clonePenalties(penalty: Char['penalty'] | undefined): Char['penalty'] {
+  return (penalty ?? []).map((entry) => ({
+    reason: entry.reason,
+    date: new Date(entry.date),
+  }));
+}
+
+function cloneContracts(contracts: Char['contracts'] | undefined): Char['contracts'] {
+  return (contracts ?? []).map((contract) => {
+    const source =
+      typeof (contract as { toObject?: unknown }).toObject === 'function'
+        ? (
+            contract as unknown as {
+              toObject: (options: { flattenMaps: boolean }) => Char['contracts'][number];
+            }
+          ).toObject({ flattenMaps: true })
+        : contract;
+    const components = source.components as unknown;
+    return {
+      ...source,
+      components:
+        components instanceof Map
+          ? (Object.fromEntries(components.entries()) as Record<string, number>)
+          : { ...((components as Record<string, number> | undefined) ?? {}) },
+    };
+  });
+}
 
 export class ForestService extends EventEmitter<{
   start: [forest: ForestService];
@@ -589,16 +619,42 @@ export class ForestService extends EventEmitter<{
 
     delete arena.forests?.[this.id];
 
-    await this.character.setLastForest(lastForest);
+    await withCharacterLock(this.character.id, async () => {
+      const resourcesSnapshot = this.character.resources.snapshot();
+      const penaltySnapshot = clonePenalties(this.character.charObj.penalty);
+      const contractsSnapshot = cloneContracts(this.character.charObj.contracts);
+      const lastForestSnapshot = this.character.charObj.lastForest;
 
-    if (!winner) {
-      await this.character.updatePenalty('forest_death', 60);
-    }
+      const restoreCharacterCache = () => {
+        this.character.resources.restore(resourcesSnapshot);
+        this.character.charObj.penalty = clonePenalties(penaltySnapshot);
+        this.character.charObj.contracts = cloneContracts(contractsSnapshot);
+        this.character.charObj.lastForest = lastForestSnapshot;
+      };
 
-    await this.character.resources.addResources({ gold, exp, components, vigor });
+      try {
+        await mongoose.connection.transaction(async (session) => {
+          // Драйвер может повторить колбэк при временной ошибке — перед попыткой
+          // возвращаем кэш персонажа к снимку, чтобы не применить изменения дважды.
+          restoreCharacterCache();
 
-    // Обновление лесных контрактов (после завершения, одним накопленным счётчиком)
-    await this.character.quests.updateForestContractProgress(eventsCount);
+          await this.character.setLastForest(lastForest, session);
+
+          if (!winner) {
+            await this.character.updatePenalty('forest_death', 60, session);
+          }
+
+          await this.character.resources.addResources({ gold, exp, components, vigor }, session);
+
+          // Обновление лесных контрактов (после завершения, одним накопленным счётчиком)
+          await this.character.quests.updateForestContractProgress(eventsCount, session);
+        });
+      } catch (e) {
+        // Транзакция откатила изменения в БД — синхронизируем кэш со снимком.
+        restoreCharacterCache();
+        throw e;
+      }
+    });
 
     ForestService.emitter.emit('end', this, reason, result);
 
