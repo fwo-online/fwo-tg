@@ -1,11 +1,5 @@
 import { beforeAll, describe, expect, it } from 'bun:test';
-import {
-  BRANCHES,
-  CharacterClass,
-  getAbilityState,
-  MAX_MAGIC_LVL,
-  SECOND_BRANCH_MIN_CHAR_LVL,
-} from '@fwo/shared';
+import { BRANCHES, CharacterClass, getAbilityState, MAX_MAGIC_LVL } from '@fwo/shared';
 import arena from '@/arena';
 import AbilityTreeService from './AbilityTreeService';
 import BranchService from './BranchService';
@@ -164,6 +158,20 @@ describe('read-only ability tree', () => {
         .flatMap((branch) => branch.abilities)
         .find((ability) => ability.name === 'sweepingBlow')?.branches,
     ).toEqual(['berserker']);
+
+    const warriorBranches = tree[CharacterClass.Warrior]?.branches ?? [];
+    const expectedWarriorBranches = {
+      guardian: ['passive:weightyArgument', 'skill:shieldBash', 'skill:shieldBlock'],
+      berserker: ['passive:sweepingBlow', 'skill:berserk', 'skill:bloodthirst'],
+      duelist: ['passive:riposte', 'skill:disarm', 'skill:parry'],
+    };
+    for (const [branchId, expected] of Object.entries(expectedWarriorBranches)) {
+      const branch = warriorBranches.find((candidate) => candidate.id === branchId);
+      expect(branch?.abilities).toHaveLength(3);
+      expect(branch?.abilities.map((ability) => `${ability.kind}:${ability.name}`).sort()).toEqual(
+        expected,
+      );
+    }
 
     for (const name of [
       'chopWeapon',

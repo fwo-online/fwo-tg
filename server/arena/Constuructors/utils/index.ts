@@ -1,6 +1,6 @@
 import type { ActionType } from '@fwo/shared';
 import type { Player } from '@/arena/PlayersService';
-import type { BreaksMessage, FailArgs, SuccessArgs } from '../types';
+import type { FailArgs, SuccessArgs } from '../types';
 
 type Result = SuccessArgs | FailArgs;
 
@@ -58,20 +58,20 @@ export const findByTarget = (target: string) => {
  * исключая строковые BreaksMessage ('NO_ENERGY', 'CHANCE_FAIL' и т.д.).
  */
 export const getFailReasons = (
-  reason: BreaksMessage | SuccessArgs | SuccessArgs[],
-): SuccessArgs[] => {
+  reason: DeepReadonly<FailArgs['reason']>,
+): ReadonlyArray<DeepReadonly<SuccessArgs>> => {
   if (typeof reason === 'string') {
     return [];
   }
 
-  return Array.isArray(reason) ? reason : [reason];
+  return 'actionType' in reason ? [reason] : reason;
 };
 
 /**
  * Проверяет, вызвана ли ошибка каста указанным типом действия (например, 'dodge', 'protect').
  */
 export const hasReasonActionType = (
-  reason: BreaksMessage | SuccessArgs | SuccessArgs[],
+  reason: DeepReadonly<FailArgs['reason']>,
   ...actionTypes: ActionType[]
 ): boolean => {
   return getFailReasons(reason).some((r) => actionTypes.includes(r.actionType));

@@ -86,6 +86,7 @@ export type ActionType =
   | 'heal'
   | 'protect'
   | 'dodge'
+  | 'parry'
   | 'passive'
   | 'regeneration'
   | 'miss';

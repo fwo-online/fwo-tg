@@ -9,6 +9,8 @@ export type BaseActionContextOptions = {
   proc?: number;
   isAffect?: boolean;
   duration?: number;
+  value?: number;
+  tags?: string[];
 };
 
 export class BaseActionContext {
@@ -17,6 +19,8 @@ export class BaseActionContext {
   readonly proc: number;
   readonly isAffect: boolean;
   readonly duration: number;
+  readonly value?: number;
+  readonly tags: readonly string[];
 
   constructor(
     public params: BaseActionParams,
@@ -27,6 +31,8 @@ export class BaseActionContext {
     this.isAffect = options?.isAffect ?? false;
     this.proc = options?.proc ?? 1;
     this.duration = options?.duration ?? 1;
+    this.value = options?.value;
+    this.tags = options?.tags ?? [];
   }
 
   get target() {
@@ -69,7 +75,14 @@ export class BaseActionContext {
       },
       new BaseActionStatus(),
       this.action,
-      { proc: this.proc, isAffect: this.isAffect, duration: this.duration, ...options },
+      {
+        proc: this.proc,
+        isAffect: this.isAffect,
+        duration: this.duration,
+        value: this.value,
+        tags: [...this.tags],
+        ...options,
+      },
     );
 
     clone.parentCtx = this;
