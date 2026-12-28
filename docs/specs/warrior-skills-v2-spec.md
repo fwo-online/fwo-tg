@@ -22,7 +22,8 @@
 - пассивные таланты Воина: `weightyArgument` (ветка `guardian`), `riposte` (ветка `duelist`);
 - боевой эффект `concussion` и его стадия в `config.stages`;
 - расширение контракта опций каста `BaseActionContextOptions` полями `value` и `tags`;
-- новые хуки аффектов `onRemove`, `onBeforeTakeDamage`, `onDamageDealt(ctx, affect, direct)`, `onAfterCastFailed`, `onAfterCastPrevented` и признак `actionType: 'parry'`;
+- новые хуки аффектов `onBeforeTakeDamage`, `onDamageDealt(ctx, affect, direct)`, `onAfterCastFailed`, `onAfterCastPrevented` и признак `actionType: 'parry'`;
+- флаг `isCleansable` у `Magic` (немагическая «Контузия» не снимается очищением);
 - `EffectService.rawHeal`, прохождение `rawDamage` через `onBeforeTakeDamage`/`onDamageReceived`/`onDamageDealt(ctx, false)`;
 - учёт физического вторичного урона `sweepingBlow` в статистике боя (`effectType: 'physical'`);
 - правки лога для результатов `heal` без опыта и `parry` как действия-умения.
@@ -79,7 +80,6 @@ export type BaseActionContextOptions = {
 
 | Хук | Сигнатура | Когда вызывается |
 | --- | --------- | ---------------- |
-| `onRemove` | `() => void` (`this === affect`) | Для каждого аффекта, удалённого через `removeEffectsByAction` или `filterAffects` (очищение `dispel`/`exorcism`/`anathema`). В `refresh()` **не** вызывается |
 | `onBeforeTakeDamage` | `(ctx, affect) => void` | В `EffectService.applyDamage` после резистов и до вычитания HP (обе цепочки: `damage` и `rawDamage`) |
 | `onDamageDealt` | `(ctx, affect, direct: boolean) => void` | После нанесения урона инициатору: `direct = true` из `damage()`, `direct = false` из `rawDamage()` |
 | `onAfterCastFailed` | `(ctx, affect, result: DeepReadonly<FailArgs>) => void` | При отмене каста через `CastError` у инициатора действия (всегда) |
@@ -126,7 +126,7 @@ export type BaseActionContextOptions = {
 
 Файл: `server/arena/config.ts`
 
-- `'concussion'` добавляется **первой** стадией: сохранённые снижения `phys.attack`/`magic.attack` переприменяются до всех действий раунда, включая ранние стадии `silence` и `magicDefense` (их шанс и сила читают `magic.attack`). Очищение `dispel`/`exorcism` затем откатывает снижение через `onRemove`.
+- `'concussion'` добавляется **первой** стадией: сохранённые снижения `phys.attack`/`magic.attack` переприменяются до всех действий раунда, включая ранние стадии `silence` и `magicDefense` (их шанс и сила читают `magic.attack`). Очищение (`dispel`/`exorcism`) «Контузию» не снимает (см. п. 4.3).
 - `'shieldBash'` добавляется перед `'lightShield'` в блоке боевых умений.
 - `'bloodthirst'` добавляется перед `'attack'` (селф-бафф должен действовать на атаки того же раунда).
 
@@ -144,26 +144,23 @@ export type BaseActionContextOptions = {
 
 - `name: 'concussion'`, `displayName: 'Контузия'`.
 - `desc`: снижает физическую и магическую атаку цели на 2 раунда, включая текущий.
-- `cost: 0`, `costType: 'mp'`, `baseExp: 0`, `lvl: 0`, `orderType: OrderType.Enemy`, `aoeType: 'target'`, `magType: 'bad'`, `chance: [100]`, `effect: []`, `profList: []`.
+- `cost: 0`, `costType: 'mp'`, `baseExp: 0`, `lvl: 0`, `orderType: OrderType.Enemy`, `aoeType: 'target'`, `magType: 'bad'`, `chance: [100]`, `effect: []`, `profList: []`, `isCleansable: false`.
 - Это не изучаемая способность: у `cast` нет проверок маны, шанса, ранга и `proc`.
 
 ### 4.2. Механика
 
 - `cast(initiator, target, game, options)` создаёт контекст с `duration: options?.duration ?? 2`, выставляет `ctx.status.effect = ctx.value ?? 0`, вызывает `run(ctx)` и пишет результат каста в лог (`game.recordOrderResult(this.getSuccessResult(ctx))`).
 - `run(ctx)` накладывает на цель `stats.mul('phys.attack', 1 - value / 100)` и `stats.mul('magic.attack', 1 - value / 100)`.
-- `restore(target, value)` — обратный множитель `1 / (1 - value / 100)` (при `multiplier <= 0` ничего не делает); используется в `onRemove` для снятия штрафа до истечения.
 - Эффект хранится как `long-effect` с `duration: 2`:
   - при наложении `weightyArgument` сразу вызывает `onCast` нового аффекта, чтобы штраф действовал в текущем раунде;
   - в начале следующего раунда после сброса характеристик стадия `concussion` через `PlayerAffects.onCast(game, 'concussion')` перекастовывает эффект с оставшейся длительностью, `proc` и `value`;
-  - `refresh()` уменьшает `duration` и по истечении удаляет `long-effect` без вызова `onRemove` (характеристики уже сброшены к базовым).
+  - `refresh()` уменьшает `duration` и по истечении удаляет `long-effect` (характеристики уже сброшены к базовым).
 - Несколько экземпляров `concussion` складываются мультипликативно (например, два по 10% дают `0.9 × 0.9 = 0.81` от базы); при этом `weightyArgument` не накладывает новый `concussion`, пока на цели уже есть действующий.
 - В лог каждое применение пишется отдельным результатом действия `concussion` с сообщением «Контузия: <цель>».
 
-### 4.3. Снятие очищением
+### 4.3. Снятие очищением: «Контузия» не снимается
 
-`dispel` снимает все `long-effect` магии (`action instanceof Magic`), `exorcism` — все `long-effect` с `magType === 'bad'`; `concussion` подпадает под оба условия. При удалении `PlayerAffects` вызывает `onRemove`, который через `concussion.restore` возвращает `phys.attack`/`magic.attack` к значениям до штрафа, чтобы снятая в раунде Контузия не действовала до конца раунда.
-
-> См. открытый вопрос в разделе 9.
+`dispel` снимает все `long-effect` магии (`action instanceof Magic`), `exorcism` — все `long-effect` с `magType === 'bad'`; под эти условия `concussion` формально подпадает. `anathema` снимает положительные (`magType === 'good'`) `long-effect`, к которым `concussion` не относится, но для единообразия также проверяет `isCleansable`. Однако «Контузия» — немагический эффект: она помечена `isCleansable: false`, и `dispel`/`exorcism`/`anathema` пропускают аффекты, у которых действие-магия имеет `isCleansable === false`. Штраф к атаке действует оба раунда и досрочно очищением не снимается и не откатывается.
 
 ---
 
@@ -189,7 +186,7 @@ export type BaseActionContextOptions = {
 ### 5.2. Требование и механика
 
 - `fitsCheck` после базовых проверок требует экипированный щит в слоте `offHand` (`ctx.initiator.offHand.isOfType(['shield'])`), иначе бросает `CastError('NO_SHIELD')` до списания энергии и броска шанса.
-- При успешном касте `run` накладывает на цель `effect` с `action: stun` (`onBeforeAction` проксирует `stun.onBeforeAction`).
+- При успешном касте `run` накладывает на цель `effect` с `action: stun.name` (`'stun'` — ключ действия, по которому `stun.onBeforeAction` находит эффекты через `getEffectsByAction(this.name)`); `onBeforeAction` проксирует `stun.onBeforeAction`.
 - Пока `stun` активен, любые последующие действия цели в этом раунде срываются через `CastError` (стандартная механика `stun`); эффект `'effect'` снимается `refresh()` в конце раунда.
 - Урон отсутствует; при провале шанса энергия уже списана, оглушение не накладывается (результат `SKILL_FAIL`).
 
@@ -252,7 +249,7 @@ export type BaseActionContextOptions = {
   1. если на цели уже есть действующий `concussion` (`getEffectsByAction(concussion.name).length > 0`) — выход (повторное наложение запрещено);
   2. `canTrigger(ctx)` проверяет тип действия (`phys`), тип оружия (`stun`), шанс и прочие общие условия пассивки;
   3. `value = this.getEffect(ctx)` (10/20/25% по рангу);
-  4. на цель добавляется `long-effect` `concussion` с `duration: 2`, `value`, `initiator`, `onCast` (перекаст `concussion` с сохранёнными длительностью, `proc` и `value`) и `onRemove` (вызывает `concussion.restore(target, this.value ?? value)`);
+  4. на цель добавляется `long-effect` `concussion` с `duration: 2`, `value`, `initiator` и `onCast` (перекаст `concussion` с сохранёнными длительностью, `proc` и `value`);
   5. сразу вызывается `onCast` нового эффекта, чтобы снижение действовало уже в текущем раунде; результат пассивки добавляется в контекст через `ctx.addAffect`.
 - Триггер срабатывает и на прямой удар (`damage`), и на сырой физический урон (`rawDamage`), а также на успешное попадание с нулевым уроном; важно лишь, чтобы действие было физическим и оружие было дробящим (`stun`).
 
@@ -289,9 +286,7 @@ export type BaseActionContextOptions = {
 
 ## 9. Открытые вопросы
 
-1. **Должна ли «Контузия» сниматься очищением (`dispel`/`exorcism`)?** В текущем варианте #646 `concussion` — это `LongMagic` с `magType: 'bad'`, поэтому `dispel` и `exorcism` его снимают (с откатом штрафа через `onRemove`). В обсуждении #646 (kyvg, catHD поддержал) прозвучало, что как не-магический эффект она не должна сниматься очищением. Требует решения до мержа #646:
-   - **вариант A (текущий #646):** очищение снимает `concussion` и возвращает атаку (поведение закреплено тестами `concussion.test.ts`);
-   - **вариант B:** `concussion` помечается как неочищаемый (например, флагом/предикатом в `dispel`/`exorcism`/`anathema`), очищение его не удаляет; `onRemove` остаётся только для других путей удаления, тесты/спека обновляются.
+1. **Снятие «Контузии» очищением — решено (вариант B):** «Контузия» — немагический эффект (`isCleansable: false`), очищение (`dispel`/`exorcism`) его не снимает, `anathema` также не затрагивает; `onRemove`/`restore` удалены.
 2. **Лог контратаки:** достаточно ли добавления отдельной записи через тег `'riposte'` в `onBeforeAction` или нужен иной формат (например, запись только в логе инициатора атаки)? Текущее поведение соответствует тестам/снапшотам #646.
 
 ---
@@ -301,7 +296,9 @@ export type BaseActionContextOptions = {
 ### 10.1. Server
 
 - Новые файлы: `server/arena/skills/shieldBash.ts`, `server/arena/skills/bloodthirst.ts`, `server/arena/passiveSkills/weightyArgument.ts`, `server/arena/passiveSkills/riposte.ts`, `server/arena/effects/concussion.ts` и экспорты в `skills/index.ts`, `passiveSkills/index.ts`, `effects/index.ts`.
-- Контекст и инфраструктура: `Constuructors/BaseActionContext.ts` (`value`/`tags`), `Constuructors/interfaces/Affect.ts` (новые хуки), `Constuructors/BaseAction.ts` (`onAfterCastFailed`/`onAfterCastPrevented`), `PlayersService/PlayerAffects.ts` (`onRemove`, `receiverCheck`, `prevented`), `errors/CastError.ts`.
+- Контекст и инфраструктура: `Constuructors/BaseActionContext.ts` (`value`/`tags`), `Constuructors/interfaces/Affect.ts` (новые хуки), `Constuructors/BaseAction.ts` (`onAfterCastFailed`/`onAfterCastPrevented`), `PlayersService/PlayerAffects.ts` (`receiverCheck`, `prevented`), `errors/CastError.ts`.
+- `server/arena/Constuructors/MagicConstructor.ts`: флаг `isCleansable` (по умолчанию `true`).
+- `server/arena/magics/dispel.ts`, `magics/exorcism.ts`, `magics/anathema.ts`: не снимают аффекты, у которых действие-магия имеет `isCleansable === false`.
 - `server/arena/EffectService.ts`: `rawDamage`/`damage` (`direct`), `onBeforeTakeDamage`, `rawHeal`.
 - `server/arena/config.ts`: стадии `concussion` (первой), `shieldBash` (перед `lightShield`), `bloodthirst` (перед `attack`).
 - `server/arena/skills/parry.ts`: `actionType: 'parry'` в результате успешного парирования.
@@ -332,7 +329,7 @@ export type BaseActionContextOptions = {
 - [ ] `shieldBash`: требует щит в `offHand` (`NO_SHIELD` до расхода энергии и броска), не наносит урона, оглушает цель до конца раунда, энергия тратится и при подходящем шансе, и при провале шанса; стадия идёт до `lightShield`.
 - [ ] `bloodthirst`: селф-бафф на раунд; лечит только от прямого физического урона (`direct === true`), не от `rawDamage`, не от самоудара и не от урона ниже 0 HP; лечение ограничено `base.hp`; запись лечения без опыта.
 - [ ] `weightyArgument`: пассивка `guardian` (`stun`/`phys`) с шансом 10/15/20% накладывает `concussion` на 2 раунда со снижением 10/20/25%; не накладывает повторно, пока на цели есть действующий `concussion`; срабатывает на прямой удар, `rawDamage` и нулевой урон.
-- [ ] `concussion`: стадия первой в `config.stages`; штраф к `phys.attack` и `magic.attack` действует текущий и следующий раунд, складывается мультипликативно, применяется до `silence`/`magicDefense`; очищение через `dispel`/`exorcism` откатывает штраф через `onRemove` (с учётом открытого вопроса 9.1).
+- [ ] `concussion`: стадия первой в `config.stages`; штраф к `phys.attack` и `magic.attack` действует текущий и следующий раунд, складывается мультипликативно, применяется до `silence`/`magicDefense`; очищение (`dispel`/`exorcism`/`anathema`) «Контузию» не снимает (`isCleansable: false`), штраф действует оба раунда.
 - [ ] `riposte`: срабатывает только на `parry`, кастует `attack` на 20/40/60% `proc` с тегом `'riposte'`, не меняет `player.proc`, не срабатывает на `dodge`/другую защиту и при отменённом парировании; в логе есть отдельная запись контратаки.
 - [ ] Вторичный урон `sweepingBlow` учитывается как физический в статистике боя и рейтинге.
 - [ ] Тесты, `bun run types`/typecheck и `biome` зелёные; снапшоты обновлены; документация (`docs/agents/*`, `docs/specs/action-context-options-spec.md`) синхронизирована с механиками.
