@@ -1,12 +1,13 @@
 import { redirect } from '@sveltejs/kit';
 import { client, createRequest, createWebSocket, RequestError } from '$lib/api';
+import { getHashPath, isLayoutBypassRoute, resolveLayoutFailure } from '$lib/navigation';
 
 export const load = async ({ depends, url }) => {
   depends('app:character');
 
-  const hashPath = url.hash.split('?')[0];
+  const hashPath = getHashPath(url.hash);
 
-  if (hashPath === '#/error') {
+  if (isLayoutBypassRoute(hashPath)) {
     return {
       character: undefined,
       socket: undefined,
@@ -22,24 +23,16 @@ export const load = async ({ depends, url }) => {
       socket,
     };
   } catch (e) {
-    if (hashPath === '#/help') {
+    const status = e instanceof RequestError ? e.status : undefined;
+    const action = resolveLayoutFailure(hashPath, status);
+
+    if (action === 'guest') {
       return {
         character: undefined,
         socket: undefined,
       };
     }
 
-    if (e instanceof RequestError && e.status === 404) {
-      if (hashPath === '#/create' || hashPath === '#/help') {
-        return {
-          character: undefined,
-          socket: undefined,
-        };
-      }
-
-      redirect(307, '#/create');
-    }
-
-    redirect(307, '#/error');
+    redirect(307, action);
   }
 };
