@@ -22,8 +22,15 @@ export const load = async ({ depends, url }) => {
       socket,
     };
   } catch (e) {
+    if (hashPath === '#/help') {
+      return {
+        character: undefined,
+        socket: undefined,
+      };
+    }
+
     if (e instanceof RequestError && e.status === 404) {
-      if (hashPath === '#/create' || hashPath === '#/help') {
+      if (hashPath === '#/create') {
         return {
           character: undefined,
           socket: undefined,

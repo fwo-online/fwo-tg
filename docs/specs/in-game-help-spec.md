@@ -26,7 +26,7 @@
 
 - **Deep-link через `launchParams`:**
   - В `client/src/hooks.client.ts` при `retrieveLaunchParams().startParam === 'help'` стартовый маршрут устанавливается на `/#/help` (вместо `/#`).
-  - В `client/src/routes/+layout.svelte` редирект на `#/create` при `!data.character` пропускается для `page.url.hash === '#/help'`.
+  - Редирект выполняется в `client/src/routes/+layout.ts`: для `#/help` возвращаются пустые данные без редиректа при отсутствии персонажа (`404`) и при прочих ошибках загрузки персонажа или подключения WebSocket — справочник не требует персонажа и сокета.
 - **Возврат («Назад» и Telegram BackButton):**
   - `useBackButton(fallbackPath)` принимает опциональный `fallbackPath` (по умолчанию `'#/character'`).
   - На странице `#/help` для пользователей с персонажем используется fallback `'#/character'`, для пользователей без персонажа — `'#/create'`.
