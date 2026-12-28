@@ -1,13 +1,29 @@
-import type { InputRichMessage } from 'grammy/types';
+import type { Bot } from 'grammy';
+import type { ChatMember, InputRichMessage } from 'grammy/types';
 import arena from '@/arena';
-import { bot } from '@/bot';
-import { BOT_CHAT_ID } from '@/bot/utils';
+import { bot } from '@/bot/instance';
 import { profsData } from '@/data/profs';
 import { bold, brackets } from '@/utils/formatString';
 
 const MAX_MESSAGE_LENGTH = 2 ** 12;
 
-export { BOT_CHAT_ID };
+export const BOT_CHAT_ID = process.env.BOT_CHATID || -1001483444452;
+
+const ADMIN_STATUSES: ChatMember['status'][] = ['administrator', 'creator'];
+
+export const checkUserIsChannelAdmin = async (
+  bot: Pick<Bot, 'api'>,
+  userID: string | number,
+  chatID: string | number,
+) => {
+  try {
+    const { status } = await bot.api.getChatMember(chatID, Number(userID));
+
+    return ADMIN_STATUSES.includes(status);
+  } catch {
+    return false;
+  }
+};
 
 function* chunkMessages(
   messages: string[],

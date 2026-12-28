@@ -1,5 +1,5 @@
 import { InvoiceType } from '@fwo/shared';
-import { Bot, InlineKeyboard } from 'grammy';
+import { InlineKeyboard } from 'grammy';
 import type { ChatMember } from 'grammy/types';
 import { hasCharacter } from '@/api/character';
 import { getInvoice } from '@/api/invoice';
@@ -9,15 +9,10 @@ import { ClanService } from '@/arena/ClanService';
 import ValidationError from '@/arena/errors/ValidationError';
 import { ServiceShop } from '@/arena/ServiceShop';
 import { registerDeployHandler } from '@/bot/deployHandler';
+import { bot } from '@/bot/instance';
 import { registerMaintenanceHandler } from '@/bot/maintenanceHandler';
-import { BOT_CHAT_ID, checkUserIsChannelAdmin } from '@/bot/utils';
+import { BOT_CHAT_ID, checkUserIsChannelAdmin } from '@/helpers/channelHelper';
 import * as loginHelper from '@/helpers/loginHelper';
-
-const bot = new Bot(process.env.BOT_TOKEN ?? (process.env.NODE_ENV === 'test' ? 'test' : ''), {
-  client: { environment: process.env.NODE_ENV === 'development' ? 'test' : 'prod' },
-});
-
-bot.catch((e) => console.error(e));
 
 registerDeployHandler(bot);
 registerMaintenanceHandler(bot);

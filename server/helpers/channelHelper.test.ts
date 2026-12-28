@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import type { Bot } from 'grammy';
-import { checkUserIsChannelAdmin } from '@/bot/utils';
+import { checkUserIsChannelAdmin } from '@/helpers/channelHelper';
 
 function createBot(
   getChatMember: (chatId: string | number, userId: number) => Promise<{ status: string }>,

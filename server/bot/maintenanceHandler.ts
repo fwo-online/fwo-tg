@@ -1,5 +1,5 @@
 import { type Bot, type Context, InlineKeyboard } from 'grammy';
-import { BOT_CHAT_ID, checkUserIsChannelAdmin } from '@/bot/utils';
+import { BOT_CHAT_ID, checkUserIsChannelAdmin } from '@/helpers/channelHelper';
 import {
   type MaintenanceService,
   type MaintenanceSnapshot,
