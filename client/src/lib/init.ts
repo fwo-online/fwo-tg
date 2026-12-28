@@ -9,11 +9,12 @@ import {
   themeParams,
   viewport,
 } from '@tma.js/sdk-svelte';
+import { shouldRequestFullscreen } from './fullscreen';
 
 /**
  * Initializes the application and configures its dependencies.
  */
-export async function initTMA(debug: boolean) {
+export async function initTMA(debug: boolean, platform?: string) {
   // Set @telegram-apps/sdk-react debug mode.
   setDebug(debug);
 
@@ -50,8 +51,11 @@ export async function initTMA(debug: boolean) {
   viewport.mount().then(async () => {
     viewport.bindCssVars();
 
-    // Фаза 0 (прототип): пробуем fullscreen, при недоступности/отказе — expand().
-    if (viewport.requestFullscreen.isAvailable()) {
+    // Фаза 0 (прототип): на мобильных пробуем fullscreen, на десктопе — только expand().
+    if (!shouldRequestFullscreen(platform)) {
+      console.info('[fullscreen] skipped for platform', platform ?? 'unknown');
+      viewport.expand();
+    } else if (viewport.requestFullscreen.isAvailable()) {
       try {
         await viewport.requestFullscreen();
         console.info('[fullscreen] requested, isFullscreen =', viewport.isFullscreen());
