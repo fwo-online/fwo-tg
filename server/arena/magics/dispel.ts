@@ -35,7 +35,7 @@ class Dispel extends CommonMagic {
     target.affects.filterAffects((affect) => {
       const action = arena.actions[affect.action];
       if (action instanceof Magic) {
-        return affect.type !== 'long-effect';
+        return !action.isCleansable || affect.type !== 'long-effect';
       }
 
       return true;

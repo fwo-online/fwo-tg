@@ -33,6 +33,7 @@ export interface MagicArgs {
   chance: number[] | string[];
   profList: string[];
   branches?: MagicBranchId[];
+  isCleansable?: boolean;
 }
 
 /**
@@ -47,6 +48,8 @@ export abstract class Magic extends BaseAction {
 
   branches: MagicBranchId[] = [];
 
+  isCleansable = true;
+
   /**
    * Создание магии
    * @param magObj Объект создаваемой магии
@@ -56,6 +59,7 @@ export abstract class Magic extends BaseAction {
 
     Object.assign(this, magObj);
     this.branches = magObj.branches ?? [];
+    this.isCleansable = magObj.isCleansable ?? true;
   }
 
   // Дальше идут общие методы для всех магий

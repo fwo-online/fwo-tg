@@ -25,7 +25,6 @@ type BaseAffect = {
   onBeforeAction?: BaseAffectHookWithResult;
   onBeforeReceive?: BaseAffectHookWithResult;
   onCast?: (game: GameService, affect: Affect) => void;
-  onRemove?: () => void;
   onBeforeDamageDeal?: BaseAffectHook;
   onBeforeDamageRecieve?: BaseAffectHook;
   onBeforeTakeDamage?: BaseAffectHook;

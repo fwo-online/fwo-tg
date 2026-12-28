@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { engine } from '@/arena/EngineService';
 import type GameService from '@/arena/GameService';
-import { dispel, exorcism, magicDefense, silence } from '@/arena/magics';
+import { curse, dispel, exorcism, magicDefense, silence } from '@/arena/magics';
 import type { Player } from '@/arena/PlayersService';
 import { floatNumber } from '@/utils/floatNumber';
 import TestUtils from '@/utils/testUtils';
@@ -60,9 +60,6 @@ describe('concussion', () => {
           proc: affect.proc,
           value: affect.value,
         });
-      },
-      onRemove() {
-        concussion.restore(target, this.value ?? 10);
       },
     });
     const affect = target.affects.getEffectsByAction(concussion.name).at(-1);
@@ -125,7 +122,7 @@ describe('concussion', () => {
     }
   }
 
-  it('restores attacks when dispel removes concussion in the same round', () => {
+  it('is not removed by dispel in the same round', () => {
     const [initiator, target] = game.players.players;
     addConcussion(initiator, target);
     expect(target.stats.val('phys.attack')).toBe(90);
@@ -133,12 +130,12 @@ describe('concussion', () => {
 
     cleansedPlayerAttacks(dispel, 'concussion-dispel');
 
-    expect(target.affects.getEffectsByAction('concussion')).toHaveLength(0);
-    expect(target.stats.val('phys.attack')).toBe(basePhys);
-    expect(target.stats.val('magic.attack')).toBe(baseMagic);
+    expect(target.affects.getEffectsByAction('concussion')).toHaveLength(1);
+    expect(target.stats.val('phys.attack')).toBeCloseTo(basePhys * 0.9, 2);
+    expect(target.stats.val('magic.attack')).toBeCloseTo(baseMagic * 0.9, 2);
   });
 
-  it('restores attacks when exorcism removes concussion in the same round', () => {
+  it('is not removed by exorcism in the same round', () => {
     const [initiator, target] = game.players.players;
     addConcussion(initiator, target);
     expect(target.stats.val('phys.attack')).toBe(90);
@@ -146,9 +143,45 @@ describe('concussion', () => {
 
     cleansedPlayerAttacks(exorcism, 'concussion-exorcism');
 
-    expect(target.affects.getEffectsByAction('concussion')).toHaveLength(0);
-    expect(target.stats.val('phys.attack')).toBe(basePhys);
-    expect(target.stats.val('magic.attack')).toBe(baseMagic);
+    expect(target.affects.getEffectsByAction('concussion')).toHaveLength(1);
+    expect(target.stats.val('phys.attack')).toBeCloseTo(basePhys * 0.9, 2);
+    expect(target.stats.val('magic.attack')).toBeCloseTo(baseMagic * 0.9, 2);
+  });
+
+  function addCleansableLongEffect(initiator: Player, target: Player) {
+    target.affects.addLongEffect({
+      action: curse.name,
+      initiator,
+      duration: 2,
+    });
+  }
+
+  it('allows dispel to remove a cleansable long-effect magic while keeping concussion', () => {
+    const [initiator, target] = game.players.players;
+    addConcussion(initiator, target);
+    addCleansableLongEffect(initiator, target);
+    expect(target.affects.getEffectsByAction(curse.name)).toHaveLength(1);
+
+    cleansedPlayerAttacks(dispel, 'concussion-dispel-curse');
+
+    expect(target.affects.getEffectsByAction(concussion.name)).toHaveLength(1);
+    expect(target.affects.getEffectsByAction(curse.name)).toHaveLength(0);
+    expect(target.stats.val('phys.attack')).toBeCloseTo(basePhys * 0.9, 2);
+    expect(target.stats.val('magic.attack')).toBeCloseTo(baseMagic * 0.9, 2);
+  });
+
+  it('allows exorcism to remove a cleansable long-effect magic while keeping concussion', () => {
+    const [initiator, target] = game.players.players;
+    addConcussion(initiator, target);
+    addCleansableLongEffect(initiator, target);
+    expect(target.affects.getEffectsByAction(curse.name)).toHaveLength(1);
+
+    cleansedPlayerAttacks(exorcism, 'concussion-exorcism-curse');
+
+    expect(target.affects.getEffectsByAction(concussion.name)).toHaveLength(1);
+    expect(target.affects.getEffectsByAction(curse.name)).toHaveLength(0);
+    expect(target.stats.val('phys.attack')).toBeCloseTo(basePhys * 0.9, 2);
+    expect(target.stats.val('magic.attack')).toBeCloseTo(baseMagic * 0.9, 2);
   });
 
   it('applies the magic.attack penalty before magicDefense in the next round', () => {

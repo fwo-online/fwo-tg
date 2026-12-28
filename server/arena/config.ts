@@ -38,7 +38,7 @@ export default {
   }, // Порядок выполнения магия (ОЧЕНЬ ОПАСНО!)
   stages: [
     // Reapply saved stat reductions before all round actions (including silence/magicDefense).
-    // Dispel/exorcism later undo them through the affect removal hook (onRemove).
+    // Concussion is not cleansable, so cleansing spells never remove it.
     'concussion',
     'silence',
     'magicDefense',

@@ -15,7 +15,7 @@ BaseAffect {
 
   // Колбэки жизненного цикла (опциональны). Боевые хуки — (ctx, affect);
   // onCast — (game, affect), onCastFail — (ctx, reason); действие — ctx.action
-  onBeforeAction?, onBeforeReceive?, onCast?, onRemove?,
+  onBeforeAction?, onBeforeReceive?, onCast?,
   onBeforeDamageDeal?, onBeforeDamageRecieve?, onBeforeTakeDamage?,
   onDamageDealt?, onDamageReceived?,
   onBeforeHealDeal?, onCastFail?, onAfterCast?,
@@ -26,7 +26,6 @@ BaseAffect {
 // onDamageDealt(ctx, affect, direct: boolean) — direct=true из damage(), false из rawDamage()
 // onAfterCastFailed(ctx, affect, result: DeepReadonly<FailArgs>) — неуспешный каст у инициатора
 // onAfterCastPrevented(ctx, affect, result: DeepReadonly<FailArgs>) — receive-проверка отменила каст у result.target
-// onRemove() — без аргументов, вызывается при снятии аффекта (не в refresh())
 
 Effect     = BaseAffect & { type: 'effect' }        // 1 раунд
 LongEffect = BaseAffect & { type: 'long-effect', duration: number }  // N раундов
@@ -319,27 +318,12 @@ target.stats.down('phys.defence', effect);
 - стадия `concussion` стоит **первой в `config.stages`**, чтобы сохранённые снижения характеристик переприменялись до всех действий раунда, включая ранние стадии `silence` и `magicDefense` (их шанс и сила читают `magic.attack`);
 - `weightyArgument` вешает на цель `long-effect` с `duration: 2`, `value: 10..25` и `onCast`, который перекастовывает `concussion` с оставшейся длительностью, `proc` и `value`. Сразу после добавления `onCast` вызывается вручную — снижение действует уже в текущем раунде; в начале следующего раунда после `StatsService.refresh()` его повторно применяет стадия `concussion`; итого **2 раунда, включая текущий**;
 - `concussion.cast` использует только явное значение `ctx.value ?? 0` (процент снижения) и `ctx.duration ?? 2`; оно уменьшает `phys.attack` и `magic.attack` через `stats.mul(..., 1 - value / 100)` на указанный процент и не зависит от ранга, шанса или стоимости. Отдельные экземпляры складываются мультипликативно; `weightyArgument` не добавляет новый `concussion`, пока на цели уже есть действующий;
-- снятие очищением: `dispel`/`exorcism` удаляют `long-effect` через `filterAffects`, поэтому `concussion` получает `onRemove` и обратным множителем `1 / (1 - value / 100)` возвращает `phys.attack` и `magic.attack` к значениям до штрафа; так снятая в раунде Контузия не действует до конца раунда.
+- «Контузия» — немагический эффект с `isCleansable: false`, поэтому очищение (`dispel`/`exorcism`/`anathema`) не удаляет её `long-effect`, и штраф действует оба раунда.
 
 Движок боя (`EngineService`) вызывает `player.affects.onCast(game, stage)` при прохождении каждой стадии умения.
 
-### Отмена последствий при снятии (`onRemove`)
-Хук `onRemove()` (без аргументов, вызывается как метод аффекта — `this === affect`) нужен эффектам, которые меняют состояние цели вне `onCast` и не откатываются простым `refresh()`. `PlayerAffects` вызывает его для каждого аффекта, удалённого через `removeEffectsByAction` или `filterAffects` (очищение `dispel`/`exorcism`/`anathema`). `refresh()` хук **не** вызывает: к этому моменту `stats.refresh()` уже сбросил характеристики к базовым. Пример — `concussion`:
-
-```typescript
-target.affects.addLongEffect({
-  action: concussion.name,
-  initiator,
-  value,
-  duration: 2,
-  onCast(game, affect) {
-    concussion.cast(initiator, target, game, { duration: affect.duration, proc: affect.proc, value: affect.value });
-  },
-  onRemove() {
-    concussion.restore(target, this.value ?? value);
-  },
-});
-```
+### Неочищаемые эффекты (`isCleansable`)
+У `Magic` есть свойство `isCleansable` (по умолчанию `true`), которое можно переопределить в метаданных конструктора. `dispel`, `exorcism` и `anathema` проверяют его перед снятием `long-effect` и оставляют эффект на цели, если `isCleansable === false`. Пример — `concussion` («Контузия»), немагический эффект, который не снимается очищением.
 
 ### Перекаст длительных эффектов (`onCast` + `cast(..., options)`)
 Длительные эффекты, которые каждый раунд повторяют своё действие (`burning`, `poison`, `bleeding`, `concussion`, `blessing`, `curse`, `blight`, `frostTouch`, `dustShield`, `aura`, `asleep`), перекастовывают его обычным `cast(..., { proc, duration })` (при необходимости также `value`). Удалённого `castLongEffect` больше нет, инстанс действия не хранит длительность. Аффект запоминает долю силы каста (`proc: ctx.proc`) и `duration`, а в `onCast` передаёт их обратно в контекст:
@@ -398,7 +382,7 @@ ctx.initiator.affects.addEffect({
 
 ## Правила
 
-1. **Сигнатура боевых хуков — `(ctx, affect)`**: выполняемое действие доступно как `ctx.action`; отдельного аргумента `action` больше нет (glitch, madness, eclipse). Исключения: `onDamageDealt(ctx, affect, direct)`, `onAfterCastFailed`/`onAfterCastPrevented(ctx, affect, result: DeepReadonly<FailArgs>)`, `onCast(game, affect)`, `onCastFail(ctx, reason)`, `onRemove()`.
+1. **Сигнатура боевых хуков — `(ctx, affect)`**: выполняемое действие доступно как `ctx.action`; отдельного аргумента `action` больше нет (glitch, madness, eclipse). Исключения: `onDamageDealt(ctx, affect, direct)`, `onAfterCastFailed`/`onAfterCastPrevented(ctx, affect, result: DeepReadonly<FailArgs>)`, `onCast(game, affect)`, `onCastFail(ctx, reason)`.
 2. **Используй `affect.initiator`** для получения кастера (не глобальный флаг)
 3. **Для пассивок с `actionTypes` используй `canTrigger(ctx)`** — фильтр типов действий берётся из `ctx.action` внутри конструктора. Передавать действие отдельным аргументом не нужно: `checkAction(undefined)` вернул бы `true` и молча отключил фильтр (такая регрессия была в `lacerate`, `healBonk`, `sweepingBlow`).
 4. **Не храни контекст или статус на инстансе действия**: контекст создаётся в `cast()` через `createContext()` и передаётся явно (`run(ctx)`, `next(ctx)`, `handleCastError(ctx, e)`).
