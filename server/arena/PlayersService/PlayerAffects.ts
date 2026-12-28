@@ -30,11 +30,31 @@ export class PlayerAffects {
   }
 
   removeEffectsByAction(action: ActionKey) {
-    this.#affects = this.#affects.filter((effect) => effect.action !== action);
+    const removed: Affect[] = [];
+    const kept = this.#affects.filter((effect) => {
+      if (effect.action === action) {
+        removed.push(effect);
+        return false;
+      }
+
+      return true;
+    });
+    this.#affects = kept;
+    removed.forEach((effect) => effect.onRemove?.());
   }
 
   filterAffects(predicate: (affect: Affect) => boolean) {
-    this.#affects = this.#affects.filter(predicate);
+    const removed: Affect[] = [];
+    const kept = this.#affects.filter((affect) => {
+      if (predicate(affect)) {
+        return true;
+      }
+
+      removed.push(affect);
+      return false;
+    });
+    this.#affects = kept;
+    removed.forEach((affect) => affect.onRemove?.());
   }
 
   getEffectsByAction<T extends ActionKey>(action: T) {

@@ -59,6 +59,9 @@ class WeightyArgument extends PassiveSkillConstructor {
           value: affect.value,
         });
       },
+      onRemove() {
+        concussion.restore(target, this.value ?? value);
+      },
     });
 
     const added = target.affects.getEffectsByAction(concussion.name).at(-1);

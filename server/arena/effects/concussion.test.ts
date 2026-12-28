@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { engine } from '@/arena/EngineService';
 import type GameService from '@/arena/GameService';
-import { dispel, exorcism } from '@/arena/magics';
+import { dispel, exorcism, magicDefense, silence } from '@/arena/magics';
 import type { Player } from '@/arena/PlayersService';
+import { floatNumber } from '@/utils/floatNumber';
 import TestUtils from '@/utils/testUtils';
 import { concussion } from './concussion';
 
@@ -59,6 +60,9 @@ describe('concussion', () => {
           proc: affect.proc,
           value: affect.value,
         });
+      },
+      onRemove() {
+        concussion.restore(target, this.value ?? 10);
       },
     });
     const affect = target.affects.getEffectsByAction(concussion.name).at(-1);
@@ -145,6 +149,67 @@ describe('concussion', () => {
     expect(target.affects.getEffectsByAction('concussion')).toHaveLength(0);
     expect(target.stats.val('phys.attack')).toBe(basePhys);
     expect(target.stats.val('magic.attack')).toBe(baseMagic);
+  });
+
+  it('applies the magic.attack penalty before magicDefense in the next round', () => {
+    const [initiator, target] = game.players.players;
+    addConcussion(initiator, target);
+
+    nextRound();
+    target.magics.magicDefense = 1;
+    target.stats.set('mp', 100);
+    target.stats.set('magic.defence', 0);
+    game.orders.ordersList.push({
+      id: 'concussion-magic-defense',
+      action: 'magicDefense',
+      initiator: target.id,
+      target: target.id,
+      proc: 100,
+    });
+
+    expect(engine(game)).toBe(game);
+
+    const penalizedMagicAttack = floatNumber(baseMagic * 0.9);
+    const baseEffect = 6.5; // 1d4+4 at Math.random() = 0.5
+    const expectedEffect = floatNumber(baseEffect * (1 + 0.01 * penalizedMagicAttack));
+    const unpenalizedEffect = floatNumber(baseEffect * (1 + 0.01 * baseMagic));
+
+    expect(magicDefense.name).toBe('magicDefense');
+    expect(target.stats.val('magic.defence')).toBe(expectedEffect);
+    expect(expectedEffect).not.toBe(unpenalizedEffect);
+  });
+
+  it('applies the magic.attack penalty before silence in the next round', () => {
+    const [initiator, target] = game.players.players;
+    addConcussion(initiator, target);
+
+    nextRound();
+    target.magics.silence = 1;
+    target.stats.set('mp', 100);
+
+    let seenMagicAttack: number | undefined;
+    const originalGetChance = silence.getChance;
+    const chanceSpy = spyOn(silence, 'getChance').mockImplementation((ctx) => {
+      seenMagicAttack = ctx.initiator.stats.val('magic.attack');
+      return originalGetChance.call(silence, ctx);
+    });
+
+    try {
+      game.orders.ordersList.push({
+        id: 'concussion-silence',
+        action: 'silence',
+        initiator: target.id,
+        target: initiator.id,
+        proc: 100,
+      });
+
+      expect(engine(game)).toBe(game);
+    } finally {
+      chanceSpy.mockRestore();
+    }
+
+    expect(seenMagicAttack).toBe(floatNumber(baseMagic * 0.9));
+    expect(seenMagicAttack).not.toBe(baseMagic);
   });
 
   it('allows repeated applications with separate long effects and clears both after two rounds', () => {

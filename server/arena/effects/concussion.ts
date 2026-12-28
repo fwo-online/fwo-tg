@@ -52,6 +52,17 @@ class Concussion extends LongMagic {
     target.stats.mul('magic.attack', multiplier);
   }
 
+  /** Inverse of run(): undoes the attack penalty when the long-effect is removed early. */
+  restore(target: Player, value: number) {
+    const multiplier = 1 - value / 100;
+    if (multiplier <= 0) {
+      return;
+    }
+
+    target.stats.mul('phys.attack', 1 / multiplier);
+    target.stats.mul('magic.attack', 1 / multiplier);
+  }
+
   customMessage(args: SuccessArgs): string {
     return `${italic(concussion.displayName)}: ${bold(args.target.nick)}`;
   }
