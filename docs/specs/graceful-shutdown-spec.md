@@ -193,12 +193,8 @@ export interface MaintenanceSnapshot {
 
 ### 3.1. Доступ и безопасность (Fail-Closed)
 
-Повторяет проверенную модель безопасности `server/bot/deployHandler.ts`:
-
-- **Список админов:** объединение `parseAdminIds(env.ADMIN_IDS)` и `parseAdminIds(env.DEPLOY_ADMIN_IDS)`.
-  - На `prod` уже задан `DEPLOY_ADMIN_IDS` — фича заработает без дополнительных переменных окружения.
-  - На `test` можно задать `ADMIN_IDS` отдельно, не выдавая права на прод-деплой (`DEPLOY_ADMIN_IDS` / `GITHUB_DEPLOY_TOKEN`).
-- **Fail-closed:** если итоговый набор ID пуст, все команды и callback-запросы отклоняются.
+- **Администратор основного канала:** `/maintenance` и callback-кнопки `maint:*` доступны только пользователям со статусом `administrator` или `creator` в основном канале бота (`BOT_CHAT_ID`, читается из `BOT_CHATID`). Проверка выполняется через `getChatMember(BOT_CHAT_ID, userId)` (та же логика, что `chechUserIsChannelAdmin`). `ADMIN_IDS` и `DEPLOY_ADMIN_IDS` доступ к `/maintenance` больше не выдают (`DEPLOY_ADMIN_IDS` по-прежнему относится только к кнопке деплоя).
+- **Fail-closed:** если `ctx.from.id` отсутствует, `getChatMember` вернул ошибку или неожиданный статус, либо проверка администратора недоступна, команда и callback-запросы отклоняются.
 - **Только личные сообщения (`ctx.chat?.type === 'private'`):** в групповых чатах и каналах `/maintenance` игнорируется молча (без раскрытия информации о состоянии сервера).
 - **Проверка числового `ctx.from.id`:** постороннему пользователю в личке возвращается `Нет доступа` (для callback — `show_alert: true`) с записью `console.warn`.
 
@@ -317,13 +313,9 @@ docker compose exec -T server bun -e 'console.log(await (await fetch("http://127
 
 ---
 
-## 5. Новые переменные окружения
+## 5. Переменные окружения
 
-Добавляется опциональная переменная в `server/.env.example`:
-
-| Переменная | Назначение |
-|---|---|
-| `ADMIN_IDS` | Опциональный список числовых Telegram user ID через запятую для админ-команд (`/maintenance`). Объединяется с `DEPLOY_ADMIN_IDS` |
+Новые переменные окружения не требуются: проверка администратора использует существующий `BOT_CHATID` (основной канал). `ADMIN_IDS` и `DEPLOY_ADMIN_IDS` в проверке `/maintenance` не участвуют.
 
 ---
 
@@ -350,7 +342,7 @@ docker compose exec -T server bun -e 'console.log(await (await fetch("http://127
    - `ForestService` и `ForestEnemyPlayerHandler`: `trackPendingWork` в `endForest()` до удаления из `arena.forests` и поверх `character.batchSave()`, флаг `evacuateAfterBattle`, `clearAllSessions()`, пропуск новых PvP-встреч в drain-режиме.
    - `TowerService`: `trackPendingWork` в `endTower()` с ожиданием `saveToDb()` в `resetTowerIds()`.
    - `server/helpers/gameHelper.ts`: `trackPendingWork` с самого начала `game.on('end')` (до `broadcast.send()`) и до завершения `updateQuestProgress` / `addGameStat`.
-4. **Telegram-обработчик `/maintenance`:** `server/bot/maintenanceHandler.ts`, подключение в `server/bot/index.ts`, добавление `ADMIN_IDS` в `server/.env.example`.
+4. **Telegram-обработчик `/maintenance`:** `server/bot/maintenanceHandler.ts`, подключение в `server/bot/index.ts` с проверкой администратора основного канала (`BOT_CHATID`).
 5. **HTTP `/health` и `SIGTERM`/`SIGINT`:** расширение `/health` в `server/server/index.ts` и корректная остановка ресурсов в `server/fwo.ts`.
-6. **Тесты:** unit-тесты для `MaintenanceService` (переходы состояний, дедупликация снимка, `pendingWork`, settle-таймер, эвакуация в `Waiting`/`Event`/`Battle` и отмена), `MatchMakingService` (`clearAllQueues`, блокировка без траты `playerAttempts`), `maintenanceHandler` (fail-closed, `ADMIN_IDS` + `DEPLOY_ADMIN_IDS`, `private` chat, команды и inline-кнопки, двухшаговое подтверждение эвакуации, рассылка при переходе в `ready`).
+6. **Тесты:** unit-тесты для `MaintenanceService` (переходы состояний, дедупликация снимка, `pendingWork`, settle-таймер, эвакуация в `Waiting`/`Event`/`Battle` и отмена), `MatchMakingService` (`clearAllQueues`, блокировка без траты `playerAttempts`), `maintenanceHandler` (fail-closed, проверка администратора основного канала, `private` chat, команды и inline-кнопки, двухшаговое подтверждение эвакуации, рассылка при переходе в `ready`).
 7. **Документация:** обновление `docs/agents/server-patterns.md` (описание `MaintenanceService` и `/maintenance`) и фрагмент `changelog.d/` при необходимости.

@@ -20,7 +20,9 @@ const bot = new Bot(process.env.BOT_TOKEN ?? (process.env.NODE_ENV === 'test' ? 
 bot.catch((e) => console.error(e));
 
 registerDeployHandler(bot);
-registerMaintenanceHandler(bot);
+registerMaintenanceHandler(bot, {
+  isAdmin: (userId) => chechUserIsChannelAdmin(userId, BOT_CHAT_ID),
+});
 
 bot.command('start', async (ctx) => {
   if (!ctx.from || ctx.chat?.type !== 'private') {
