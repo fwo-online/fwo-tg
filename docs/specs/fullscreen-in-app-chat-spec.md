@@ -75,7 +75,7 @@ await swipeBehavior.disableVertical();
 
 Боевой лог полностью перерисовывается: компактнее и информативнее за счёт цветового кодирования и кастомных иконок вместо ограниченного набора эмодзи.
 
-- **Данные.** Сервер шлёт `game:log { round, log: HistoryItem[] }` как есть — структурированные `SuccessArgs`/`FailArgs` (тип события, action, инициатор/цель, эффект/эксп). Рендеринг боевого лога полностью на клиенте. Типы `SuccessArgs`/`FailArgs` переносятся в `@fwo/shared`, чтобы клиент типизировал WS-пейлоады.
+- **Данные.** Сервер шлёт `game:log { round, log: BattleLogEntry[], dead: BattleLogPlayer[] }` — не сырой `HistoryItem[]`: `SuccessArgs`/`FailArgs` содержат серверные `PlayerService` (`initiator`, `target`, `expArr[].initiator/target`), функцию `msg?: CustomMessageFn` и в `action` — локализованный `displayName` с эмодзи вместо стабильного ключа. Вводится отдельный облегчённый DTO `BattleLogRound`/`BattleLogEntry`/`BattleLogPlayer` в `@fwo/shared` и серверный конвертер (см. §5.1); сырые `SuccessArgs`/`FailArgs` в shared не переносятся. Рендеринг боевого лога полностью на клиенте.
 - **Презентация.** Компактная лента с группировкой по раундам; цветовое кодирование по классу события (урон / лечение / бафф / дебафф / блок / смерть / опыт) в палитре темы Telegram; кастомные SVG-иконки действий и эффектов вместо эмодзи (сегодня `displayName` действий и утилиты форматирования насыщены эмодзи) — заводится мапа `actionKey → иконка` и класс события → цвет; опционально фильтры («только урон», «мои события»).
 - **Ограничение на первое время.** Telegram-канал продолжает получать старый текстовый лог как есть (см. §5.1), UI-рендер развивается независимо.
 - Это отдельная UI/UX-задача (отрисовка иконок, палитра, плотность строк); её объём заложен в фазу 2.
@@ -86,8 +86,50 @@ await swipeBehavior.disableVertical();
 
 ### 5.1. Сервер
 
-- **WS-событие лога боя.** `GameService` уже эмитит `endRound { dead, log: HistoryItem[] }` — нужно добавить ретрансляцию в room `game:<id>`: новое событие `game:log { round, log, dead }` (типы — в `shared/shared/message.ts`). Клиент получает лог раунда ровно там, где сегодня его читают в Telegram.
-- **Форматирование для UI не делается на сервере.** Сервер отдаёт структурированные `HistoryItem[]`; существующий `formatMessage`-пайплайн (`format-*`, `join*`) остаётся обслуживать только Telegram-канал и в UI-режиме не участвует. Рендеринг и группировка — на клиенте (см. §4.3); типы событий — в `@fwo/shared`.
+- **WS-событие лога боя.** `GameService` уже эмитит `endRound { dead, log: HistoryItem[] }` — нужно добавить ретрансляцию в room `game:<id>`: новое событие `game:log: BattleLogRound` (`{ round, log: BattleLogEntry[], dead: BattleLogPlayer[] }`, типы — в `shared/shared/message.ts`). Клиент получает лог раунда ровно там, где сегодня его читают в Telegram.
+- **DTO боевого лога и конвертер.** В `@fwo/shared` (например, `shared/shared/battleLog.ts`) заводятся типы:
+  ```ts
+  type BattleLogPlayer = {
+    id: string;
+    name: string;
+    class: string;
+    lvl: number;
+    clan?: string;
+    isBot?: boolean;
+  };
+  type BattleLogEntry =
+    | {
+        kind: 'success';
+        actionType: ActionType;
+        actionKey: ActionKey; // стабильный ключ BaseAction.name, не displayName
+        actionName?: string; // fallback для отображения
+        initiator: BattleLogPlayer;
+        target: BattleLogPlayer;
+        effect: number;
+        hp: number;
+        exp: number;
+        expArr: { initiator: BattleLogPlayer; target: BattleLogPlayer; exp?: number; val?: number; hp?: number; reason?: string }[];
+        effectType?: EffectType;
+        orderType: OrderType;
+        duration?: number;
+        effectParts?: Partial<Record<EffectType, number>>;
+        affects?: BattleLogEntry[];
+      }
+    | {
+        kind: 'fail';
+        actionType: ActionType;
+        actionKey: ActionKey;
+        actionName?: string;
+        initiator: BattleLogPlayer;
+        target: BattleLogPlayer;
+        reason: BreaksMessage | BattleLogEntry | BattleLogEntry[];
+        affects?: BattleLogEntry[];
+      };
+  type BattleLogRound = { round: number; log: BattleLogEntry[]; dead: BattleLogPlayer[] };
+  ```
+  `BattleLogPlayer` — плоские поля из `Player.toObject()`-подобной формы, без методов и `PlayerService`. Серверный конвертер (`serializeBattleLogItem`/`toBattleLogEntry` в `server/arena/HistoryService/` или helpers) мапит `HistoryItem` → `BattleLogEntry`: `initiator`/`target`/`expArr[].initiator/target` → `BattleLogPlayer`, `reason`/`affects` рекурсивно, `msg` отбрасывается; `actionKey` берётся из `BaseAction.name` (`ActionKey`) — либо результат несёт `name`, либо конвертер резолвит его по действию; `displayName` ключом иконок не служит (допустим `actionName` как fallback). Конвертер используется и для живого `game:log`, и для истории при `game:connected`. **Важно:** `ActionKey` сейчас — `keyof typeof arena.actions` в `server/arena/ActionService.ts`, а `ActionType`, `BreaksMessage`, `OrderType` определены в серверных конструкторах (`EffectType` уже в `@fwo/shared`); вместе с DTO нужно перенести/реэкспортировать `ActionKey` (стабильный string union / экспортируемый тип) и эти типы в `@fwo/shared`, чтобы shared-типы не импортировали серверные внутренности.
+- **Восстановление лога после reconnect/reload.** `HistoryService` уже хранит историю по раундам в памяти (`roundsHistoryMap: Map<number, HistoryItem[]>`, активные игры живут в `arena.games`); рядом (или в `GameService` при `endRound`) хранится `dead` по раунду. Контракт выбран один: расширяем ack `game:connected` в `shared/shared/message.ts` полем `log: BattleLogRound[]` — все завершённые раунды текущей игры (каждый с `round`, `log`, `dead`), сериализованные тем же конвертером. Клиент получает историю в том же handshake, что и `players`/`clans`; отдельное событие `game:history` не вводится.
+- **Форматирование для UI не делается на сервере.** Сервер отдаёт структурированный DTO `BattleLogRound`; существующий `formatMessage`-пайплайн (`format-*`, `join*`) остаётся обслуживать только Telegram-канал и в UI-режиме не участвует. Рендеринг и группировка — на клиенте (см. §4.3); типы DTO — в `@fwo/shared`.
 - **Чат-модель** (новая, mongoose):
 
   ```ts
@@ -104,14 +146,15 @@ await swipeBehavior.disableVertical();
   Плюс индекс по `channel + createdAt`. Глобальный чат персистентный; игровой — TTL/очистка по завершении игры. Бои короткоживущие, можно было бы не персистить вовсе, но принято решение персистить с TTL-индексом, чтобы работала история после реконнекта.
 - **WS.** Комната `chat:global` (всем сокетам по умолчанию) и `chat:game:<id>` (при входе в бой). События: `chat:history { channel, messages }` (пагинация), `chat:new { message }`, `chat:send` (ack с ошибками). Rate limit на сервере — ~10 сообщений/мин на пользователя, антиспам-очистка текста, максимальная длина ~500 символов. Клиентский чат-стор отслеживает активный канал, а `ChatDrawer` рендерит тот канал, что активен; на боевых экранах боевой канал активируется автоматически.
 - **`gameHelper.ts`.** На переходный период дублирование сохраняется: forum-топики и общий канал продолжают получать лог как сегодня, а WS-событие `game:log` добавляется рядом (слушатель рядом с существующим эмитом `endRound`). Отключение Telegram-дублирования — фаза 5, за конфиг-флагом, после стабилизации UI-лога и анонса в канале.
-- **Уведомления.** `NotificationService` остаётся источником DM: gameStart (уже гейтится по `activeConnections`, онлайн-игрокам не шлём), AFK-warning, levelUp. Добавляются gameEnd-итоги (победа/поражение и награда) — только офлайн-игрокам и по настройке. `lobby:help` («Перейди в арену…») и кнопка-ссылка в лобби удаляются.
+- **Уведомления.** `NotificationService` остаётся источником DM: сегодня он шлёт только `gameStart` (гейтится по `activeConnections` — онлайн-игрокам не шлём, и по `notificationSettings`) и `afkWarning` (только по настройке; в коде помечен «for future use»). `levelUp` в `NotificationService` **нет**: `gameHelper.ts` в `game.on('end')` напрямую вызывает `sendLevelUpCongratulations` (`server/bot/index.ts`, импорт из `@/bot`) и `broadcastLevelUp` — без проверок `activeConnections` и `notificationSettings`, так что правки только в `NotificationService` не повлияют на поздравления онлайн-игроков. Добавляются gameEnd-итоги (победа/поражение и награда) через `NotificationService` — только офлайн-игрокам и по настройке. `lobby:help` («Перейди в арену…») и кнопка-ссылка в лобби удаляются.
 
 ### 5.2. Клиент
 
 - `initTMA`: fullscreen + swipe behavior + safe area (см. §3); настройка «Полноэкранный режим» в `(app)/settings`.
 - Новый стор `client/src/lib/chat/*.svelte.ts`: подписки на `chat:*`, активный канал, непрочитанные, отправка.
 - Компоненты: `ChatDrawer` (единый компонент с каналами и внутренними табами «Общий | Игровой», peek-тикер и непрочитанные), `BattleLog` (новый презентационный слой боевого лога — лента по раундам, цвета и SVG-иконки), набор SVG-иконок действий/эффектов и палитра классов событий (см. §4.3). Отдельный `ChatTicker` не нужен: его роль исполняет peek-состояние `ChatDrawer`.
-- Боевой экран: интеграция `BattleLog`, `ChatDrawer` с автоактивацией боевого канала и подписка на `game:log`.
+- Стор боевого лога: раунды хранятся по номеру (`Map<number, BattleLogRound>` или сортированный массив). Начальная синхронизация из `game:connected.log` заменяет весь набор; и синхронизация, и живой `game:log` применяются через upsert/replace по `round` с сортировкой по возрастанию — раунд не рендерится дважды, даже если `game:log` гонится с `game:connected` после reconnect.
+- Боевой экран: интеграция `BattleLog`, `ChatDrawer` с автоактивацией боевого канала, подписка на `game:log` и синхронизация истории из ack `game:connected`.
 - Разметка: переменные `--tg-safe-area-inset-*` в layout'ах `(app)` и боевого экрана.
 
 ---
@@ -124,10 +167,10 @@ await swipeBehavior.disableVertical();
 |---|---|---|
 | 0. Прототип fullscreen | Проверка версии tma.js, `requestFullscreen` на реальных устройствах (iOS/Android), поведение swipe/back | 1–2 дн |
 | 1. Fullscreen + layout | `initTMA`, safe area, настройка, адаптация `(app)`-layout и боевого экрана, fallback `expand` | 2–4 дн |
-| 2. Боевой лог в UI | Shared-типы `SuccessArgs`/`FailArgs`, `game:log`, клиентский рендер `BattleLog` (цвета, иконки, группировка); дублирование в Telegram НЕ отключается | 4–6 дн |
+| 2. Боевой лог в UI | DTO `BattleLogEntry`/`BattleLogRound`/`BattleLogPlayer` в `@fwo/shared`, сериализация `HistoryItem` → DTO, `game:log`, история раундов в ack `game:connected` с дедупликацией по `round` на клиенте, клиентский рендер `BattleLog` (цвета, иконки по `actionKey`, группировка); дублирование в Telegram НЕ отключается | 4–6 дн |
 | 3. Чат: инфраструктура + глобальная шторка | Модель, rooms/события, rate limit, `ChatDrawer` / peek-тикер, история | 4–6 дн |
 | 4. Боевой чат | Канал `chat:game:*` как табы в едином `ChatDrawer`, TTL истории | 1–2 дн |
-| 5. Чистка уведомлений и Telegram-дублирования | Аудит broadcast-хелперов (forest/tower/MM-посты), отключение топиков/канала за флагом, DM-политика «только офлайн», удаление `lobby:help` / канал-линка, настройки | 2–4 дн |
+| 5. Чистка уведомлений и Telegram-дублирования | Аудит broadcast-хелперов (forest/tower/MM-посты), отключение топиков/канала за флагом, DM-политика «только офлайн» (перенос `sendLevelUpCongratulations` из `gameHelper.ts` в `NotificationService` либо проверки `activeConnections`/`notificationSettings` на этом пути; `broadcastLevelUp`/канал — в аудит), удаление `lobby:help` / канал-линка, настройки | 2–4 дн |
 
 Итого: **~14–24 рабочих дней (≈3–4 недели)**. MVP (фазы 0–2), закрывающий основную боль пользователя (fullscreen + боевой лог в UI), — **~1–1.5 недели**.
 
