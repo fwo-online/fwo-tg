@@ -31,7 +31,7 @@ PR #591 (feat: add dm messages) шёл в обратную сторону: бо�
 - `web_app_request_fullscreen` / `web_app_exit_fullscreen` (Bot API 8.0+; в tma.js — `viewport.requestFullscreen()` / `exitFullscreen()`): приложение занимает весь экран, панели Telegram скрываются. Режим предназначен в первую очередь для игр.
 - `web_app_setup_swipe_behavior` (`vertical: false`): отключает сворачивание свайпом внутри приложения. Жест по шапке остаётся у пользователя — это ещё один аргумент в пользу fullscreen.
 - `safeAreaInset` в данных viewport: обязательные отступы под чёлки и системные бары, которые нужно прокинуть в layout.
-- Fallback: `web_app_expand` (максимальная высота без fullscreen) для платформ и случаев отказа; на десктопе приложение и так открывается развёрнутым.
+- Fallback: `web_app_expand` (максимальная высота без fullscreen) для платформ и случаев отказа; на десктопе приложение и так открывается развёрнутым, поэтому `requestFullscreen` запрашивается только на мобильных платформах (`ios`, `android`, `android_x`) — на десктопе (`tdesktop`, `macos`) и в вебе (`web`, `weba`) выполняется только `expand()` (запрос fullscreen в Telegram Desktop приводит к сбою WebView).
 - Действие в коде: точка инициализации — `client/src/lib/init.ts` (`initTMA`). После `viewport.mount()` нужно запросить fullscreen (с сохранением выбора в настройках), настроить swipe behavior и забиндить CSS-переменные safe area. **Решено в фазе 0:** текущая версия `@tma.js/sdk-svelte@1.0.23` тянет `@tma.js/sdk@3.3.0`, где Bot API 8.0 уже поддержан (`viewport.requestFullscreen`/`isFullscreen`, `swipeBehavior`, safe-area CSS-переменные) — апгрейд SDK не требуется.
 
 Схематично:

@@ -1,4 +1,5 @@
 import { canLearnMagic, getLearnMagicCost, type MagicBranchId } from '@fwo/shared';
+import { withCharacterLock } from '@/utils/keyedLock';
 import arena from '@/arena';
 import ValidationError from '@/arena/errors/ValidationError';
 import type { Prof } from '@/data/profs';
@@ -18,73 +19,77 @@ export default class MagicService {
    * Целенаправленное изучение/повышение уровня конкретного заклинания
    */
   static async learnSpecificMagic(character: CharacterService, magicName: string) {
-    if (!MagicService.isMagic(magicName)) {
-      throw new ValidationError('Заклинание не найдено');
-    }
+    return withCharacterLock(character.id, async () => {
+      if (!MagicService.isMagic(magicName)) {
+        throw new ValidationError('Заклинание не найдено');
+      }
 
-    const magic = arena.magics[magicName];
+      const magic = arena.magics[magicName];
 
-    if (!magic.profList.includes(character.prof)) {
-      throw new ValidationError('Заклинание недоступно для вашего класса');
-    }
+      if (!magic.profList.includes(character.prof)) {
+        throw new ValidationError('Заклинание недоступно для вашего класса');
+      }
 
-    const spellBranches = magic.branches;
+      const spellBranches = magic.branches;
 
-    if (!spellBranches || spellBranches.length === 0) {
-      throw new ValidationError('Заклинание не привязано к ветке магии');
-    }
+      if (!spellBranches || spellBranches.length === 0) {
+        throw new ValidationError('Заклинание не привязано к ветке магии');
+      }
 
-    const hasMatchingBranch = spellBranches.some((b) => character.branches.includes(b));
+      const hasMatchingBranch = spellBranches.some((b) => character.branches.includes(b));
 
-    if (!hasMatchingBranch) {
-      throw new ValidationError('Заклинание принадлежит невыбранной ветке специализации');
-    }
+      if (!hasMatchingBranch) {
+        throw new ValidationError('Заклинание принадлежит невыбранной ветке специализации');
+      }
 
-    if (!canLearnMagic(character.lvl, magic.lvl)) {
-      throw new ValidationError('Слишком низкий уровень персонажа для этого круга магии');
-    }
+      if (!canLearnMagic(character.lvl, magic.lvl)) {
+        throw new ValidationError('Слишком низкий уровень персонажа для этого круга магии');
+      }
 
-    const currentCharMagicLvl = character.magics[magicName] ?? 0;
-    if (currentCharMagicLvl >= MagicService.MAX_MAGIC_LVL) {
-      throw new ValidationError('Заклинание уже развито до максимального уровня');
-    }
+      const currentCharMagicLvl = character.magics[magicName] ?? 0;
+      if (currentCharMagicLvl >= MagicService.MAX_MAGIC_LVL) {
+        throw new ValidationError('Заклинание уже развито до максимального уровня');
+      }
 
-    const cost = getLearnMagicCost(magic.lvl);
-    if (character.resources.bonus < cost) {
-      throw new ValidationError('Недостаточно очков бонусов');
-    }
+      const cost = getLearnMagicCost(magic.lvl);
+      if (character.resources.bonus < cost) {
+        throw new ValidationError('Недостаточно очков бонусов');
+      }
 
-    await character.resources.takeResources({ bonus: cost });
-    await character.learnMagic(magicName, currentCharMagicLvl + 1);
+      await character.resources.takeResources({ bonus: cost });
+      await character.learnMagic(magicName, currentCharMagicLvl + 1);
 
-    return magic.toObject();
+      return magic.toObject();
+    });
   }
 
   /**
    * Сброс всех выученных магий и веток специализации с возвратом очков bonus
    */
   static async resetMagics(character: CharacterService) {
-    let totalRefundBonus = 0;
+    return withCharacterLock(character.id, async () => {
+      let totalRefundBonus = 0;
 
-    for (const [magicName, lvl] of Object.entries(character.magics)) {
-      if (MagicService.isMagic(magicName)) {
-        const magic = arena.magics[magicName];
-        const costPerLvl = getLearnMagicCost(magic.lvl);
-        totalRefundBonus += costPerLvl * lvl;
+      for (const [magicName, lvl] of Object.entries(character.magics)) {
+        if (MagicService.isMagic(magicName)) {
+          const magic = arena.magics[magicName];
+          const costPerLvl = getLearnMagicCost(magic.lvl);
+          totalRefundBonus += costPerLvl * lvl;
+        }
       }
-    }
 
-    await character.resetMagics();
+      await character.resetMagics();
 
-    if (totalRefundBonus > 0) {
-      await character.resources.addResources({ bonus: totalRefundBonus });
-    }
+      if (totalRefundBonus > 0) {
+        await character.resources.addResources({ bonus: totalRefundBonus });
+      }
 
-    return {
-      refundedBonus: totalRefundBonus,
-      magics: character.magics,
-      branches: character.branches,
-    };
+      return {
+        refundedBonus: totalRefundBonus,
+        magics: character.magics,
+        branches: character.branches,
+      };
+    });
   }
 
   /**

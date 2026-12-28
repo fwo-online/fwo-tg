@@ -270,7 +270,7 @@ flowchart TD
 Контракт серверного `docker-compose.yml` для CI:
 - `ui` использует `image: ghcr.io/fwo-online/fwo-tg/ui:${IMAGE_TAG:-latest}` и получает `VITE_API_URL` и `VITE_CHANNEL_URL` из `.env`.
 - `server` использует `image: ghcr.io/fwo-online/fwo-tg/backend:${IMAGE_TAG:-latest}` и `env_file: [.env]`.
-- `db` запускается с `--replSet rs0` (обязательно для транзакций MongoDB, например `CharacterQuests.claimContract()`); если включена авторизация (`MONGO_INITDB_ROOT_USERNAME` / `MONGO_INITDB_ROOT_PASSWORD`), `scripts/deploy-remote.sh` автоматически передаёт их в `mongosh` и `mongodump`.
+- `db` запускается с `--replSet rs0` (обязательно для транзакций MongoDB, например `ClanService.createClan()`); если включена авторизация (`MONGO_INITDB_ROOT_USERNAME` / `MONGO_INITDB_ROOT_PASSWORD`), `scripts/deploy-remote.sh` автоматически передаёт их в `mongosh` и `mongodump`.
 
 ---
 
