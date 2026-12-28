@@ -7,5 +7,7 @@ export const init: ClientInit = async () => {
   const { tgWebAppStartParam: startParam } = retrieveLaunchParams();
   await initTMA(startParam === 'debug' || import.meta.env.DEV);
 
-  window.location.hash = startParam === 'help' ? '/help' : '/';
+  const url = new URL(window.location.href);
+  url.hash = startParam === 'help' ? '#/help' : '#/';
+  window.history.replaceState(window.history.state, '', url);
 };
