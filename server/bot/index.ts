@@ -10,7 +10,7 @@ import ValidationError from '@/arena/errors/ValidationError';
 import { ServiceShop } from '@/arena/ServiceShop';
 import { registerDeployHandler } from '@/bot/deployHandler';
 import { registerMaintenanceHandler } from '@/bot/maintenanceHandler';
-import { BOT_CHAT_ID } from '@/helpers/channelHelper';
+import { BOT_CHAT_ID, checkUserIsChannelAdmin } from '@/bot/utils';
 import * as loginHelper from '@/helpers/loginHelper';
 
 const bot = new Bot(process.env.BOT_TOKEN ?? (process.env.NODE_ENV === 'test' ? 'test' : ''), {
@@ -20,9 +20,7 @@ const bot = new Bot(process.env.BOT_TOKEN ?? (process.env.NODE_ENV === 'test' ? 
 bot.catch((e) => console.error(e));
 
 registerDeployHandler(bot);
-registerMaintenanceHandler(bot, {
-  isAdmin: (userId) => chechUserIsChannelAdmin(userId, BOT_CHAT_ID),
-});
+registerMaintenanceHandler(bot);
 
 bot.command('start', async (ctx) => {
   if (!ctx.from || ctx.chat?.type !== 'private') {
@@ -81,7 +79,7 @@ bot.command('clan', async (ctx) => {
     return;
   }
 
-  const isAdmin = await chechUserIsChannelAdmin(ctx.from.id, ctx.chat.id);
+  const isAdmin = await checkUserIsChannelAdmin(bot, ctx.from.id, ctx.chat.id);
   if (!isAdmin) {
     await ctx.reply('Вы не являетесь администратором канала');
     return;
@@ -210,17 +208,6 @@ export const checkUserIsChannelMember = async (userID: string | number) => {
 
   try {
     const { status } = await bot.api.getChatMember(BOT_CHAT_ID, Number(userID));
-
-    return allowedStatuses.includes(status);
-  } catch {
-    return false;
-  }
-};
-
-export const chechUserIsChannelAdmin = async (userID: string | number, chatID: string | number) => {
-  const allowedStatuses: ChatMember['status'][] = ['administrator', 'creator'];
-  try {
-    const { status } = await bot.api.getChatMember(chatID, Number(userID));
 
     return allowedStatuses.includes(status);
   } catch {

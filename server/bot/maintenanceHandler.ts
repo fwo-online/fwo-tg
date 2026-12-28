@@ -1,4 +1,5 @@
 import { type Bot, type Context, InlineKeyboard } from 'grammy';
+import { BOT_CHAT_ID, checkUserIsChannelAdmin } from '@/bot/utils';
 import {
   type MaintenanceService,
   type MaintenanceSnapshot,
@@ -45,7 +46,7 @@ export interface MaintenanceHandlerLogger {
 }
 
 export interface MaintenanceHandlerOptions {
-  /** Проверка, является ли пользователь администратором основного канала. По умолчанию — fail-closed. */
+  /** Проверка, является ли пользователь администратором основного канала. В `registerMaintenanceHandler` по умолчанию — `checkUserIsChannelAdmin`, в фабриках обработчиков — fail-closed. */
   isAdmin?: (userId: number) => Promise<boolean>;
   service?: MaintenanceService;
   logger?: MaintenanceHandlerLogger;
@@ -491,8 +492,11 @@ export function registerMaintenanceHandler<C extends Context>(
 ): void {
   const service = options.service ?? maintenanceService;
   const logger = options.logger ?? console;
-  const commandHandler = createMaintenanceCommandHandler(options);
-  const callbackHandler = createMaintenanceCallbackHandler(options);
+  const isAdmin =
+    options.isAdmin ?? ((userId: number) => checkUserIsChannelAdmin(bot, userId, BOT_CHAT_ID));
+  const resolvedOptions: MaintenanceHandlerOptions = { ...options, isAdmin };
+  const commandHandler = createMaintenanceCommandHandler(resolvedOptions);
+  const callbackHandler = createMaintenanceCallbackHandler(resolvedOptions);
   const readyNotifier = createReadyNotifier(
     (chatId, text, opts) => bot.api.sendMessage(chatId, text, opts),
     logger,
