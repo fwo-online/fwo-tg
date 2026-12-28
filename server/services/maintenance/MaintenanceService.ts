@@ -65,6 +65,7 @@ export class MaintenanceService extends EventEmitter<{
   private startedAt: Date | null = null;
   private readyAt: Date | null = null;
   private pendingWork = 0;
+  private pendingWorkWaiters: Array<() => void> = [];
   private settleTimer?: ReturnType<typeof setTimeout>;
   private notifyChatIds = new Set<number>();
   private evacuationInFlight = false;
@@ -94,6 +95,10 @@ export class MaintenanceService extends EventEmitter<{
 
   isMaintenanceActive(): boolean {
     return this.state !== 'running';
+  }
+
+  isEvacuatingForests(): boolean {
+    return this.evacuationInFlight;
   }
 
   getNotifyChatIds(): number[] {
@@ -258,8 +263,44 @@ export class MaintenanceService extends EventEmitter<{
       return await fn();
     } finally {
       this.pendingWork = Math.max(0, this.pendingWork - 1);
+      if (this.pendingWork === 0) {
+        this.resolvePendingWorkWaiters();
+      }
       this.notifyActivityChanged();
     }
+  }
+
+  waitForPendingWork(timeoutMs = 5_000): Promise<boolean> {
+    if (this.pendingWork === 0) {
+      return Promise.resolve(true);
+    }
+
+    return new Promise<boolean>((resolve) => {
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
+      const onDone = () => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        if (timer) {
+          clearTimeout(timer);
+        }
+        resolve(true);
+      };
+
+      this.pendingWorkWaiters.push(onDone);
+
+      timer = setTimeout(() => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        this.pendingWorkWaiters = this.pendingWorkWaiters.filter((waiter) => waiter !== onDone);
+        resolve(false);
+      }, timeoutMs);
+    });
   }
 
   notifyActivityChanged(): void {
@@ -290,6 +331,24 @@ export class MaintenanceService extends EventEmitter<{
     this.evacuationInFlight = true;
     try {
       return await this.trackPendingWork(async () => {
+        const initialForests = Object.values(arena.forests ?? {}).filter(
+          (forest): forest is ForestService => Boolean(forest),
+        );
+
+        // Дожидаемся завершения уже запущенных обработчиков событий (например, createForestGame),
+        // чтобы не закрыть поход прямо во время создания боя.
+        await Promise.all(
+          initialForests.map(async (forest) => {
+            if (typeof forest.waitForPendingEvent === 'function') {
+              await forest.waitForPendingEvent();
+            }
+          }),
+        );
+
+        if (this.state !== 'draining') {
+          return { evacuatedNow: 0, deferredAfterBattle: 0, failed: 0 };
+        }
+
         this.clearForestPvpSessionsFn();
 
         const forests = Object.values(arena.forests ?? {}).filter(
@@ -339,7 +398,19 @@ export class MaintenanceService extends EventEmitter<{
     this.startedAt = null;
     this.readyAt = null;
     this.pendingWork = 0;
+    this.resolvePendingWorkWaiters();
     this.evacuationInFlight = false;
+  }
+
+  private resolvePendingWorkWaiters(): void {
+    if (this.pendingWorkWaiters.length === 0) {
+      return;
+    }
+    const waiters = this.pendingWorkWaiters;
+    this.pendingWorkWaiters = [];
+    for (const waiter of waiters) {
+      waiter();
+    }
   }
 
   private clearSettleTimer(): void {

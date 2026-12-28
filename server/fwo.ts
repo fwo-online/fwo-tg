@@ -68,6 +68,7 @@ const httpServer = Bun.serve({
 });
 
 const SHUTDOWN_TIMEOUT_MS = 8_000;
+const PENDING_WORK_SHUTDOWN_TIMEOUT_MS = 5_000;
 let isShuttingDown = false;
 
 async function gracefulProcessExit(signal: NodeJS.Signals): Promise<void> {
@@ -100,6 +101,17 @@ async function gracefulProcessExit(signal: NodeJS.Signals): Promise<void> {
     await httpServer.stop();
   } catch (error) {
     console.error('Error stopping HTTP server during shutdown:', error);
+  }
+
+  try {
+    const flushed = await maintenanceService.waitForPendingWork(PENDING_WORK_SHUTDOWN_TIMEOUT_MS);
+    if (!flushed) {
+      console.warn(
+        `Timed out waiting for pending DB writes after ${PENDING_WORK_SHUTDOWN_TIMEOUT_MS}ms`,
+      );
+    }
+  } catch (error) {
+    console.error('Error waiting for pending DB writes during shutdown:', error);
   }
 
   try {

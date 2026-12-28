@@ -1,10 +1,17 @@
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
-import { ForestEventType, ForestState, ItemComponent, TowerState } from '@fwo/shared';
+import {
+  ForestEventAction,
+  ForestEventType,
+  ForestState,
+  ItemComponent,
+  TowerState,
+} from '@fwo/shared';
 import arena from '@/arena';
 import { ForestEnemyPlayerHandler } from '@/arena/ForestService/events/otherPlayer';
 import type GameService from '@/arena/GameService';
 import GameServiceClass from '@/arena/GameService';
 import type { TowerService } from '@/arena/TowerService/TowerService';
+import * as gameHelper from '@/helpers/gameHelper';
 import app from '@/server';
 import {
   MaintenanceService,
@@ -372,6 +379,96 @@ describe('MaintenanceService', () => {
     } finally {
       GameServiceClass.emitter.off('end', onStaticEnd);
     }
+  });
+
+  it('waits for in-flight wolf battle creation during evacuation instead of closing forest first', async () => {
+    const { forestService, character } = await TestUtils.createForest();
+    await forestService.createEvent(ForestEventType.Wolf);
+
+    let resolveCreateGame!: (game: GameService) => void;
+    const fakeGame = {
+      info: { id: 'wolf-race-game' },
+      players: { nonBotPlayers: [{ nick: character.nickname }], players: [] },
+      on: () => {},
+    } as unknown as GameService;
+
+    const createGameSpy = spyOn(gameHelper, 'createForestGame').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCreateGame = resolve;
+        }),
+    );
+
+    try {
+      maintenanceService.startDrain(42);
+
+      // Player attacks wolf -> createForestGame is awaiting MongoDB while state is still Event
+      const actionPromise = forestService.handleEventAction(ForestEventAction.AttackWolf);
+      expect(forestService.isEventInProgress).toBe(true);
+      expect(forestService.forest.state).toBe(ForestState.Event);
+
+      // Admin triggers evacuation while createForestGame is still pending
+      const evacuatePromise = maintenanceService.evacuateForests();
+      await sleep(10);
+
+      // Forest must NOT be closed while battle creation is in flight
+      expect(forestService.forest.state).toBe(ForestState.Event);
+      expect(arena.forests[forestService.id]).toBe(forestService);
+
+      // MongoDB responds and battle starts
+      arena.games['wolf-race-game'] = fakeGame;
+      resolveCreateGame(fakeGame);
+
+      await actionPromise;
+      const evacResult = await evacuatePromise;
+
+      expect(evacResult).toEqual({
+        evacuatedNow: 0,
+        deferredAfterBattle: 1,
+        failed: 0,
+      });
+      expect(forestService.forest.state).toBe(ForestState.Battle);
+      expect(forestService.evacuateAfterBattle).toBe(true);
+      expect(arena.forests[forestService.id]).toBe(forestService);
+      expect(maintenanceService.getState()).toBe('draining');
+    } finally {
+      createGameSpy.mockRestore();
+    }
+  });
+
+  it('waitForPendingWork resolves immediately when idle, waits for active work, and honors timeout', async () => {
+    const service = new MaintenanceService({ settleDelayMs: 20 });
+
+    // Idle -> resolves immediately
+    expect(await service.waitForPendingWork(50)).toBe(true);
+
+    // Active work that completes within timeout
+    let finishWork!: () => void;
+    const work = service.trackPendingWork(
+      () =>
+        new Promise<void>((resolve) => {
+          finishWork = resolve;
+        }),
+    );
+
+    const waitPromise = service.waitForPendingWork(200);
+    await sleep(15);
+    finishWork();
+    await work;
+    expect(await waitPromise).toBe(true);
+
+    // Active work that exceeds timeout
+    let finishSlowWork!: () => void;
+    const slowWork = service.trackPendingWork(
+      () =>
+        new Promise<void>((resolve) => {
+          finishSlowWork = resolve;
+        }),
+    );
+
+    expect(await service.waitForPendingWork(30)).toBe(false);
+    finishSlowWork();
+    await slowWork;
   });
 
   it('exposes maintenance state and active counts on GET /health', async () => {

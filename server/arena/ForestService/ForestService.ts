@@ -57,6 +57,7 @@ export class ForestService extends EventEmitter<{
   private junk: Record<string, number> = {};
   private paused = false;
   private isHandlingEvent = false;
+  private pendingEventPromise?: Promise<void>;
 
   constructor(private playerId: string) {
     super();
@@ -73,6 +74,16 @@ export class ForestService extends EventEmitter<{
 
   get isPaused() {
     return this.paused;
+  }
+
+  get isEventInProgress() {
+    return this.isHandlingEvent;
+  }
+
+  async waitForPendingEvent(): Promise<void> {
+    if (this.pendingEventPromise) {
+      await this.pendingEventPromise;
+    }
   }
 
   getPhase(): ForestPhase {
@@ -211,6 +222,10 @@ export class ForestService extends EventEmitter<{
   }
 
   async handleEventAction(action: ForestEventAction): Promise<ForestEventResult> {
+    if (maintenanceService.isEvacuatingForests()) {
+      throw new ValidationError('Поход завершается из-за обновления сервера');
+    }
+
     if (this.isHandlingEvent) {
       throw new ValidationError('Действие уже обрабатывается');
     }
@@ -227,43 +242,61 @@ export class ForestService extends EventEmitter<{
     const currentEvent = this.currentEvent;
     const eventType = currentEvent.type;
 
+    let finishPending!: () => void;
+    this.pendingEventPromise = new Promise<void>((resolve) => {
+      finishPending = resolve;
+    });
+
     try {
-      console.debug(`Forest debug:: ${this.id} handling event action ${eventType} ${action}`);
+      return await maintenanceService.trackPendingWork(async () => {
+        console.debug(`Forest debug:: ${this.id} handling event action ${eventType} ${action}`);
 
-      const handleEvent = getEventHandler(eventType);
-      const result = await handleEvent(action, this);
+        const handleEvent = getEventHandler(eventType);
+        const result = await handleEvent(action, this);
 
-      // Сохраняем результат события
-      this.forest.events.push({
-        ...currentEvent,
-        resolved: result.resolved,
-        action: action,
-        result: JSON.stringify(result),
+        if (this.forest.state === ForestState.Finished) {
+          return result;
+        }
+
+        // Сохраняем результат события
+        this.forest.events.push({
+          ...currentEvent,
+          resolved: result.resolved,
+          action: action,
+          result: JSON.stringify(result),
+        });
+        this.currentEvent = undefined;
+
+        if (this.forest.state === ForestState.Event) {
+          this.forest.state = ForestState.Waiting;
+        }
+
+        if (result.reward) {
+          await this.applyRewards(result.reward, result);
+        }
+
+        if (result.resolved && this.forest.state === ForestState.Waiting) {
+          this.scheduleNextEvent();
+        }
+
+        this.emit('eventResolved', this, result);
+        this.emitStatus();
+
+        return result;
       });
-      this.currentEvent = undefined;
-
-      if (this.forest.state === ForestState.Event) {
-        this.forest.state = ForestState.Waiting;
-      }
-
-      if (result.reward) {
-        await this.applyRewards(result.reward, result);
-      }
-
-      if (result.resolved && this.forest.state === ForestState.Waiting) {
-        this.scheduleNextEvent();
-      }
-
-      this.emit('eventResolved', this, result);
-      this.emitStatus();
-
-      return result;
     } finally {
       this.isHandlingEvent = false;
+      this.pendingEventPromise = undefined;
+      finishPending();
     }
   }
 
   async startBattle(game: GameService, reward: Partial<GameResult>) {
+    if (this.forest.state === ForestState.Finished) {
+      console.warn(`Forest debug:: ${this.id} ignoring startBattle on finished forest`);
+      return;
+    }
+
     console.debug(`Forest debug:: ${this.id} starting battle`);
 
     this.paused = false;

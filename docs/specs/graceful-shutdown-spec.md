@@ -308,6 +308,7 @@ docker compose exec -T server bun -e 'console.log(await (await fetch("http://127
    - `await bot.stop()` — освобождает Telegram long polling до старта нового контейнера (предотвращает `409 Conflict`);
    - `await io.close()` — закрывает WebSocket-подключения;
    - `await httpServer.stop()` — останавливает `Bun.serve` (ссылка на экземпляр сохраняется в `server/fwo.ts`);
+   - `await maintenanceService.waitForPendingWork(5000)` — дожидается завершения уже запущенных сохранений в БД (`batchSave()`, квесты, статистика) в пределах 5s;
    - `await mongoose.disconnect()` — корректно закрывает соединение с MongoDB (**не** `closeDatabase()`, которая удаляет базу!).
 5. Выход `process.exit(0)`.
 
