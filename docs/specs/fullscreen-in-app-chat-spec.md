@@ -87,6 +87,7 @@ await swipeBehavior.disableVertical();
 ### 5.1. Сервер
 
 - **WS-событие лога боя.** `GameService` уже эмитит `endRound { dead, log: HistoryItem[] }` — нужно добавить ретрансляцию в room `game:<id>`: новое событие `game:log: BattleLogRound` (`{ round, log: BattleLogEntry[], dead: BattleLogPlayer[] }`, типы — в `shared/shared/message.ts`). Клиент получает лог раунда ровно там, где сегодня его читают в Telegram.
+- **Порядок доставки лога погибшим.** Сейчас `game.on('endRound')` в `server/server/ws/game.ts` сразу шлёт `game:end` (`[]`) погибшим и удаляет их сокеты из комнат `game:<id>` / `game:<id>:<player.id>`. Новый `game:log` за только что завершённый раунд должен уходить в room `game:<id>` **до** отправки `game:end` погибшим и их `socketsLeave` — пока они ещё в комнате. Порядок гарантируется последовательным выполнением в одном обработчике `endRound` (явно: сначала `io.to(game).emit('game:log', ...)`, затем цикл по `dead`), а не порядком регистрации слушателей EventEmitter.
 - **DTO боевого лога и конвертер.** В `@fwo/shared` (например, `shared/shared/battleLog.ts`) заводятся типы:
   ```ts
   type BattleLogPlayer = {
@@ -155,6 +156,7 @@ await swipeBehavior.disableVertical();
 - Компоненты: `ChatDrawer` (единый компонент с каналами и внутренними табами «Общий | Игровой», peek-тикер и непрочитанные), `BattleLog` (новый презентационный слой боевого лога — лента по раундам, цвета и SVG-иконки), набор SVG-иконок действий/эффектов и палитра классов событий (см. §4.3). Отдельный `ChatTicker` не нужен: его роль исполняет peek-состояние `ChatDrawer`.
 - Стор боевого лога: раунды хранятся по номеру (`Map<number, BattleLogRound>` или сортированный массив). Начальная синхронизация из `game:connected.log` заменяет весь набор; и синхронизация, и живой `game:log` применяются через upsert/replace по `round` с сортировкой по возрастанию — раунд не рендерится дважды, даже если `game:log` гонится с `game:connected` после reconnect.
 - Боевой экран: интеграция `BattleLog`, `ChatDrawer` с автоактивацией боевого канала, подписка на `game:log` и синхронизация истории из ack `game:connected`.
+- **Финал для погибшего игрока.** Сейчас обработчик `game:end` (`client/src/lib/game/utils/state.svelte.ts`) в ответ на `game:end` с пустым `[]` от погибшего игрока вызывает `showGameResult(undefined)` (no-op) и сразу `goto('#/')`, закрывая боевой экран. Клиент не должен закрывать боевой экран по `game:end` погибшего до того, как применён и отрисован последний раунд `BattleLog`: финальный раунд показывается на экране смерти/итогов (итоги `showGameResult` выводятся вместе с последним раундом лога, а не поверх мгновенного редиректа), а переход на `#/` выполняется только после применения лога и когда поток результата это разрешает (например, по подтверждению в попапе итогов).
 - Разметка: переменные `--tg-safe-area-inset-*` в layout'ах `(app)` и боевого экрана.
 
 ---
@@ -167,7 +169,7 @@ await swipeBehavior.disableVertical();
 |---|---|---|
 | 0. Прототип fullscreen | Проверка версии tma.js, `requestFullscreen` на реальных устройствах (iOS/Android), поведение swipe/back | 1–2 дн |
 | 1. Fullscreen + layout | `initTMA`, safe area, настройка, адаптация `(app)`-layout и боевого экрана, fallback `expand` | 2–4 дн |
-| 2. Боевой лог в UI | DTO `BattleLogEntry`/`BattleLogRound`/`BattleLogPlayer` в `@fwo/shared`, сериализация `HistoryItem` → DTO, `game:log`, история раундов в ack `game:connected` с дедупликацией по `round` на клиенте, клиентский рендер `BattleLog` (цвета, иконки по `actionKey`, группировка); дублирование в Telegram НЕ отключается | 4–6 дн |
+| 2. Боевой лог в UI | DTO `BattleLogEntry`/`BattleLogRound`/`BattleLogPlayer` в `@fwo/shared`, сериализация `HistoryItem` → DTO, `game:log` (для погибших — до `game:end`/удаления из комнаты), показ финального раунда на экране итогов погибшего, история раундов в ack `game:connected` с дедупликацией по `round` на клиенте, клиентский рендер `BattleLog` (цвета, иконки по `actionKey`, группировка); дублирование в Telegram НЕ отключается | 4–6 дн |
 | 3. Чат: инфраструктура + глобальная шторка | Модель, rooms/события, rate limit, `ChatDrawer` / peek-тикер, история | 4–6 дн |
 | 4. Боевой чат | Канал `chat:game:*` как табы в едином `ChatDrawer`, TTL истории | 1–2 дн |
 | 5. Чистка уведомлений и Telegram-дублирования | Аудит broadcast-хелперов (forest/tower/MM-посты), отключение топиков/канала за флагом, DM-политика «только офлайн» (перенос `sendLevelUpCongratulations` из `gameHelper.ts` в `NotificationService` либо проверки `activeConnections`/`notificationSettings` на этом пути; `broadcastLevelUp`/канал — в аудит), удаление `lobby:help` / канал-линка, настройки | 2–4 дн |
