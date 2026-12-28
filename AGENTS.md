@@ -54,6 +54,7 @@ fwo-tg/
 - **[Внутриигровой справочник](docs/specs/in-game-help-spec.md)** — пользовательская документация в `docs/guide/*.md`, экран `#/help`, deep-link `/help` и правила возврата
 - **[Автопубликация changelog в Telegram](docs/specs/startup-changelog-announcement-spec.md)** — публикация короткого changelog при обновлении сервера, дедупликация в MongoDB и fallback для серверных изменений
 - **[Test & Prod окружения и CI/CD деплой](docs/specs/deploy-environments-spec.md)** — схема сборки образов (Build Once), упрощённые workflow (`ci.yml` + `deploy-prod.yml`), автодеплой в `test`, промоушен в `prod` кнопкой в Telegram, runtime-конфиг UI и автоматические миграции БД
+- **[Graceful Shutdown и режим обслуживания](docs/specs/graceful-shutdown-spec.md)** — админ-команда `/maintenance` в Telegram, drain-режим с ожиданием завершения боёв/леса/башни, безопасная эвакуация из леса с лутом и корректная обработка `SIGTERM`/`SIGINT`
 - **[Proposal: Расширение PvE, UX и удержания](docs/specs/pve-retention-ux-proposal.md)** — верхнеуровневый обзор идей для развития вылазок, Solo/Server PvE, ежедневного цикла и дорожная карта внедрения (Draft)
 - **[Сокращение веток Воина и Лучника](docs/specs/warrior-archer-skills-pruning-spec.md)** — 2 активных умения + 1 пассивка на ветку, удаление гибридов и дублирующих механик, `lacerate`/`eagleEye` как оружейные пассивки (Draft)
 
