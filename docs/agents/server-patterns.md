@@ -67,8 +67,10 @@ arena.characters[id] = CharacterService
 
 ### characterMiddleware (`server/server/middlewares/characterMiddleware.ts`)
 - Вызывает `CharacterService.getCharacter(user.id)` (только активный)
-- Если не найден → `HTTPException(401)`
+- Если активный персонаж не найден (`Персонаж не найден`) → `HTTPException(404)` с сообщением `Персонаж не найден`
+- На другие ошибки загрузки персонажа → `HTTPException(500)` с сообщением `Не удалось загрузить персонажа`
 - Сохраняет `character` в контекст (`c.get('character')`)
+- `401` по-прежнему возвращает `userMiddleware` при невалидной или отсутствующей Telegram-авторизации
 
 ## HTTP роуты персонажа
 
