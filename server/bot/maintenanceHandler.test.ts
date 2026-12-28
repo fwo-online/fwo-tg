@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import { ForestState } from '@fwo/shared';
 import type { InlineKeyboard } from 'grammy';
 import arena from '@/arena';
 import type GameService from '@/arena/GameService';
+import { bot } from '@/bot/instance';
 import {
   createMaintenanceCallbackHandler,
   createMaintenanceCommandHandler,
@@ -10,10 +11,26 @@ import {
   type MaintenanceCallbackContext,
   type MaintenanceCommandContext,
   parseMaintenanceCallbackData,
-  readMaintenanceAdminIdsFromEnv,
 } from '@/bot/maintenanceHandler';
 import { MaintenanceService } from '@/services/maintenance/MaintenanceService';
 import TestUtils from '@/utils/testUtils';
+
+let activeGetChatMemberSpy: { mockRestore: () => void } | undefined;
+
+function stubGetChatMember(
+  impl: (chatId: string | number, userId: number) => Promise<{ status: string }>,
+) {
+  activeGetChatMemberSpy?.mockRestore();
+  const spy = spyOn(bot.api, 'getChatMember');
+  spy.mockImplementation(impl as never);
+  activeGetChatMemberSpy = spy;
+  return spy;
+}
+
+function resetGetChatMemberStub() {
+  activeGetChatMemberSpy?.mockRestore();
+  activeGetChatMemberSpy = undefined;
+}
 
 function createSilentLogger() {
   const warnings: unknown[][] = [];
@@ -92,15 +109,6 @@ function getCallbackDatas(keyboard?: InlineKeyboard): string[] {
 }
 
 describe('maintenanceHandler helpers', () => {
-  it('merges ADMIN_IDS and DEPLOY_ADMIN_IDS and ignores invalid tokens', () => {
-    const ids = readMaintenanceAdminIdsFromEnv({
-      ADMIN_IDS: '101, @bad, 202',
-      DEPLOY_ADMIN_IDS: '202, 303, -1',
-    });
-    expect(Array.from(ids).sort()).toEqual([101, 202, 303]);
-    expect(readMaintenanceAdminIdsFromEnv({}).size).toBe(0);
-  });
-
   it('parses valid maintenance callback payloads only', () => {
     expect(parseMaintenanceCallbackData('maint:start')).toBe('start');
     expect(parseMaintenanceCallbackData('maint:refresh')).toBe('refresh');
@@ -116,16 +124,20 @@ describe('createMaintenanceCommandHandler', () => {
   afterEach(() => {
     arena.games = {};
     arena.towers = {};
+    resetGetChatMemberStub();
   });
 
-  it('silently ignores /maintenance in group chats and rejects unauthorized private users', async () => {
+  it('silently ignores /maintenance in group chats and rejects non-admins or failed checks', async () => {
     const { logger } = createSilentLogger();
     const service = new MaintenanceService({ settleDelayMs: 20 });
     const handler = createMaintenanceCommandHandler({
-      getAdminIds: () => new Set([12345]),
       service,
       logger,
     });
+
+    stubGetChatMember(async (_chatId, userId) => ({
+      status: userId === 12345 ? 'administrator' : 'member',
+    }));
 
     const groupMock = createCommandMock({ userId: 12345, chatId: -100, chatType: 'supergroup' });
     await handler(groupMock.ctx);
@@ -136,15 +148,14 @@ describe('createMaintenanceCommandHandler', () => {
     expect(outsiderMock.replies).toHaveLength(1);
     expect(outsiderMock.replies[0].text).toBe('Нет доступа');
 
-    // Fail-closed when admin list is empty
-    const emptyConfigHandler = createMaintenanceCommandHandler({
-      getAdminIds: () => new Set(),
-      service,
-      logger,
+    // Fail-closed when the admin check rejects
+    stubGetChatMember(async () => {
+      throw new Error('Telegram API unavailable');
     });
-    const adminMock = createCommandMock({ userId: 12345, chatId: 12345, chatType: 'private' });
-    await emptyConfigHandler(adminMock.ctx);
-    expect(adminMock.replies[0].text).toBe('Нет доступа');
+    const failingMock = createCommandMock({ userId: 12345, chatId: 12345, chatType: 'private' });
+    await handler(failingMock.ctx);
+    expect(failingMock.replies).toHaveLength(1);
+    expect(failingMock.replies[0].text).toBe('Нет доступа');
   });
 
   it('supports /maintenance status, start, and cancel for authorized admin', async () => {
@@ -153,8 +164,12 @@ describe('createMaintenanceCommandHandler', () => {
       settleDelayMs: 20,
       clearAllQueues: () => 2,
     });
+    const checkedUserIds: number[] = [];
+    stubGetChatMember(async (_chatId, userId) => {
+      checkedUserIds.push(userId);
+      return { status: 'administrator' };
+    });
     const handler = createMaintenanceCommandHandler({
-      getAdminIds: () => new Set([12345]),
       service,
       logger,
     });
@@ -192,6 +207,7 @@ describe('createMaintenanceCommandHandler', () => {
     await handler(cancelMock.ctx);
     expect(service.getState()).toBe('running');
     expect(cancelMock.replies[0].text).toContain('Режим обновления отменён');
+    expect(checkedUserIds).toEqual([12345, 12345, 12345]);
   });
 });
 
@@ -199,16 +215,20 @@ describe('createMaintenanceCallbackHandler', () => {
   afterEach(() => {
     arena.games = {};
     arena.towers = {};
+    resetGetChatMemberStub();
   });
 
   it('rejects unauthorized callback queries and non-private chats with alert', async () => {
     const { logger } = createSilentLogger();
     const service = new MaintenanceService({ settleDelayMs: 20 });
     const handler = createMaintenanceCallbackHandler({
-      getAdminIds: () => new Set([12345]),
       service,
       logger,
     });
+
+    stubGetChatMember(async (_chatId, userId) => ({
+      status: userId === 12345 ? 'administrator' : 'member',
+    }));
 
     const wrongUser = createCallbackMock({
       data: 'maint:start',
@@ -229,13 +249,27 @@ describe('createMaintenanceCallbackHandler', () => {
     await handler(groupChat.ctx);
     expect(groupChat.answers).toEqual([{ text: 'Нет доступа', show_alert: true }]);
     expect(service.getState()).toBe('running');
+
+    // Fail-closed when the admin check rejects
+    stubGetChatMember(async () => {
+      throw new Error('Telegram API unavailable');
+    });
+    const failingCheck = createCallbackMock({
+      data: 'maint:start',
+      userId: 12345,
+      chatId: 12345,
+      chatType: 'private',
+    });
+    await handler(failingCheck.ctx);
+    expect(failingCheck.answers).toEqual([{ text: 'Нет доступа', show_alert: true }]);
+    expect(service.getState()).toBe('running');
   });
 
   it('handles two-step forest evacuation flow and message-not-modified error gracefully', async () => {
     const { logger } = createSilentLogger();
     const service = new MaintenanceService({ settleDelayMs: 20 });
+    stubGetChatMember(async () => ({ status: 'administrator' }));
     const handler = createMaintenanceCallbackHandler({
-      getAdminIds: () => new Set([12345]),
       service,
       logger,
     });

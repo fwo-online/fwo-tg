@@ -1,5 +1,5 @@
 import { type Bot, type Context, InlineKeyboard } from 'grammy';
-import { parseAdminIds } from '@/bot/deployHandler';
+import { BOT_CHAT_ID, checkUserIsChannelAdmin } from '@/helpers/channelHelper';
 import {
   type MaintenanceService,
   type MaintenanceSnapshot,
@@ -46,22 +46,26 @@ export interface MaintenanceHandlerLogger {
 }
 
 export interface MaintenanceHandlerOptions {
-  getAdminIds?: () => Set<number>;
   service?: MaintenanceService;
   logger?: MaintenanceHandlerLogger;
 }
 
-export function readMaintenanceAdminIdsFromEnv(
-  env: Record<string, string | undefined> = process.env,
-): Set<number> {
-  const ids = new Set<number>();
-  for (const id of parseAdminIds(env.ADMIN_IDS)) {
-    ids.add(id);
+async function isMaintenanceAdmin(
+  userId: number | undefined,
+  logger: MaintenanceHandlerLogger,
+): Promise<boolean> {
+  if (userId === undefined) {
+    return false;
   }
-  for (const id of parseAdminIds(env.DEPLOY_ADMIN_IDS)) {
-    ids.add(id);
+  try {
+    return (await checkUserIsChannelAdmin(userId, BOT_CHAT_ID)) === true;
+  } catch (error) {
+    logger.warn(
+      `Maintenance admin check failed: userId=${userId}`,
+      error instanceof Error ? error.message : String(error),
+    );
+    return false;
   }
-  return ids;
 }
 
 export function parseMaintenanceCallbackData(data: string): MaintenanceCallbackAction | null {
@@ -239,7 +243,6 @@ async function safeEditStatusMessage(
 }
 
 export function createMaintenanceCommandHandler(options: MaintenanceHandlerOptions = {}) {
-  const getAdminIds = options.getAdminIds ?? readMaintenanceAdminIdsFromEnv;
   const service = options.service ?? maintenanceService;
   const logger = options.logger ?? console;
 
@@ -249,9 +252,8 @@ export function createMaintenanceCommandHandler(options: MaintenanceHandlerOptio
       return;
     }
 
-    const adminIds = getAdminIds();
     const userId = ctx.from?.id;
-    if (adminIds.size === 0 || !userId || !adminIds.has(userId)) {
+    if (!(await isMaintenanceAdmin(userId, logger))) {
       logger.warn(
         `Unauthorized /maintenance command attempt: userId=${String(userId ?? 'unknown')}`,
       );
@@ -299,7 +301,6 @@ export function createMaintenanceCommandHandler(options: MaintenanceHandlerOptio
 }
 
 export function createMaintenanceCallbackHandler(options: MaintenanceHandlerOptions = {}) {
-  const getAdminIds = options.getAdminIds ?? readMaintenanceAdminIdsFromEnv;
   const service = options.service ?? maintenanceService;
   const logger = options.logger ?? console;
 
@@ -309,10 +310,10 @@ export function createMaintenanceCallbackHandler(options: MaintenanceHandlerOpti
       return;
     }
 
-    const adminIds = getAdminIds();
     const userId = ctx.from?.id;
     const chatType = ctx.chat?.type;
-    if (adminIds.size === 0 || !userId || !adminIds.has(userId) || chatType !== 'private') {
+    const isAllowed = chatType === 'private' && (await isMaintenanceAdmin(userId, logger));
+    if (!isAllowed) {
       logger.warn(
         `Unauthorized maintenance callback attempt: userId=${String(userId ?? 'unknown')} chatType=${String(chatType ?? 'unknown')}`,
       );
