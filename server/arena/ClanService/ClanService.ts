@@ -61,13 +61,35 @@ export class ClanService {
    */
   static async createClan(charId: string, name: string) {
     const char = await CharacterService.getCharacterById(charId);
-    if ([reservedClanName, monstersClanName, playersClanName].includes(name)) {
+    if (char.clan) {
+      throw new ValidationError('Вы уже состоите в клане');
+    }
+    if (
+      [reservedClanName, monstersClanName, playersClanName].some(
+        (reserved) => reserved.toLowerCase() === name.toLowerCase(),
+      )
+    ) {
       throw new ValidationError('Недопустимое название клана');
     }
-    await char.resources.takeResources({ gold: clanLvlCost[0] });
+    char.resources.validateResources({ gold: clanLvlCost[0] });
 
     const clan = await createClan(charId, name);
-    await char.joinClan(clan);
+    let goldTaken = false;
+    try {
+      await char.resources.takeResources({ gold: clanLvlCost[0] });
+      goldTaken = true;
+      await char.joinClan(clan);
+    } catch (e) {
+      if (goldTaken) {
+        await char.resources.addResources({ gold: clanLvlCost[0] }).catch((refundErr) => {
+          console.error('Failed to refund gold after clan creation failure:', refundErr);
+        });
+      }
+      await deleteClan(clan.id, charId).catch((deleteErr) => {
+        console.error('Failed to rollback clan creation:', deleteErr);
+      });
+      throw e;
+    }
 
     arena.clans.set(clan.id, clan);
     return ClanService.toObject(clan);
@@ -331,7 +353,7 @@ export class ClanService {
       maxPlayers: clan.maxPlayers,
       forge: {
         active: clan.isForgeActive,
-        lvl: clan.forge.lvl ?? ClanService.getForgeLevel(clan.lvl),
+        lvl: clan.forge?.lvl ?? ClanService.getForgeLevel(clan.lvl),
         expiresAt: clan.forge?.expiresAt?.toString() ?? null,
       },
       channel: clan.channel,

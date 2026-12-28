@@ -1,8 +1,9 @@
+import { escapeRegExp } from 'es-toolkit';
 import type { UpdateQuery } from 'mongoose';
+import ValidationError from '@/arena/errors/ValidationError';
 import type { Char } from '@/models/character';
 import type { Clan } from '@/models/clan';
 import { ClanModel } from '@/models/clan';
-import ValidationError from '@/arena/errors/ValidationError';
 
 export async function getClans(): Promise<Clan[]> {
   const clans = await ClanModel.find()
@@ -43,17 +44,32 @@ export async function deleteClan(_id: string, owner: string): Promise<void> {
 }
 
 export async function createClan(owner: string, name: string): Promise<Clan> {
-  const exists = await ClanModel.exists({ name: { $regex: name, $options: 'i' } });
+  const exists = await ClanModel.exists({
+    name: { $regex: `^${escapeRegExp(name)}$`, $options: 'i' },
+  });
   if (exists) {
-    throw new Error('Кто-то придумал это до тебя!');
+    throw new ValidationError('Кто-то придумал это до тебя!');
   }
 
-  const createdClan = await ClanModel.create({
-    owner,
-    name,
-    players: [owner],
-  });
-  await createdClan.save();
+  try {
+    const createdClan = await ClanModel.create({
+      owner,
+      name,
+      players: [owner],
+    });
 
-  return getClanById(createdClan._id.toString());
+    return getClanById(createdClan._id.toString());
+  } catch (e) {
+    if (typeof e === 'object' && e !== null && 'code' in e && e.code === 11000) {
+      const keyPattern =
+        'keyPattern' in e && typeof e.keyPattern === 'object' && e.keyPattern !== null
+          ? (e.keyPattern as Record<string, unknown>)
+          : undefined;
+      if (keyPattern?.owner) {
+        throw new ValidationError('Вы уже владеете кланом');
+      }
+      throw new ValidationError('Кто-то придумал это до тебя!');
+    }
+    throw e;
+  }
 }
