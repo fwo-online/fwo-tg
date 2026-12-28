@@ -1,11 +1,12 @@
+import type { Document } from 'mongoose';
 import { CharacterService } from '@/arena/CharacterService';
+import type { CharacterResourcesState } from '@/arena/CharacterService/CharacterResources';
 import ValidationError from '@/arena/errors/ValidationError';
 import type { Char } from '@/models/character';
 import type { Item } from '@/models/item';
 import { type MarketItem, MarketItemModel } from '@/models/market-item';
 import { characterLockKey, keyedLock, withCharacterLock } from '@/utils/keyedLock';
 import { populatedDocGuard } from '@/utils/populatedDocGuard';
-import type { Document } from 'mongoose';
 
 export class MarketItemService {
   static async getMarketItems() {
@@ -124,33 +125,75 @@ export class MarketItemService {
     }
 
     const sellerId = marketItem.seller._id.toString();
+    const item = marketItem.item.toObject();
+    const sellerReward = Math.round(marketItem.price * 0.8);
 
     await keyedLock.run([characterLockKey(character.id), characterLockKey(sellerId)], async () => {
       character.resources.validateResources({ gold: marketItem.price });
 
-      let soldMarked = false;
+      const result = await MarketItemModel.updateOne(
+        { _id: marketItem._id, sold: false },
+        { $set: { sold: true } },
+      );
+      if (result.modifiedCount === 0) {
+        throw new ValidationError('Лот больше не существует');
+      }
+
+      const buyerResources = character.resources.snapshot();
+      const buyerItems = [...character.inventory.items];
+      let buyerTouched = false;
+      let sellerTouched = false;
+      let seller: CharacterService | undefined;
+      let sellerResources: CharacterResourcesState | undefined;
+
       try {
-        const result = await MarketItemModel.updateOne(
-          { _id: marketItem._id, sold: false },
-          { $set: { sold: true } },
-        );
-        if (result.modifiedCount === 0) {
-          throw new ValidationError('Лот больше не существует');
-        }
-        soldMarked = true;
+        seller = await CharacterService.getCharacterById(sellerId);
+        sellerResources = seller.resources.snapshot();
 
+        buyerTouched = true;
         await character.resources.takeResources({ gold: marketItem.price });
-        await character.inventory.addItem(marketItem.item.toObject());
+        await character.inventory.addItem(item);
 
-        const seller = await CharacterService.getCharacterById(sellerId);
-        await seller.resources.addResources({ gold: Math.round(marketItem.price * 0.8) });
+        sellerTouched = true;
+        await seller.resources.addResources({ gold: sellerReward });
       } catch (e) {
-        if (soldMarked) {
-          await MarketItemModel.updateOne(
-            { _id: marketItem._id, sold: true },
-            { $set: { sold: false } },
-          );
+        // Откатываем изменения покупателя и продавца и возвращаем лот в продажу
+        // только если откат удался: иначе купленный предмет/золото останутся
+        // у покупателя, а лот снова можно будет купить (дюп предмета).
+        let rolledBack = true;
+
+        if (sellerTouched && seller && sellerResources) {
+          seller.resources.restore(sellerResources);
+          try {
+            await seller.saveToDb();
+          } catch (rollbackError) {
+            rolledBack = false;
+            console.error('Failed to roll back seller after market buy error:', rollbackError);
+          }
         }
+
+        if (buyerTouched) {
+          character.resources.restore(buyerResources);
+          character.charObj.items = [...buyerItems];
+          try {
+            await character.saveToDb();
+          } catch (rollbackError) {
+            rolledBack = false;
+            console.error('Failed to roll back buyer after market buy error:', rollbackError);
+          }
+        }
+
+        if (rolledBack) {
+          try {
+            await MarketItemModel.updateOne(
+              { _id: marketItem._id, sold: true },
+              { $set: { sold: false } },
+            );
+          } catch (reopenError) {
+            console.error('Failed to reopen market item after rollback:', reopenError);
+          }
+        }
+
         if (e instanceof ValidationError) {
           throw e;
         }

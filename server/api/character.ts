@@ -1,10 +1,10 @@
+import type { ItemWear } from '@fwo/shared';
 import type { QueryFilter, UpdateQuery } from 'mongoose';
 import { Types } from 'mongoose';
 import type { Char } from '@/models/character';
 import { CharModel } from '@/models/character';
 import type { Clan } from '@/models/clan';
 import type { Item } from '@/models/item';
-import type { ItemWear } from '@fwo/shared';
 
 export async function findCharacter(query: QueryFilter<Char>) {
   const character = await CharModel.findOne({ ...query, deleted: false })
@@ -49,10 +49,35 @@ export async function createCharacter(
 }
 
 /**
- * Атомарно помечает контракт как полученный, только если он ещё не получен и выполнен.
- * Возвращает обновлённый документ или null, если условие не выполнено.
+ * Атомарно помечает контракт как полученный и начисляет награду, только если он
+ * ещё не получен и выполнен. Возвращает обновлённый документ или null, если
+ * условие не выполнено.
  */
-export async function claimContractReward(id: string, idx: number, goal: number) {
+export async function claimContractReward(
+  id: string,
+  idx: number,
+  goal: number,
+  reward: {
+    gold?: number;
+    exp?: number;
+    bonus?: number;
+    free?: number;
+    components?: Record<string, number>;
+  },
+) {
+  const inc: Record<string, number> = {};
+
+  if (reward.gold) inc.gold = reward.gold;
+  if (reward.exp) inc.exp = reward.exp;
+  if (reward.bonus) inc.bonus = reward.bonus;
+  if (reward.free) inc.free = reward.free;
+
+  for (const [component, value] of Object.entries(reward.components ?? {})) {
+    if (value) {
+      inc[`components.${component}`] = value;
+    }
+  }
+
   return CharModel.findOneAndUpdate(
     {
       _id: id,
@@ -60,7 +85,10 @@ export async function claimContractReward(id: string, idx: number, goal: number)
       [`contracts.${idx}.claimed`]: false,
       [`contracts.${idx}.progress`]: { $gte: goal },
     },
-    { $set: { [`contracts.${idx}.claimed`]: true } },
+    {
+      $set: { [`contracts.${idx}.claimed`]: true },
+      ...(Object.keys(inc).length > 0 ? { $inc: inc } : {}),
+    },
     { returnDocument: 'after' },
   );
 }

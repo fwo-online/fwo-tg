@@ -1,6 +1,5 @@
 import { type Contract, ContractType, type GameResult, QuestType } from '@fwo/shared';
 import { isNotNil } from 'es-toolkit';
-import mongoose from 'mongoose';
 import { claimContractReward } from '@/api/character';
 import type { CharacterService } from '@/arena/CharacterService/CharacterService';
 import { ContractService } from '@/arena/ContractService/ContractService';
@@ -164,27 +163,27 @@ export class CharacterQuests {
         throw new ValidationError('Контракт не выполнен');
       }
 
-      try {
-        await mongoose.connection.transaction(async () => {
-          // Условный атомарный апдейт защищает от повторной выдачи награды
-          // даже при параллельных запросах на разных инстансах процесса.
-          const updated = await claimContractReward(this.character.id, idx, contract.goal);
-          if (!updated) {
-            throw new ValidationError('Контракт не может быть получен');
-          }
-
-          contract.claimed = true;
-
-          await this.character.resources.addResources({
-            gold: contract.gold,
-            exp: contract.exp,
-            components: contract.components,
-          });
-        });
-      } catch (e) {
-        contract.claimed = false;
-        throw e;
+      // Условный атомарный апдейт помечает контракт полученным и начисляет награду
+      // в одном запросе: защищает от повторной выдачи даже при параллельных
+      // запросах на разных инстансах процесса и не оставляет частичных изменений.
+      const delta = this.character.resources.getRewardDelta({
+        gold: contract.gold,
+        exp: contract.exp,
+        components: contract.components,
+      });
+      const updated = await claimContractReward(this.character.id, idx, contract.goal, delta);
+      if (!updated) {
+        throw new ValidationError('Контракт не может быть получен');
       }
+
+      // Награда уже записана в БД — синхронизируем кэш один раз, без saveToDb,
+      // чтобы ретрай или ошибка сохранения не начислили награду повторно.
+      contract.claimed = true;
+      this.character.resources.applyRewardToCache({
+        gold: contract.gold,
+        exp: contract.exp,
+        components: contract.components,
+      });
     });
   }
 }

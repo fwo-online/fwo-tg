@@ -1,8 +1,9 @@
 import { entries, type ItemComponent } from '@fwo/shared';
 import type { CharacterService } from '@/arena/CharacterService/CharacterService';
-import { withCharacterLock } from '@/utils/keyedLock';
+import { calculateLvl } from '@/arena/CharacterService/utils/calculateLvl';
 import ValidationError from '@/arena/errors/ValidationError';
 import type { Char } from '@/models/character';
+import { withCharacterLock } from '@/utils/keyedLock';
 
 export interface Resources {
   exp: number;
@@ -11,6 +12,15 @@ export interface Resources {
   free: number;
   bonus: number;
   vigor: number;
+}
+
+export interface CharacterResourcesState {
+  gold: number;
+  exp: number;
+  bonus: number;
+  free: number;
+  vigor: { energy: number; lastResetDate: Date };
+  components: Map<ItemComponent, number>;
 }
 
 export class CharacterResources {
@@ -92,8 +102,23 @@ export class CharacterResources {
     };
   }
 
-  private addComponents(components: Partial<Record<ItemComponent, number>>) {
-    entries(components).forEach(([key, value]) => {
+  private static normalizeComponents(
+    components: Partial<Record<ItemComponent, number>> | ReadonlyMap<string, number>,
+  ): Partial<Record<ItemComponent, number>> {
+    // Mongoose Map хранит служебные ключи вида `$__deferred` как обычные свойства,
+    // поэтому итерируем через entries() и отбрасываем их.
+    const source =
+      components instanceof Map ? [...components.entries()] : Object.entries(components);
+
+    return Object.fromEntries(
+      source.filter(([key, value]) => typeof key === 'string' && !key.startsWith('$') && value),
+    );
+  }
+
+  private addComponents(
+    components: Partial<Record<ItemComponent, number>> | ReadonlyMap<string, number>,
+  ) {
+    entries(CharacterResources.normalizeComponents(components)).forEach(([key, value]) => {
       const oldValue = this.charObj.components.getOrInsert(key, 0);
       this.charObj.components.set(key, oldValue + (value ?? 0));
     });
@@ -109,6 +134,77 @@ export class CharacterResources {
 
   private addBonus(bonus: number) {
     this.charObj.bonus += bonus;
+  }
+
+  /**
+   * Снимок ресурсов в кэше для отката при ошибке составной операции
+   * (например, покупки лота на рынке). Не пишет в БД.
+   */
+  snapshot(): CharacterResourcesState {
+    return {
+      gold: this.charObj.gold,
+      exp: this.charObj.exp,
+      bonus: this.charObj.bonus,
+      free: this.charObj.free,
+      vigor: { ...this.charObj.vigor },
+      components: new Map(this.charObj.components),
+    };
+  }
+
+  /** Восстанавливает ресурсы из снимка. Не пишет в БД — вызывающий сам решает, когда сохранять. */
+  restore(snapshot: CharacterResourcesState) {
+    this.charObj.gold = snapshot.gold;
+    this.charObj.exp = snapshot.exp;
+    this.charObj.bonus = snapshot.bonus;
+    this.charObj.free = snapshot.free;
+    this.charObj.vigor = { ...snapshot.vigor };
+    this.charObj.components = new Map(snapshot.components);
+  }
+
+  /**
+   * Рассчитывает изменения ресурсов от награды (включая бонус и free за новый уровень),
+   * не меняя кэш. Нужна для атомарного начисления награды в БД.
+   */
+  getRewardDelta({
+    gold = 0,
+    exp = 0,
+    free = 0,
+    bonus = 0,
+    components,
+  }: Partial<Resources> & {
+    components?: Partial<Record<ItemComponent, number>> | ReadonlyMap<string, number>;
+  }) {
+    const lvlDiff = calculateLvl(this.charObj.exp + exp) - this.character.lvl;
+
+    return {
+      gold,
+      exp,
+      free: free + (lvlDiff > 0 ? Math.round(lvlDiff) * 10 : 0),
+      bonus: bonus + (exp ? Math.round(exp / 100) : 0),
+      components: CharacterResources.normalizeComponents(components ?? {}),
+    };
+  }
+
+  /**
+   * Применяет награду к кэшу без сохранения в БД: используется, когда награда
+   * уже записана атомарным апдейтом, чтобы не начислить её повторно при ретрае.
+   */
+  applyRewardToCache({
+    gold,
+    exp,
+    components,
+  }: Partial<Resources> & {
+    components?: Partial<Record<ItemComponent, number>> | ReadonlyMap<string, number>;
+  }) {
+    if (components) {
+      this.addComponents(components);
+    }
+    if (gold) {
+      this.addGold(gold);
+    }
+    if (exp) {
+      this.addExp(exp);
+    }
   }
 
   async addResources({ components, gold, exp, free, bonus, vigor }: Partial<Resources>) {

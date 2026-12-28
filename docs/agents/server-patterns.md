@@ -57,8 +57,8 @@ arena.characters[id] = CharacterService
 | `owner:<tgId>` | `createCharacter`, `activate`, `remove` (жизненный цикл персонажа) |
 | `character:<id>` | `CharacterResources.addResources/takeResources`, прокачка (`increaseAttributes`, `MagicService`, `SkillService`, `PassiveSkillService`, `BranchService`), `CharacterQuests.claimContract/updateContractProgress/updateForestContractProgress`, ленивая генерация контрактов в `GET /contracts`, операции `MarketItemService` (для покупки — сразу два ключа buyer + seller) |
 
-- `claimContractReward(id, idx, goal)` в `api/character.ts` — условный атомарный `findOneAndUpdate` (`claimed: false` + `progress >= goal`) перед начислением награды; защищает от повторной выдачи даже между процессами.
-- `MarketItemService.buyMarketItem` помечает лот проданным условным `updateOne({ sold: false })` и откатывает флаг при ошибке; `removeMarketItem` удаляет лот через `findOneAndDelete({ sold: false })`.
+- `claimContractReward(id, idx, goal, reward)` в `api/character.ts` — условный атомарный `findOneAndUpdate` (`claimed: false` + `progress >= goal`), который в том же запросе помечает `claimed: true` и начисляет награду (`$inc` золота/опыта/бонуса/`free`/компонентов). Защищает от повторной выдачи даже между процессами и не оставляет частичных изменений; кэш синхронизируется через `resources.applyRewardToCache()` после успешного апдейта.
+- `MarketItemService.buyMarketItem` помечает лот проданным условным `updateOne({ sold: false })`; при ошибке откатывает изменения покупателя и продавца из снимков `resources.snapshot()/restore()`, сохраняет их и только после успешного отката снова открывает лот (`sold: false`). `removeMarketItem` удаляет лот через `findOneAndDelete({ sold: false })`.
 
 ### Индексы `CharModel`
 
@@ -80,7 +80,7 @@ arena.characters[id] = CharacterService
 | `hasCharacter(query)` | `exists` | Добавляет `deleted: false, active: true` |
 | `createCharacter(obj)` | `create` + деактивация остальных | Убирает старый лимит «1 на owner» |
 | `updateCharacter(id, query)` | `findByIdAndUpdate` | |
-| `claimContractReward(id, idx, goal)` | `findOneAndUpdate` | Условная пометка `claimed: true` (защита от дюпа награды) |
+| `claimContractReward(id, idx, goal, reward)` | `findOneAndUpdate` | Условная пометка `claimed: true` + атомарное начисление награды `$inc` (защита от дюпа награды) |
 | `removeCharacter(id)` | `findOneAndUpdate({ deleted: true })` | Soft-delete |
 | `deactivateOtherCharacters(owner, excludeId)` | `updateMany` | Явный `new Types.ObjectId(excludeId)` |
 | `activateCharacter(id)` | `findByIdAndUpdate` | |
