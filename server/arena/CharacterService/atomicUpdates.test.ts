@@ -1,12 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
-import { CharacterClass, ContractTier, ContractType, ItemComponent } from '@fwo/shared';
+import {
+  CharacterClass,
+  ContractTier,
+  ContractType,
+  DEFAULT_NOTIFICATION_SETTINGS,
+  ItemComponent,
+} from '@fwo/shared';
 import { Types } from 'mongoose';
+import * as characterApi from '@/api/character';
 import arena from '@/arena';
 import { AchievementService } from '@/arena/AchievementService/AchievementService';
 import { CharModel } from '@/models/character';
 import { applyCharacterUpdate } from '@/utils/applyCharacterUpdate';
 import TestUtils from '@/utils/testUtils';
-import type { CharacterService } from './CharacterService';
+import { CharacterService } from './CharacterService';
 
 type PersistCall = [query: any, options: any];
 
@@ -18,6 +25,19 @@ function capturePersistence(character: CharacterService): PersistCall[] {
     return character.charObj;
   });
   return calls;
+}
+
+async function loadCharacterWithStoredSettings(settings: Record<string, unknown>) {
+  const charDoc = await TestUtils.createCharacter({ prof: CharacterClass.Warrior });
+  const id = charDoc.id;
+  const stored = charDoc.toObject({ minimize: false }) as Record<string, any>;
+  stored.id = id;
+  stored.notificationSettings = settings;
+
+  TestUtils.resetCharacterCache();
+  spyOn(characterApi, 'findCharacter').mockResolvedValue(stored as any);
+
+  return CharacterService.getCharacterById(id);
 }
 
 describe('atomic character updates', () => {
@@ -409,6 +429,63 @@ describe('atomic character updates', () => {
         dailyRewards: false,
         levelUp: false,
       });
+    });
+
+    it('fills default notification settings for legacy characters with partial stored settings', async () => {
+      const character = await loadCharacterWithStoredSettings({ gameEnd: true });
+
+      const expected = { ...DEFAULT_NOTIFICATION_SETTINGS, gameEnd: true };
+      expect(character.charObj.notificationSettings).toEqual(expected);
+      expect(character.toObject().notificationSettings).toEqual(expected);
+    });
+
+    it('setNotificationSettings keeps defaults for legacy partial characters and writes dotted keys', async () => {
+      const character = await loadCharacterWithStoredSettings({ gameEnd: true });
+      const calls = capturePersistence(character);
+
+      await character.setNotificationSettings({ gameEnd: true });
+
+      expect(calls).toHaveLength(1);
+      expect(calls[0][0]).toEqual({ $set: { 'notificationSettings.gameEnd': true } });
+      expect(character.charObj.notificationSettings).toEqual({
+        ...DEFAULT_NOTIFICATION_SETTINGS,
+        gameEnd: true,
+      });
+    });
+
+    it('syncFromDocument fills defaults for partial notificationSettings', async () => {
+      const charDoc = await TestUtils.createCharacter({ prof: CharacterClass.Warrior });
+      const character = arena.characters[charDoc.id];
+
+      (character as any).syncFromDocument({
+        notificationSettings: {
+          gameStart: false,
+          gameEnd: true,
+          afkWarning: undefined,
+        },
+      });
+
+      expect(character.charObj.notificationSettings).toEqual({
+        ...DEFAULT_NOTIFICATION_SETTINGS,
+        gameStart: false,
+        gameEnd: true,
+      });
+    });
+
+    it('NotificationService uses default notification settings for partial character settings', async () => {
+      const charDoc = await TestUtils.createCharacter({ prof: CharacterClass.Warrior });
+      const character = arena.characters[charDoc.id];
+      character.charObj.notificationSettings = { afkWarning: true } as any;
+
+      process.env.BOT_TOKEN ??= 'test';
+      const { NotificationService } = await import('@/services/NotificationService');
+      const shouldSend = (NotificationService as any).shouldSendNotification.bind(
+        NotificationService,
+      );
+
+      expect(shouldSend(character, 'gameStart')).toBe(true);
+      expect(shouldSend(character, 'gameEnd')).toBe(false);
+      expect(shouldSend(character, 'afkWarning')).toBe(true);
     });
 
     it('setNotificationSettings skips persistUpdate when nothing is provided', async () => {

@@ -1,4 +1,4 @@
-import type { NotificationType } from '@fwo/shared';
+import { DEFAULT_NOTIFICATION_SETTINGS, type NotificationType } from '@fwo/shared';
 import { InlineKeyboard } from 'grammy';
 import type { CharacterService } from '@/arena/CharacterService';
 import { bot } from '@/bot';
@@ -24,11 +24,10 @@ export class NotificationService {
     character: CharacterService,
     notificationType: NotificationType,
   ): boolean {
-    const settings = character.charObj.notificationSettings;
-
-    if (!settings) {
-      return false;
-    }
+    const settings = {
+      ...DEFAULT_NOTIFICATION_SETTINGS,
+      ...character.charObj.notificationSettings,
+    };
 
     return settings[notificationType] ?? false;
   }

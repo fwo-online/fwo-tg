@@ -3,6 +3,7 @@ import {
   type Character,
   type CharacterClass,
   type CharacterPublic,
+  DEFAULT_NOTIFICATION_SETTINGS,
   type ItemComponent,
   ItemWear,
   MAGIC_BRANCHES,
@@ -67,6 +68,9 @@ export class CharacterService {
     this.performance = new CharacterPerformance(this);
     this.quests = new CharacterQuests(this);
     this.charObj = charObj;
+    this.charObj.notificationSettings = normalizeNotificationSettings(
+      this.charObj.notificationSettings,
+    );
     this.mm = {};
     this.isBot = isBot;
   }
@@ -578,7 +582,8 @@ export class CharacterService {
       if (!(key in sourceObj)) {
         continue;
       }
-      char[key] = cloneValue(sourceObj[key]);
+      const value = cloneValue(sourceObj[key]);
+      char[key] = key === 'notificationSettings' ? normalizeNotificationSettings(value) : value;
     }
 
     if ('penalty' in sourceObj) {
@@ -757,4 +762,18 @@ function cloneValue<T>(value: T): T {
   } catch {
     return value;
   }
+}
+
+function normalizeNotificationSettings(
+  settings: unknown,
+): NonNullable<Char['notificationSettings']> {
+  const normalized: Record<string, unknown> = { ...DEFAULT_NOTIFICATION_SETTINGS };
+  if (settings && typeof settings === 'object') {
+    for (const [key, value] of Object.entries(settings)) {
+      if (value !== undefined) {
+        normalized[key] = value;
+      }
+    }
+  }
+  return normalized as NonNullable<Char['notificationSettings']>;
 }
