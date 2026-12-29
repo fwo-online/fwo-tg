@@ -55,6 +55,7 @@ export class MarketItemService {
           // возвращаем кэш инвентаря и экипировки к снимку, чтобы не применить изменения дважды.
           character.charObj.items = [...itemsSnapshot];
           character.charObj.equipment = new Map(equipmentSnapshot);
+          character.inventory.updateHarkFromItems();
           await character.inventory.removeItem(itemID, session);
           const [marketItem] = await MarketItemModel.create(
             [{ seller: character.id, item, price }],
@@ -68,6 +69,10 @@ export class MarketItemService {
         // Транзакция откатила изменения в БД — синхронизируем кэш со снимком.
         character.charObj.items = [...itemsSnapshot];
         character.charObj.equipment = new Map(equipmentSnapshot);
+        character.inventory.updateHarkFromItems();
+        if (e instanceof ValidationError) {
+          throw e;
+        }
         console.error(e);
         throw new ValidationError('Не удалось создать лот');
       }
@@ -98,6 +103,7 @@ export class MarketItemService {
           // возвращаем кэш инвентаря и экипировки к снимку, чтобы не применить изменения дважды.
           character.charObj.items = [...itemsSnapshot];
           character.charObj.equipment = new Map(equipmentSnapshot);
+          character.inventory.updateHarkFromItems();
           const deleted = await MarketItemModel.findOneAndDelete(
             { _id: marketItem._id, sold: false },
             { session },
@@ -111,6 +117,7 @@ export class MarketItemService {
         // Транзакция откатила изменения в БД — синхронизируем кэш со снимком.
         character.charObj.items = [...itemsSnapshot];
         character.charObj.equipment = new Map(equipmentSnapshot);
+        character.inventory.updateHarkFromItems();
         if (e instanceof ValidationError) {
           throw e;
         }
@@ -152,6 +159,7 @@ export class MarketItemService {
           // возвращаем кэш персонажей к снимкам, чтобы не применить изменения дважды.
           character.resources.restore(buyerResources);
           character.charObj.items = [...buyerItems];
+          character.inventory.updateHarkFromItems();
           seller.resources.restore(sellerResources);
 
           const result = await MarketItemModel.updateOne(
@@ -171,6 +179,7 @@ export class MarketItemService {
         // Транзакция откатила изменения в БД — синхронизируем кэш со снимками.
         character.resources.restore(buyerResources);
         character.charObj.items = [...buyerItems];
+        character.inventory.updateHarkFromItems();
         seller.resources.restore(sellerResources);
 
         if (e instanceof ValidationError) {

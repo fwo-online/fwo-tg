@@ -217,7 +217,8 @@ export class CharacterService {
     await this.persistUpdate({ $set: { penalty } }, { session });
   }
 
-  private buildPenalty(reason: string, minutes: number) {
+  /** Собирает обновлённый список активных штрафов для атомарного `$set` */
+  buildPenalty(reason: string, minutes: number) {
     const date = new Date();
     date.setHours(date.getHours(), date.getMinutes() + minutes);
 
@@ -225,10 +226,12 @@ export class CharacterService {
     // Mongoose subdocuments содержат служебное поле `_id`, которое после
     // structuredClone превращается в обычный объект и ломает cast при сохранении.
     // Собираем только plain-поля, которые принимает схема.
-    const existing = (this.charObj.penalty ?? []).map(({ reason: entryReason, date: entryDate }) => ({
-      reason: entryReason,
-      date: new Date(entryDate),
-    }));
+    const existing = (this.charObj.penalty ?? []).map(
+      ({ reason: entryReason, date: entryDate }) => ({
+        reason: entryReason,
+        date: new Date(entryDate),
+      }),
+    );
     const index = existing.findIndex((p) => p.reason === reason);
 
     if (index === -1) {
@@ -661,7 +664,7 @@ export class CharacterService {
           currentComponents.set(key, value);
         }
       } else {
-        this.charObj.components = Object.fromEntries(entries) as unknown as Char['components'];
+        this.charObj.components = new Map(entries) as unknown as Char['components'];
       }
     }
   }

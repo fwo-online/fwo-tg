@@ -59,7 +59,7 @@ describe('MarketItemService.createMarketItem', () => {
       { session },
     );
     const removeCall = persistSpy.mock.calls.find(([query]: any[]) => query?.$pull);
-    expect(removeCall?.[1]).toEqual({ session });
+    expect(removeCall?.[1]).toEqual({ session, filter: { items: itemID } as any });
     expect(character.inventory.items).toHaveLength(0);
     expect(result).toEqual(createdObject as any);
   });
@@ -104,6 +104,49 @@ describe('MarketItemService.createMarketItem', () => {
     expect(character.inventory.equipment.get(ItemWear.MainHand)?._id.equals(equippedItem._id)).toBe(
       true,
     );
+  });
+
+  it('пересчитывает характеристики экипировки после отката транзакции', async () => {
+    const char = await TestUtils.createCharacter({
+      weapon: { attributes: { str: 5, dex: 0, int: 0, wis: 0, con: 0 } },
+    });
+    const character = await CharacterService.getCharacterById(char.id);
+    const equippedItem = character.inventory.items[0];
+    expect(character.inventory.attributes.str).toBe(5);
+    const loot = createLoot();
+    await character.inventory.addItem(loot as any);
+
+    mockTransaction();
+    spyOn(MarketItemModel, 'create').mockImplementation(async () => {
+      character.charObj.equipment.clear();
+      character.inventory.updateHarkFromItems();
+      throw new Error('db down');
+    });
+    spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(
+      MarketItemService.createMarketItem(character, loot._id.toString(), 1000),
+    ).rejects.toThrow('Не удалось создать лот');
+
+    expect(character.inventory.equipment.get(ItemWear.MainHand)?._id.equals(equippedItem._id)).toBe(
+      true,
+    );
+    expect(character.inventory.attributes.str).toBe(5);
+  });
+
+  it('пробрасывает ValidationError из транзакции и восстанавливает инвентарь', async () => {
+    const { character, itemID } = await setup();
+    const transactionSpy = mockTransaction();
+    spyOn(character, 'persistUpdate').mockResolvedValue(null);
+    spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(MarketItemService.createMarketItem(character, itemID, 1000)).rejects.toThrow(
+      'Предмет не найден',
+    );
+
+    expect(transactionSpy).toHaveBeenCalledTimes(1);
+    expect(character.inventory.items).toHaveLength(1);
+    expect(character.inventory.items[0].id).toBe(itemID);
   });
 });
 
@@ -160,10 +203,13 @@ describe('MarketItemService.removeMarketItem', () => {
     expect(character.inventory.items).toHaveLength(0);
   });
 
-  it('восстанавливает инвентарь и экипировку при ошибке транзакции', async () => {
-    const char = await TestUtils.createCharacter({ weapon: {} });
+  it('восстанавливает инвентарь, экипировку и характеристики при ошибке транзакции', async () => {
+    const char = await TestUtils.createCharacter({
+      weapon: { attributes: { str: 5, dex: 0, int: 0, wis: 0, con: 0 } },
+    });
     const character = await CharacterService.getCharacterById(char.id);
     const equippedItem = character.inventory.items[0];
+    expect(character.inventory.attributes.str).toBe(5);
     const loot = createLoot();
     const marketItem = {
       _id: new Types.ObjectId(),
@@ -178,6 +224,7 @@ describe('MarketItemService.removeMarketItem', () => {
     spyOn(MarketItemModel, 'findOneAndDelete').mockImplementation((async () => {
       character.charObj.items = [];
       character.charObj.equipment.clear();
+      character.inventory.updateHarkFromItems();
       throw new Error('db down');
     }) as never);
     spyOn(console, 'error').mockImplementation(() => {});
@@ -193,5 +240,6 @@ describe('MarketItemService.removeMarketItem', () => {
     expect(character.inventory.equipment.get(ItemWear.MainHand)?._id.equals(equippedItem._id)).toBe(
       true,
     );
+    expect(character.inventory.attributes.str).toBe(5);
   });
 });

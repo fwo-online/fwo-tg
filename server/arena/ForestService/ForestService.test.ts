@@ -7,19 +7,12 @@ import {
   getForestRewardMultiplier,
   ItemComponent,
 } from '@fwo/shared';
-import mongoose from 'mongoose';
-import type { ClientSession } from 'mongoose';
 import arena from '@/arena';
 import { expToLevel } from '@/arena/CharacterService/utils/calculateLvl';
 import type GameService from '@/arena/GameService';
 import { ForestRewardService } from '@/arena/RewardService';
 import TestUtils from '@/utils/testUtils';
 import { ForestService } from './ForestService';
-
-const session = {} as any;
-
-const mockTransaction = () =>
-  spyOn(mongoose.connection, 'transaction').mockImplementation(async (fn: any) => fn(session));
 
 describe('ForestService', () => {
   beforeEach(() => {
@@ -167,59 +160,118 @@ describe('ForestService', () => {
       expect(forestService.escaping).toBe(true);
     });
 
-    it('should block forest on death', async () => {
+    it('should block forest on death with penalty in the atomic update', async () => {
       const { forestService, character } = await TestUtils.createForest();
-      mockTransaction();
+      const persistSpy = TestUtils.mockPersistence(character);
 
       await forestService.endForest('death');
 
+      const endForestCalls = persistSpy.mock.calls.filter(
+        ([query]: any[]) => query.$set?.lastForest !== undefined,
+      );
+      expect(endForestCalls).toHaveLength(1);
+      const [query] = endForestCalls[0] as any[];
+      expect(query.$set.penalty).toBeArray();
+      expect(query.$set.penalty).toHaveLength(1);
+      expect(query.$set.penalty[0].reason).toBe('forest_death');
       expect(character.forestID).toBe('');
       expect(character.getPenaltyDate('forest_death')).toBeDate();
     });
 
-    it('should perform character writes inside transaction and emit end after commit', async () => {
-      const { forestService, character } = await TestUtils.createForest();
-      let transactionActive = false;
-      const transactionSpy = spyOn(mongoose.connection, 'transaction').mockImplementation(
-        async (fn: any) => {
-          transactionActive = true;
-          try {
-            return await fn(session);
-          } finally {
-            transactionActive = false;
-          }
-        },
-      );
+    it('should persist character changes in one atomic update and emit end after persistence', async () => {
+      const { forestService, character } = await TestUtils.createForest({
+        contracts: [
+          {
+            type: ContractType.ForestLocations,
+            tier: ContractTier.EASY,
+            goal: 5,
+            progress: 1,
+            claimed: false,
+            gold: 100,
+            exp: 100,
+            components: {},
+          },
+        ],
+      });
+      forestService.forest.events.push({
+        type: ForestEventType.Wolf,
+        resolved: true,
+        escaping: false,
+        createdAt: new Date(),
+        expiresAt: new Date(),
+      });
+      forestService.player.stats.collect.exp = 100;
+      forestService.player.stats.addGold(120);
+      forestService.player.stats.addComponent(ItemComponent.Wood, 2);
+      character.charObj.vigor = { energy: 50, lastResetDate: new Date() };
+      (forestService as unknown as { battleRounds: number }).battleRounds = 3;
+      const initialGold = character.resources.gold;
+      const initialExp = character.resources.exp;
+
       const persistSpy = TestUtils.mockPersistence(character);
       const basePersist = persistSpy.getMockImplementation();
-      const writesInsideTransaction: boolean[] = [];
-      persistSpy.mockImplementation(async (query: any, options?: any) => {
-        writesInsideTransaction.push(transactionActive);
+      let resolvePersist!: () => void;
+      let markPersistStarted!: () => void;
+      const persistStarted = new Promise<void>((resolve) => {
+        markPersistStarted = resolve;
+      });
+      persistSpy.mockImplementationOnce(async (query: any, options?: any) => {
+        markPersistStarted();
+        await new Promise<void>((resolve) => {
+          resolvePersist = resolve;
+        });
         return (await basePersist?.(query, options)) ?? null;
       });
-      let endDuringTransaction: boolean | undefined;
-      const endListener = mock(() => {
-        endDuringTransaction = transactionActive;
-      });
+
+      const endListener = mock();
       forestService.once('end', endListener);
       const staticEndListener = mock();
       ForestService.emitter.once('end', staticEndListener);
 
-      await forestService.endForest('death');
+      try {
+        const endPromise = forestService.endForest('exit');
+        await persistStarted;
 
-      expect(transactionSpy).toHaveBeenCalledTimes(1);
-      expect(persistSpy).toHaveBeenCalled();
-      expect(writesInsideTransaction.length).toBeGreaterThan(0);
-      expect(writesInsideTransaction.every(Boolean)).toBe(true);
-      for (const call of persistSpy.mock.calls as any[]) {
-        expect(call[1]).toEqual({ session });
+        // Persistence is in flight: end events must not be emitted yet
+        expect(endListener).not.toHaveBeenCalled();
+        expect(staticEndListener).not.toHaveBeenCalled();
+
+        resolvePersist();
+        await endPromise;
+      } finally {
+        ForestService.emitter.off('end', staticEndListener);
       }
+
+      const endForestCalls = persistSpy.mock.calls.filter(
+        ([query]: any[]) => query.$set?.lastForest !== undefined,
+      );
+      expect(endForestCalls).toHaveLength(1);
+      const [query] = endForestCalls[0] as any[];
+      expect(query.$set.lastForest).toBeInstanceOf(Date);
+      expect(query.$set.vigor.energy).toBe(47);
+      expect(query.$set).not.toHaveProperty('penalty');
+      expect(query.$set['contracts.0.progress']).toBe(2);
+      expect(query.$inc).toEqual({
+        gold: 120,
+        exp: 100,
+        bonus: 1,
+        'components.wood': 2,
+      });
+
+      // Cache reflects the single persisted update
+      expect(character.forestID).toBe('');
+      expect(character.resources.gold).toBe(initialGold + 120);
+      expect(character.resources.exp).toBe(initialExp + 100);
+      expect(character.resources.bonus).toBe(1);
+      expect(character.resources.components.get(ItemComponent.Wood)).toBe(2);
+      expect(character.resources.vigor.energy).toBe(47);
+      expect(character.charObj.lastForest).toBeInstanceOf(Date);
+      expect(character.charObj.contracts[0].progress).toBe(2);
       expect(endListener).toHaveBeenCalledTimes(1);
       expect(staticEndListener).toHaveBeenCalledTimes(1);
-      expect(endDuringTransaction).toBe(false);
     });
 
-    it('should restore character cache and not emit end when transaction fails', async () => {
+    it('should keep cache untouched, remove listeners and not emit end when persistUpdate fails', async () => {
       const { forestService, character, forest } = await TestUtils.createForest({
         contracts: [
           {
@@ -241,17 +293,10 @@ describe('ForestService', () => {
         createdAt: new Date(),
         expiresAt: new Date(),
       });
-      TestUtils.mockPersistence(character);
       forestService.player.stats.collect.exp = 100;
+      const persistSpy = TestUtils.mockPersistence(character);
+      persistSpy.mockRejectedValueOnce(new Error('character persist failed'));
 
-      const transactionSpy = mockTransaction();
-      const baseUpdate = character.quests.updateForestContractProgress.bind(character.quests);
-      spyOn(character.quests, 'updateForestContractProgress').mockImplementation(
-        async (resolvedCount: number, txSession?: ClientSession) => {
-          await baseUpdate(resolvedCount, txSession);
-          throw new Error('contracts failed');
-        },
-      );
       const endListener = mock();
       forestService.once('end', endListener);
       const staticEndListener = mock();
@@ -261,10 +306,13 @@ describe('ForestService', () => {
       const bonusBefore = character.resources.bonus;
       const contractsBefore = character.charObj.contracts.map((p) => p.progress);
 
-      await expect(forestService.endForest('death')).rejects.toThrow('contracts failed');
+      await expect(forestService.endForest('death')).rejects.toThrow('character persist failed');
       ForestService.emitter.off('end', staticEndListener);
 
-      expect(transactionSpy).toHaveBeenCalledTimes(1);
+      expect(persistSpy).toHaveBeenCalledTimes(1);
+      const [query] = persistSpy.mock.calls[0] as any[];
+      expect(query.$set.penalty).toHaveLength(1);
+      expect(query.$set['contracts.0.progress']).toBe(2);
       expect(character.charObj.penalty).toEqual([]);
       expect(character.getPenaltyDate('forest_death')).toBe(false);
       expect(character.charObj.lastForest).toBeNull();
@@ -273,6 +321,7 @@ describe('ForestService', () => {
       expect(character.charObj.contracts.map((p) => p.progress)).toEqual(contractsBefore);
       expect(endListener).not.toHaveBeenCalled();
       expect(staticEndListener).not.toHaveBeenCalled();
+      expect(forestService.listenerCount('end')).toBe(0);
     });
   });
 
@@ -408,7 +457,6 @@ describe('ForestService', () => {
 
     it('should not award exp on exit with zero exp and zero vigor', async () => {
       const { forestService, character } = await TestUtils.createForest();
-      mockTransaction();
       character.charObj.vigor = { energy: 0, lastResetDate: new Date() };
       const initialExp = character.resources.exp;
 
@@ -419,10 +467,9 @@ describe('ForestService', () => {
 
     it('should defer battle saving and apply vigor and level multiplier in endForest', async () => {
       const { forestService, character } = await TestUtils.createForest({ exp: expToLevel(5) });
-      mockTransaction();
       character.charObj.vigor = { energy: 100, lastResetDate: new Date() };
       const initialExp = character.resources.exp;
-      const addResourcesSpy = spyOn(character.resources, 'addResources');
+      const persistSpy = TestUtils.mockPersistence(character);
 
       const mockGame = {
         history: { roundsCount: 4 },
@@ -435,14 +482,14 @@ describe('ForestService', () => {
       const rewardService = new ForestRewardService(mockGame);
       const levelUpMap = await rewardService.saveRewards();
       expect(levelUpMap.size).toBe(0);
-      expect(addResourcesSpy).not.toHaveBeenCalled();
+      expect(persistSpy).not.toHaveBeenCalled();
 
       await forestService.handleBattleEnd(mockGame, {});
       forestService.player.stats.collect.exp = 100;
 
       await forestService.endForest('exit');
 
-      expect(addResourcesSpy).toHaveBeenCalledTimes(1);
+      expect(persistSpy).toHaveBeenCalledTimes(1);
       expect(character.resources.vigor.energy).toBe(96);
       // 100 * 2 (vigor > 75) * 0.6 (lvl 5) = 120
       expect(character.resources.exp).toBe(initialExp + 120);
@@ -450,7 +497,6 @@ describe('ForestService', () => {
 
     it('should still deduct vigor and release character when forest.save rejects', async () => {
       const { forestService, character, forest } = await TestUtils.createForest();
-      mockTransaction();
       character.charObj.vigor = { energy: 80, lastResetDate: new Date() };
 
       const mockGame = {
@@ -472,7 +518,6 @@ describe('ForestService', () => {
 
     it('should deduct vigor and save resources only once on concurrent endForest calls', async () => {
       const { forestService, character, forest } = await TestUtils.createForest();
-      mockTransaction();
       character.charObj.vigor = { energy: 80, lastResetDate: new Date() };
 
       const mockGame = {
@@ -492,14 +537,14 @@ describe('ForestService', () => {
             resolveSave = resolve;
           }),
       );
-      const addResourcesSpy = spyOn(character.resources, 'addResources');
+      const persistSpy = TestUtils.mockPersistence(character);
 
       const firstEnd = forestService.endForest('exit');
       const secondEnd = forestService.endForest('exit');
       resolveSave(forest);
       await Promise.all([firstEnd, secondEnd]);
 
-      expect(addResourcesSpy).toHaveBeenCalledTimes(1);
+      expect(persistSpy).toHaveBeenCalledTimes(1);
       expect(character.resources.vigor.energy).toBe(76);
     });
   });

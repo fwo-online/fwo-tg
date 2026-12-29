@@ -117,6 +117,43 @@ export class CharacterQuests {
     });
   }
 
+  /**
+   * Собирает `$set`-поля прогресса лесных контрактов без записи в БД.
+   * `level` позволяет учесть опыт, начисленный в том же атомарном апдейте.
+   */
+  buildForestContractProgressUpdate(
+    resolvedCount: number,
+    level = this.character.lvl,
+  ): Record<string, number> | undefined {
+    if (!resolvedCount || !this.contracts?.length) {
+      return;
+    }
+
+    const forestPhase = ContractService.getForestPhase(level);
+    const fields: Record<string, number> = {};
+
+    this.contracts.forEach((contract, idx) => {
+      if (contract.claimed) {
+        return;
+      }
+      if (contract.type !== ContractType.ForestLocations) return;
+
+      const contractPhase = ContractService.getForestPhase(level);
+      if (contractPhase !== forestPhase) return;
+
+      const newProgress = Math.min(contract.progress + resolvedCount, contract.goal);
+      if (newProgress !== contract.progress) {
+        fields[`contracts.${idx}.progress`] = newProgress;
+      }
+    });
+
+    if (!Object.keys(fields).length) {
+      return;
+    }
+
+    return fields;
+  }
+
   /** Обновить прогресс лесных контрактов (вызывается при окончании леса) */
   async updateForestContractProgress(resolvedCount: number, session?: ClientSession) {
     if (!resolvedCount) {
@@ -124,29 +161,9 @@ export class CharacterQuests {
     }
 
     await withCharacterLock(this.character.id, async () => {
-      if (!this.contracts?.length) {
-        return;
-      }
+      const fields = this.buildForestContractProgressUpdate(resolvedCount);
 
-      const forestPhase = ContractService.getForestPhase(this.character.lvl);
-      const fields: Record<string, number> = {};
-
-      this.contracts.forEach((contract, idx) => {
-        if (contract.claimed) {
-          return;
-        }
-        if (contract.type !== ContractType.ForestLocations) return;
-
-        const contractPhase = ContractService.getForestPhase(this.character.lvl);
-        if (contractPhase !== forestPhase) return;
-
-        const newProgress = Math.min(contract.progress + resolvedCount, contract.goal);
-        if (newProgress !== contract.progress) {
-          fields[`contracts.${idx}.progress`] = newProgress;
-        }
-      });
-
-      if (Object.keys(fields).length) {
+      if (fields) {
         await this.character.persistUpdate({ $set: fields } as UpdateQuery<Char>, { session });
       }
     });

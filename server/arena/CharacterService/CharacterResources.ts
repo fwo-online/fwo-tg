@@ -208,82 +208,90 @@ export class CharacterResources {
     }
   }
 
-  async addResources(
-    { components, gold, exp, free, bonus, vigor }: Partial<Resources>,
-    session?: ClientSession,
-  ) {
+  /**
+   * Собирает `$inc`/`$set` для начисления ресурсов без записи в БД.
+   * Используется как в `addResources`, так и в составных атомарных апдейтах
+   * (например, завершение леса).
+   */
+  buildAddResourcesUpdate({ components, gold, exp, free, bonus, vigor }: Partial<Resources>) {
+    let levelUpInfo:
+      | { leveledUp: boolean; oldLvl: number; newLvl: number; freeAdded: number }
+      | undefined;
+
+    const inc: Record<string, number> = {};
+    let set: Record<string, unknown> | undefined;
+
+    if (gold) {
+      inc.gold = gold;
+    }
+
+    let freeAdded = 0;
+    let bonusFromExp = 0;
+    if (exp) {
+      const oldLvl = this.character.lvl;
+      const newLvl = calculateLvl(this.charObj.exp + exp);
+      const lvlDifference = newLvl - oldLvl;
+      freeAdded = lvlDifference > 0 ? Math.round(lvlDifference) * 10 : 0;
+      bonusFromExp = Math.round(exp / 100);
+
+      levelUpInfo = {
+        leveledUp: lvlDifference > 0,
+        oldLvl,
+        newLvl,
+        freeAdded,
+      };
+
+      inc.exp = exp;
+    }
+
+    const bonusDelta = (bonus ?? 0) + bonusFromExp;
+    if (bonusDelta) {
+      inc.bonus = bonusDelta;
+    }
+
+    const freeDelta = (free ?? 0) + freeAdded;
+    if (freeDelta) {
+      inc.free = freeDelta;
+    }
+
+    if (components) {
+      entries(CharacterResources.normalizeComponents(components)).forEach(([key, value]) => {
+        if (value) {
+          inc[`components.${key}`] = value;
+        }
+      });
+    }
+
+    if (vigor) {
+      const now = new Date();
+      const last = this.charObj.vigor?.lastResetDate
+        ? new Date(this.charObj.vigor.lastResetDate)
+        : undefined;
+      const isSameDay =
+        !!this.charObj.vigor &&
+        !!last &&
+        last.getUTCFullYear() === now.getUTCFullYear() &&
+        last.getUTCMonth() === now.getUTCMonth() &&
+        last.getUTCDate() === now.getUTCDate();
+      const baseEnergy = isSameDay && this.charObj.vigor ? this.charObj.vigor.energy : 100;
+      const newEnergy = Math.max(0, baseEnergy + vigor);
+      set = { vigor: { energy: newEnergy, lastResetDate: now } };
+    }
+
+    const query: { $inc?: Record<string, number>; $set?: Record<string, unknown> } = {};
+    if (Object.keys(inc).length) {
+      query.$inc = inc;
+    }
+    if (set) {
+      query.$set = set;
+    }
+
+    return { query, levelUpInfo };
+  }
+
+  async addResources(params: Partial<Resources>, session?: ClientSession) {
     return withCharacterLock(this.character.id, async () => {
-      let levelUpInfo:
-        | { leveledUp: boolean; oldLvl: number; newLvl: number; freeAdded: number }
-        | undefined;
-
-      const inc: Record<string, number> = {};
-      let set: Record<string, unknown> | undefined;
-
-      if (gold) {
-        inc.gold = gold;
-      }
-
-      let freeAdded = 0;
-      let bonusFromExp = 0;
-      if (exp) {
-        const oldLvl = this.character.lvl;
-        const newLvl = calculateLvl(this.charObj.exp + exp);
-        const lvlDifference = newLvl - oldLvl;
-        freeAdded = lvlDifference > 0 ? Math.round(lvlDifference) * 10 : 0;
-        bonusFromExp = Math.round(exp / 100);
-
-        levelUpInfo = {
-          leveledUp: lvlDifference > 0,
-          oldLvl,
-          newLvl,
-          freeAdded,
-        };
-
-        inc.exp = exp;
-      }
-
-      const bonusDelta = (bonus ?? 0) + bonusFromExp;
-      if (bonusDelta) {
-        inc.bonus = bonusDelta;
-      }
-
-      const freeDelta = (free ?? 0) + freeAdded;
-      if (freeDelta) {
-        inc.free = freeDelta;
-      }
-
-      if (components) {
-        entries(CharacterResources.normalizeComponents(components)).forEach(([key, value]) => {
-          if (value) {
-            inc[`components.${key}`] = value;
-          }
-        });
-      }
-
-      if (vigor) {
-        const now = new Date();
-        const last = this.charObj.vigor?.lastResetDate
-          ? new Date(this.charObj.vigor.lastResetDate)
-          : undefined;
-        const isSameDay =
-          !!this.charObj.vigor &&
-          !!last &&
-          last.getUTCFullYear() === now.getUTCFullYear() &&
-          last.getUTCMonth() === now.getUTCMonth() &&
-          last.getUTCDate() === now.getUTCDate();
-        const baseEnergy = isSameDay && this.charObj.vigor ? this.charObj.vigor.energy : 100;
-        const newEnergy = Math.max(0, baseEnergy + vigor);
-        set = { vigor: { energy: newEnergy, lastResetDate: now } };
-      }
-
-      const query: Record<string, unknown> = {};
-      if (Object.keys(inc).length) {
-        query.$inc = inc;
-      }
-      if (set) {
-        query.$set = set;
-      }
+      const { query, levelUpInfo } = this.buildAddResourcesUpdate(params);
 
       if (!query.$inc && !query.$set) {
         return levelUpInfo;

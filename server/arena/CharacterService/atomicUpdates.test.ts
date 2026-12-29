@@ -12,6 +12,7 @@ import arena from '@/arena';
 import { AchievementService } from '@/arena/AchievementService/AchievementService';
 import { CharModel } from '@/models/character';
 import { applyCharacterUpdate } from '@/utils/applyCharacterUpdate';
+import { keyedLock } from '@/utils/keyedLock';
 import TestUtils from '@/utils/testUtils';
 import { CharacterService } from './CharacterService';
 
@@ -453,6 +454,26 @@ describe('atomic character updates', () => {
       });
     });
 
+    it('syncFromDocument stores components fallback as Map for toObject and validateResources', async () => {
+      const charDoc = await TestUtils.createCharacter({ prof: CharacterClass.Warrior });
+      const character = arena.characters[charDoc.id];
+      (character.charObj as any).components = {};
+
+      (character as any).syncFromDocument({
+        components: { [ItemComponent.Wood]: 3 },
+      });
+
+      expect(character.charObj.components).toBeInstanceOf(Map);
+      expect(character.charObj.components.get(ItemComponent.Wood)).toBe(3);
+      expect(character.toObject().components[ItemComponent.Wood]).toBe(3);
+      expect(() =>
+        character.resources.validateResources({ components: { [ItemComponent.Wood]: 4 } }),
+      ).toThrow('Недостаточно компонентов');
+      expect(() =>
+        character.resources.validateResources({ components: { [ItemComponent.Wood]: 3 } }),
+      ).not.toThrow();
+    });
+
     it('syncFromDocument fills defaults for partial notificationSettings', async () => {
       const charDoc = await TestUtils.createCharacter({ prof: CharacterClass.Warrior });
       const character = arena.characters[charDoc.id];
@@ -532,8 +553,48 @@ describe('atomic character updates', () => {
 
       const removed = await character.inventory.removeItem(item.id);
       expect(calls[3][0]).toEqual({ $pull: { items: item._id } });
+      expect(calls[3][1]).toEqual({
+        session: undefined,
+        filter: { items: item.id },
+      });
       expect(removed?._id.equals(item._id)).toBe(true);
       expect(character.inventory.items.some((i) => i._id.equals(item._id))).toBe(false);
+    });
+
+    it('removeItem is a guarded no-op when item is missing from storage', async () => {
+      const charDoc = await TestUtils.createCharacter({ prof: CharacterClass.Warrior });
+      const character = arena.characters[charDoc.id];
+      const item = await TestUtils.createItem({ wear: 'body' as any });
+      await character.inventory.addItem(item);
+      const persistSpy = spyOn(character, 'persistUpdate').mockResolvedValue(null);
+
+      await expect(character.inventory.removeItem(item.id)).rejects.toThrow('Предмет не найден');
+
+      expect(persistSpy).toHaveBeenCalledWith(
+        { $pull: { items: item._id } },
+        { session: undefined, filter: { items: item.id } },
+      );
+      expect(character.inventory.items.some((i) => i._id.equals(item._id))).toBe(true);
+    });
+
+    it('inventory mutations run under character lock', async () => {
+      const charDoc = await TestUtils.createCharacter({ prof: CharacterClass.Warrior });
+      const character = arena.characters[charDoc.id];
+      const item = await TestUtils.createItem({ wear: 'body' as any });
+      const lockSizes: number[] = [];
+      spyOn(character, 'persistUpdate').mockImplementation(async (query: any) => {
+        lockSizes.push(keyedLock.size);
+        applyCharacterUpdate(character.charObj, query, { skipRelations: true });
+        return character.charObj;
+      });
+
+      await character.inventory.addItem(item);
+      await character.inventory.equipItem(item.id);
+      await character.inventory.unEquipItem(item.id);
+      await character.inventory.removeItem(item.id);
+
+      expect(lockSizes).toHaveLength(4);
+      expect(lockSizes.every((size) => size > 0)).toBe(true);
     });
   });
 });

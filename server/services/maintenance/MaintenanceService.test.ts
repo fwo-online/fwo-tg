@@ -302,32 +302,37 @@ describe('MaintenanceService', () => {
     expect(battleForestB.forestService.evacuateAfterBattle).toBe(false);
   });
 
-  it('holds pendingWork during ForestService.endForest batchSave flush', async () => {
+  it('holds pendingWork while ForestService.endForest persists the character update', async () => {
     const { forestService, character } = await TestUtils.createForest();
-    const origBatchSave = character.batchSave.bind(character);
-    let resolveFlush!: () => void;
-    let sawPendingWorkInsideFlush = false;
+    const persistSpy = TestUtils.mockPersistence(character);
+    const basePersist = persistSpy.getMockImplementation();
+    let resolvePersist!: () => void;
+    let markPersistStarted!: () => void;
+    const persistStarted = new Promise<void>((resolve) => {
+      markPersistStarted = resolve;
+    });
 
-    spyOn(character, 'batchSave').mockImplementationOnce(async (fn) => {
-      const res = await origBatchSave(fn);
-      // At this point arena.forests[id] is deleted, but endForest is still awaiting batchSave
-      sawPendingWorkInsideFlush = maintenanceService.getSnapshot().rawCounts.pendingWork > 0;
+    persistSpy.mockImplementationOnce(async (query: any, options?: any) => {
+      markPersistStarted();
       await new Promise<void>((resolve) => {
-        resolveFlush = resolve;
+        resolvePersist = resolve;
       });
-      return res;
+      return (await basePersist?.(query, options)) ?? null;
     });
 
     maintenanceService.startDrain(321);
     const endPromise = forestService.endForest('exit');
-    await sleep(10);
+    await persistStarted;
 
+    // At this point arena.forests[id] is deleted, but endForest is still awaiting persistUpdate
     expect(arena.forests[forestService.id]).toBeUndefined();
-    expect(sawPendingWorkInsideFlush).toBe(true);
+    expect(maintenanceService.getSnapshot().rawCounts.pendingWork).toBeGreaterThan(0);
     expect(maintenanceService.getSnapshot().isEmpty).toBe(false);
+
+    await sleep(30);
     expect(maintenanceService.getState()).toBe('draining');
 
-    resolveFlush();
+    resolvePersist();
     await endPromise;
 
     expect(maintenanceService.getSnapshot().isEmpty).toBe(true);
