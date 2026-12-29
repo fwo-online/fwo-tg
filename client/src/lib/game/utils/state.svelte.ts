@@ -54,6 +54,7 @@ export function initGameState() {
   const character = getCharacterContext();
 
   const startGame = async () => {
+    resetGame();
     const res = await socket.emitWithAck('game:connected');
 
     if (!res.error) {
