@@ -132,6 +132,13 @@
         {/snippet}
       </Description.Item>
 
+      <Description.Item>
+        Здоровье
+        {#snippet after()}
+          {@render stat("base.hp")}
+        {/snippet}
+      </Description.Item>
+
       {#if isMage(character()) || isPriest(character())}
         <Description.Item>
           Мана
