@@ -21,6 +21,11 @@
   );
   --content-safe-left: max(var(--tg-viewport-content-safe-area-inset-left, 0px), var(--safe-left));
 
+  /*
+   * --app-height (динамическая высота видимой области) оставлена для справки/точечного
+   * использования; body использует --app-stable-height, чтобы layout не прыгал при
+   * открытии/закрытии панелей Telegram.
+   */
   --app-height: var(--tg-viewport-height, 100dvh);
   --app-stable-height: var(--tg-viewport-stable-height, 100dvh);
 
@@ -129,7 +134,7 @@
 }
 
 body {
-  height: var(--app-height);
+  height: var(--app-stable-height);
   padding: calc(var(--content-safe-top) + var(--fullscreen-extra-top)) var(--content-safe-right)
     calc(16px + var(--content-safe-bottom)) var(--content-safe-left);
   margin: 0;

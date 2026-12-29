@@ -135,3 +135,18 @@ GET    /character/list?ids=…   → публичные объекты по ID
 - `lobby:*` — вход/выход из лобби, старт/стоп поиска игры
 - `game:*` — действия в бою
 - `tower:*`, `forest:*` — аналогично
+
+## Режим обслуживания и Graceful Shutdown
+
+Файлы: `server/services/maintenance/MaintenanceService.ts`, `server/services/maintenance/index.ts`, `server/bot/maintenanceHandler.ts`, `server/fwo.ts`.
+
+- `MaintenanceService` управляет состояниями `running` → `draining` → `ready` (in-memory; после рестарта контейнера процесс всегда запускается в `running`).
+- `initMaintenance()` вызывается при старте сервера в `server/fwo.ts`, подписывается на `GameService.emitter`, `ForestService.emitter`, `TowerService.emitter` и подключает очистку PvP-сессий леса (`ForestEnemyPlayerHandler.clearAllSessions()`).
+- В режиме `draining` / `ready`:
+  - `MatchMakingService.validate()` отклоняет новые заявки до инкремента `playerAttempts`, `clearAllQueues()` очищает очереди без спама `'pull'` в игровой канал;
+  - `forest:enter` отклоняет новые походы;
+  - `ForestEnemyPlayerHandler.matchPlayers()` не создаёт новые PvP-встречи в лесу;
+  - активные бои, походы и башни доигрываются естественно, а асинхронные окна создания/сохранения защищены `maintenanceService.trackPendingWork(...)` (включая прямой запуск `practice`, `game.on('end')`, `ForestService.endForest()` и `TowerService.endTower()`) + settle-таймером `1500 ms`.
+- В Telegram администраторам и создателям основного канала (`BOT_CHAT_ID` из `BOT_CHATID`, проверка через `getChatMember`; не `ADMIN_IDS`/`DEPLOY_ADMIN_IDS`) строго в личке и fail-closed доступна команда `/maintenance [status|start|cancel]` и callback-кнопки `maint:*` с уведомлением при переходе в `ready` и опциональной безопасной эвакуацией леса (`evacuateForests()`).
+- `GET /health` возвращает `{ ok: true, state, active: { games, forests, towers } }`.
+- `server/fwo.ts` перехватывает `SIGTERM` / `SIGINT`, останавливая `bot.stop()`, `io.close()`, `httpServer.stop()`, ожидая активные записи в БД (`maintenanceService.waitForPendingWork(5000)`) и закрывая соединение `mongoose.disconnect()` с общим таймаутом 8s.

@@ -3,6 +3,7 @@ import type { GameType } from '@fwo/shared';
 import { difference, mapValues } from 'es-toolkit';
 import { every, forEach } from 'es-toolkit/compat';
 import ValidationError from '@/arena/errors/ValidationError';
+import { maintenanceService } from '@/services/maintenance/MaintenanceService';
 import {
   LadderQueue,
   PracticeQueue,
@@ -68,7 +69,7 @@ class MatchMaking extends EventEmitter<{
 
     if (item.queue === 'practice') {
       /** @todo убрать хак, когда игры будут в отдельных каналах */
-      return queue.start();
+      return maintenanceService.trackPendingWork(() => queue.start());
     }
 
     // Запускаем таймер на автоматический выход из очереди
@@ -80,6 +81,10 @@ class MatchMaking extends EventEmitter<{
   }
 
   validate(item: QueueItem) {
+    if (maintenanceService.isMaintenanceActive()) {
+      throw new ValidationError('Сервер готовится к обновлению. Новые бои временно закрыты.');
+    }
+
     forEach(this.allQueue, (queue) => {
       if (queue.items.some(({ id }) => id === item.id)) {
         throw new ValidationError('Ты уже стоишь в очереди');
@@ -140,29 +145,56 @@ class MatchMaking extends EventEmitter<{
    */
   stop(type: GameType) {
     if (this.timers[type]) {
-      clearInterval(this.timers[type]);
+      clearTimeout(this.timers[type]);
+      delete this.timers[type];
     }
+  }
+
+  /**
+   * Очищает все очереди поиска без рассылки событий 'pull' в общий канал
+   */
+  clearAllQueues(): number {
+    let removedCount = 0;
+
+    (Object.keys(this.allQueue) as GameType[]).forEach((type) => {
+      this.stop(type);
+      const queue = this.allQueue[type];
+      for (const item of queue.items) {
+        this.clearSearchTimeout(item.id);
+      }
+      removedCount += queue.items.length;
+      queue.items = [];
+    });
+
+    this.list();
+    return removedCount;
   }
 
   /**
    * Добавляем игроков в комнату
    */
   async start(type: GameType) {
+    if (maintenanceService.isMaintenanceActive()) {
+      return;
+    }
+
     const queue = this.allQueue[type];
     if (queue.checkStatus()) {
-      // Запоминаем игроков до старта
-      const playersBeforeStart = queue.items.map(({ id }) => id);
+      await maintenanceService.trackPendingWork(async () => {
+        // Запоминаем игроков до старта
+        const playersBeforeStart = queue.items.map(({ id }) => id);
 
-      await queue.start();
+        await queue.start();
 
-      // Находим игроков, которые начали игру (их больше нет в очереди)
-      const playersAfterStart = queue.items.map(({ id }) => id);
-      const playersStartedGame = difference(playersBeforeStart, playersAfterStart);
+        // Находим игроков, которые начали игру (их больше нет в очереди)
+        const playersAfterStart = queue.items.map(({ id }) => id);
+        const playersStartedGame = difference(playersBeforeStart, playersAfterStart);
 
-      // Очищаем таймеры для игроков, которые начали игру
-      playersStartedGame.forEach((id) => this.clearSearchTimeout(id));
+        // Очищаем таймеры для игроков, которые начали игру
+        playersStartedGame.forEach((id) => this.clearSearchTimeout(id));
 
-      this.list();
+        this.list();
+      });
     }
   }
 
@@ -180,6 +212,9 @@ class MatchMaking extends EventEmitter<{
    */
   main(type: GameType) {
     this.stop(type);
+    if (maintenanceService.isMaintenanceActive()) {
+      return;
+    }
     const queue = this.allQueue[type];
     /** @todo проверять только текущий тип очереди, когда башня будет в отдельных каналах  */
     if (every(this.allQueue, (queue) => queue.open) && queue.checkStatus()) {

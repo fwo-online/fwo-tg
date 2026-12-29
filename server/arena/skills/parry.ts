@@ -69,7 +69,9 @@ class Parry extends Skill {
       if (affect.value > 0) {
         this.calculateExp(context);
 
-        throw new CastError(this.getSuccessResult(context));
+        const result = this.getSuccessResult(context);
+        result.actionType = 'parry';
+        throw new CastError(result);
       }
     }
   }

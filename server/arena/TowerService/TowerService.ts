@@ -13,6 +13,7 @@ import { createTowerGame } from '@/helpers/gameHelper';
 import type { Char } from '@/models/character';
 import { ClanModel } from '@/models/clan';
 import { type Tower, TowerModel } from '@/models/tower';
+import { maintenanceService } from '@/services/maintenance/MaintenanceService';
 
 const timeout = 2 * 1000; // 2s
 const timeLeft = 120 * 1000; // 60s;
@@ -263,18 +264,29 @@ export class TowerService extends EventEmitter<{
   }
 
   async endTower(win: boolean) {
-    await this.resetTowerIds(this.characters, !win);
+    if (this.state === TowerState.Finished) {
+      return;
+    }
 
     this.state = TowerState.Finished;
-    this.tower.win = win;
-    this.tower.ended = true;
-    await this.tower.save();
+    if (this.checkInterval) {
+      clearInterval(this.checkInterval);
+      this.checkInterval = undefined;
+    }
 
-    delete arena.towers?.[this.id];
+    await maintenanceService.trackPendingWork(async () => {
+      await this.resetTowerIds(this.characters, !win);
 
-    TowerService.emitter.emit('end', this, win);
-    this.emit('end', this, win);
-    this.removeAllListeners();
+      this.tower.win = win;
+      this.tower.ended = true;
+      await this.tower.save();
+
+      delete arena.towers?.[this.id];
+
+      TowerService.emitter.emit('end', this, win);
+      this.emit('end', this, win);
+      this.removeAllListeners();
+    });
   }
 
   static async getTowerByCharacterID(characterID: string): Promise<TowerService | undefined> {

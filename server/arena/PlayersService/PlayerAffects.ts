@@ -1,7 +1,7 @@
 import type { ActionKey } from '@/arena/ActionService';
 import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import type { Affect, Effect, LongEffect, Passive } from '@/arena/Constuructors/interfaces/Affect';
-import type { BreaksMessage, SuccessArgs } from '@/arena/Constuructors/types';
+import type { BreaksMessage, FailArgs, SuccessArgs } from '@/arena/Constuructors/types';
 import { isCastError } from '@/arena/errors/CastError';
 import type GameService from '@/arena/GameService';
 import { getStageRank } from '@/arena/stages';
@@ -94,7 +94,29 @@ export class PlayerAffects {
 
   onBeforeDamageRecieve(ctx: BaseActionContext) {
     for (const affect of this.iterateAffects(() => ctx.target.affects)) {
-      affect.onBeforeDamageRecieve?.(ctx, affect);
+      ctx.initiator.affects.withOnCastFail(
+        () => affect.onBeforeDamageRecieve?.(ctx, affect),
+        ctx,
+        true,
+      );
+    }
+  }
+
+  onAfterCastFailed(ctx: BaseActionContext, result: DeepReadonly<FailArgs>) {
+    for (const affect of this.iterateAffects()) {
+      affect.onAfterCastFailed?.(ctx, affect, result);
+    }
+  }
+
+  onAfterCastPrevented(ctx: BaseActionContext, result: DeepReadonly<FailArgs>) {
+    for (const affect of this.iterateAffects()) {
+      affect.onAfterCastPrevented?.(ctx, affect, result);
+    }
+  }
+
+  onBeforeTakeDamage(ctx: BaseActionContext) {
+    for (const affect of this.iterateAffects()) {
+      affect.onBeforeTakeDamage?.(ctx, affect);
     }
   }
 
@@ -104,9 +126,9 @@ export class PlayerAffects {
     }
   }
 
-  onDamageDealt(ctx: BaseActionContext) {
+  onDamageDealt(ctx: BaseActionContext, direct: boolean) {
     for (const affect of this.iterateAffects()) {
-      affect.onDamageDealt?.(ctx, affect);
+      affect.onDamageDealt?.(ctx, affect, direct);
     }
   }
 
@@ -147,12 +169,21 @@ export class PlayerAffects {
     }
   }
 
-  withOnCastFail(fn: () => void, ctx: BaseActionContext) {
+  withOnCastFail(fn: () => void, ctx: BaseActionContext, receiverCheck = false) {
     try {
       fn();
     } catch (e) {
-      if (isCastError(e) && this.onCastFail(ctx, e.reason)) {
-        return;
+      if (isCastError(e)) {
+        if (this.onCastFail(ctx, e.reason)) {
+          return;
+        }
+
+        // Only an unhandled receiver-check escape marks the failure; recovery
+        // and other wrapper paths keep the flag untouched.
+        if (receiverCheck) {
+          e.prevented = true;
+          e.preventedBy = ctx;
+        }
       }
 
       throw e;

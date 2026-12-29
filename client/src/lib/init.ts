@@ -9,12 +9,20 @@ import {
   themeParams,
   viewport,
 } from '@tma.js/sdk-svelte';
-import { shouldRequestFullscreen } from './fullscreen';
+import { isFullscreenEnabled, resolveFullscreenAction, setFullscreenEnabled } from './fullscreen';
+
+let currentPlatform: string | undefined;
+
+export function getCurrentPlatform(): string | undefined {
+  return currentPlatform;
+}
 
 /**
  * Initializes the application and configures its dependencies.
  */
 export async function initTMA(debug: boolean, platform?: string) {
+  currentPlatform = platform;
+
   // Set @telegram-apps/sdk-react debug mode.
   setDebug(debug);
 
@@ -51,9 +59,13 @@ export async function initTMA(debug: boolean, platform?: string) {
   viewport.mount().then(async () => {
     viewport.bindCssVars();
 
-    // Фаза 0 (прототип): на мобильных пробуем fullscreen, на десктопе — только expand().
-    if (!shouldRequestFullscreen(platform)) {
-      console.info('[fullscreen] skipped for platform', platform ?? 'unknown');
+    // Фаза 1: fullscreen на мобильных (если включено в настройках), иначе — expand().
+    const fullscreenEnabled = isFullscreenEnabled();
+    const action = resolveFullscreenAction(platform, fullscreenEnabled);
+
+    if (action !== 'fullscreen') {
+      const reason = fullscreenEnabled ? 'platform' : 'disabled in settings';
+      console.info('[fullscreen] skipped, using expand:', reason, platform ?? 'unknown');
       viewport.expand();
     } else if (viewport.requestFullscreen.isAvailable()) {
       try {
@@ -80,4 +92,37 @@ export async function initTMA(debug: boolean, platform?: string) {
     applyFullscreenInsets(viewport.isFullscreen());
     viewport.isFullscreen.sub(applyFullscreenInsets);
   });
+}
+
+/**
+ * Сохраняет настройку «Полноэкранный режим» и сразу применяет её к текущему viewport.
+ */
+export async function setFullscreenPreference(enabled: boolean): Promise<void> {
+  setFullscreenEnabled(enabled);
+
+  if (enabled) {
+    const action = resolveFullscreenAction(currentPlatform, true);
+
+    if (action === 'fullscreen' && viewport.requestFullscreen.isAvailable()) {
+      try {
+        await viewport.requestFullscreen();
+      } catch (e) {
+        console.warn('[fullscreen] request rejected, falling back to expand', e);
+        viewport.expand();
+      }
+    } else {
+      viewport.expand();
+    }
+    return;
+  }
+
+  if (viewport.isFullscreen() && viewport.exitFullscreen.isAvailable()) {
+    try {
+      await viewport.exitFullscreen();
+    } catch (e) {
+      console.warn('[fullscreen] exit rejected', e);
+    }
+  }
+
+  viewport.expand();
 }

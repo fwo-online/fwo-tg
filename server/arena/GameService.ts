@@ -64,7 +64,10 @@ export default class GameService extends EventEmitter<{
     };
   }
 
-  static emitter = new EventEmitter<{ start: [game: GameService] }>();
+  static emitter = new EventEmitter<{
+    start: [game: GameService];
+    end: [game: GameService];
+  }>();
 
   /**
    * Функция проверки окончания игры
@@ -237,6 +240,8 @@ export default class GameService extends EventEmitter<{
       this.resetGameIds(this.players.players);
 
       this.emit('end', { results });
+      delete arena.games[this.info.id];
+      GameService.emitter.emit('end', this);
       this.removeAllListeners();
     }, 1000);
   }

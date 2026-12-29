@@ -6,6 +6,7 @@ import { createForest } from '@/helpers/forestHelper';
 import { activeConnections } from '@/server/utils/activeConnectons';
 import { withValidationRPC } from '@/server/utils/withValidation';
 import type { Server, Socket } from '@/server/ws';
+import { maintenanceService } from '@/services/maintenance/MaintenanceService';
 
 const getRoom = (forest: ForestService) => {
   return `forest:${forest.id}`;
@@ -72,6 +73,10 @@ export const onConnection = (_io: Server, socket: Socket) => {
   // Вход в лес
   socket.on('forest:enter', async (callback) => {
     withValidationRPC(async () => {
+      if (maintenanceService.isMaintenanceActive()) {
+        throw new ValidationError('Сервер готовится к обновлению. Вход в лес временно закрыт.');
+      }
+
       // Проверяем, не в лесу ли уже игрок
       if (character.forestID) {
         throw new ValidationError('Вы уже в лесу');
@@ -83,7 +88,7 @@ export const onConnection = (_io: Server, socket: Socket) => {
       }
 
       // Создаём новый лес
-      const forest = await createForest(character.id);
+      const forest = await maintenanceService.trackPendingWork(() => createForest(character.id));
 
       return callback({ forestId: forest.id });
     }, callback);

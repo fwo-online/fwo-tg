@@ -1,6 +1,6 @@
 # Спецификация: Graceful Shutdown и режим обслуживания через Telegram
 
-- **Статус:** Draft (на ревью)
+- **Статус:** Реализовано
 - **Затрагиваемые слои:** `server` (`services/maintenance`, `bot`, `arena`, `server/ws`, `helpers`, `fwo.ts`, `.env.example`), `docs/agents/`
 
 ---
@@ -168,8 +168,11 @@ export interface MaintenanceSnapshot {
 
 Логика эвакуации (`MaintenanceService.evacuateForests()`):
 
-1. Сначала отменяет все незавершённые PvP-встречи в лесу через новый метод `ForestEnemyPlayerHandler.clearAllSessions()` (очищает `sessions` и `forestToSession` без вызова `resumeForest()`, так как не-боевые леса сейчас завершатся).
-2. Проходит по снимку `Object.values(arena.forests)`:
+1. Выставляет флаг `evacuationInFlight = true`:
+   - новые вызовы `ForestService.handleEventAction()` на время эвакуации отклоняются с `ValidationError('Поход завершается из-за обновления сервера')`;
+   - предварительно дожидается завершения уже запущенных асинхронных обработчиков событий по активным лесам (`forest.waitForPendingEvent()`), чтобы не закрыть поход во время создания боя (`createForestGame()`). В качестве дополнительной защиты `startBattle()` и `handleEventAction()` игнорируют уже завершённый лес (`ForestState.Finished`).
+2. Отменяет все оставшиеся незавершённые PvP-встречи в лесу через новый метод `ForestEnemyPlayerHandler.clearAllSessions()` (очищает `sessions` и `forestToSession` без вызова `resumeForest()`, так как не-боевые леса сейчас завершатся).
+3. Проходит по снимку `Object.values(arena.forests)`:
    - **Если `forest.forest.state === ForestState.Battle`:**
      - Бой **не прерывается**.
      - На экземпляре `ForestService` выставляется флаг `forest.evacuateAfterBattle = true`.
@@ -181,8 +184,8 @@ export interface MaintenanceSnapshot {
        - дебафф `forest_death` **не накладывается**;
        - прогресс лесных контрактов обновляется штатно;
        - клиент получает WS-событие `forest:end` и корректно возвращается на главный экран.
-3. При вызове `cancelDrain()` флаг `evacuateAfterBattle` сбрасывается в `false` у всех оставшихся лесов.
-4. Метод возвращает сводку `{ evacuatedNow, deferredAfterBattle, failed }` для отображения админу.
+4. При вызове `cancelDrain()` флаг `evacuateAfterBattle` сбрасывается в `false` у всех оставшихся лесов.
+5. Метод возвращает сводку `{ evacuatedNow, deferredAfterBattle, failed }` для отображения админу.
 
 ---
 
@@ -190,12 +193,8 @@ export interface MaintenanceSnapshot {
 
 ### 3.1. Доступ и безопасность (Fail-Closed)
 
-Повторяет проверенную модель безопасности `server/bot/deployHandler.ts`:
-
-- **Список админов:** объединение `parseAdminIds(env.ADMIN_IDS)` и `parseAdminIds(env.DEPLOY_ADMIN_IDS)`.
-  - На `prod` уже задан `DEPLOY_ADMIN_IDS` — фича заработает без дополнительных переменных окружения.
-  - На `test` можно задать `ADMIN_IDS` отдельно, не выдавая права на прод-деплой (`DEPLOY_ADMIN_IDS` / `GITHUB_DEPLOY_TOKEN`).
-- **Fail-closed:** если итоговый набор ID пуст, все команды и callback-запросы отклоняются.
+- **Администратор основного канала:** `/maintenance` и callback-кнопки `maint:*` доступны только пользователям со статусом `administrator` или `creator` в основном канале бота (`BOT_CHAT_ID`, читается из `BOT_CHATID`). Проверка выполняется через `getChatMember(BOT_CHAT_ID, userId)` в общей утилите `checkUserIsChannelAdmin` (`server/helpers/channelHelper.ts`), которая вызывается обработчиком `/maintenance` напрямую и использует `bot` из `server/bot/instance.ts` (без инъектируемого предиката). `ADMIN_IDS` и `DEPLOY_ADMIN_IDS` доступ к `/maintenance` больше не выдают (`DEPLOY_ADMIN_IDS` по-прежнему относится только к кнопке деплоя).
+- **Fail-closed:** если `ctx.from.id` отсутствует, `getChatMember` вернул ошибку или неожиданный статус, либо проверка администратора недоступна, команда и callback-запросы отклоняются.
 - **Только личные сообщения (`ctx.chat?.type === 'private'`):** в групповых чатах и каналах `/maintenance` игнорируется молча (без раскрытия информации о состоянии сервера).
 - **Проверка числового `ctx.from.id`:** постороннему пользователю в личке возвращается `Нет доступа` (для callback — `show_alert: true`) с записью `console.warn`.
 
@@ -308,18 +307,15 @@ docker compose exec -T server bun -e 'console.log(await (await fetch("http://127
    - `await bot.stop()` — освобождает Telegram long polling до старта нового контейнера (предотвращает `409 Conflict`);
    - `await io.close()` — закрывает WebSocket-подключения;
    - `await httpServer.stop()` — останавливает `Bun.serve` (ссылка на экземпляр сохраняется в `server/fwo.ts`);
+   - `await maintenanceService.waitForPendingWork(5000)` — дожидается завершения уже запущенных сохранений в БД (`batchSave()`, квесты, статистика) в пределах 5s;
    - `await mongoose.disconnect()` — корректно закрывает соединение с MongoDB (**не** `closeDatabase()`, которая удаляет базу!).
 5. Выход `process.exit(0)`.
 
 ---
 
-## 5. Новые переменные окружения
+## 5. Переменные окружения
 
-Добавляется опциональная переменная в `server/.env.example`:
-
-| Переменная | Назначение |
-|---|---|
-| `ADMIN_IDS` | Опциональный список числовых Telegram user ID через запятую для админ-команд (`/maintenance`). Объединяется с `DEPLOY_ADMIN_IDS` |
+Новые переменные окружения не требуются: проверка администратора использует существующий `BOT_CHATID` (основной канал). `ADMIN_IDS` и `DEPLOY_ADMIN_IDS` в проверке `/maintenance` не участвуют.
 
 ---
 
@@ -346,7 +342,7 @@ docker compose exec -T server bun -e 'console.log(await (await fetch("http://127
    - `ForestService` и `ForestEnemyPlayerHandler`: `trackPendingWork` в `endForest()` до удаления из `arena.forests` и поверх последовательных `character.persistUpdate()`, флаг `evacuateAfterBattle`, `clearAllSessions()`, пропуск новых PvP-встреч в drain-режиме.
    - `TowerService`: `trackPendingWork` в `endTower()` с ожиданием `persistUpdate()` в `resetTowerIds()`.
    - `server/helpers/gameHelper.ts`: `trackPendingWork` с самого начала `game.on('end')` (до `broadcast.send()`) и до завершения `updateQuestProgress` / `addGameStat`.
-4. **Telegram-обработчик `/maintenance`:** `server/bot/maintenanceHandler.ts`, подключение в `server/bot/index.ts`, добавление `ADMIN_IDS` в `server/.env.example`.
+4. **Telegram-обработчик `/maintenance`:** `server/bot/maintenanceHandler.ts`, подключение в `server/bot/index.ts` с проверкой администратора основного канала (`BOT_CHATID`).
 5. **HTTP `/health` и `SIGTERM`/`SIGINT`:** расширение `/health` в `server/server/index.ts` и корректная остановка ресурсов в `server/fwo.ts`.
-6. **Тесты:** unit-тесты для `MaintenanceService` (переходы состояний, дедупликация снимка, `pendingWork`, settle-таймер, эвакуация в `Waiting`/`Event`/`Battle` и отмена), `MatchMakingService` (`clearAllQueues`, блокировка без траты `playerAttempts`), `maintenanceHandler` (fail-closed, `ADMIN_IDS` + `DEPLOY_ADMIN_IDS`, `private` chat, команды и inline-кнопки, двухшаговое подтверждение эвакуации, рассылка при переходе в `ready`).
+6. **Тесты:** unit-тесты для `MaintenanceService` (переходы состояний, дедупликация снимка, `pendingWork`, settle-таймер, эвакуация в `Waiting`/`Event`/`Battle` и отмена), `MatchMakingService` (`clearAllQueues`, блокировка без траты `playerAttempts`), `maintenanceHandler` (fail-closed, проверка администратора основного канала, `private` chat, команды и inline-кнопки, двухшаговое подтверждение эвакуации, рассылка при переходе в `ready`).
 7. **Документация:** обновление `docs/agents/server-patterns.md` (описание `MaintenanceService` и `/maintenance`) и фрагмент `changelog.d/` при необходимости.
