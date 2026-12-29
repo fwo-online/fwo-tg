@@ -127,6 +127,7 @@ export class LadderService {
       await LadderModel.create(
         results.map((result) => ({
           player: result.player.id,
+          prof: result.player.class,
           psr: psrByPlayer[result.player.id],
           winner: result.winner,
           alive: result.alive,

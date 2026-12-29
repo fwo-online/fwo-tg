@@ -11,6 +11,7 @@ function makePlayer(id: string, psr: number) {
   const player = {
     id,
     prof: CharacterClass.Warrior,
+    class: CharacterClass.Warrior,
     psr,
     stats: {
       addPsr: (value: number) => {
@@ -138,13 +139,21 @@ describe('LadderService', () => {
       expect(errorSpy).not.toHaveBeenCalled();
       expect(createSpy).toHaveBeenCalledTimes(1);
 
-      const created = createSpy.mock.calls[0][0] as Array<{ player: string; psr: number }>;
+      const created = createSpy.mock.calls[0][0] as Array<{
+        player: string;
+        prof: CharacterClass;
+        psr: number;
+      }>;
       const createdByPlayer = Object.fromEntries(created.map((row) => [row.player, row.psr]));
 
       expect(createdByPlayer.winner).toBe(winner.addedPsr[0]);
       expect(createdByPlayer.loser).toBe(loser.addedPsr[0]);
       expect(Number.isFinite(createdByPlayer.winner)).toBe(true);
       expect(Number.isFinite(createdByPlayer.loser)).toBe(true);
+      expect(created.map((row) => [row.player, row.prof])).toEqual([
+        ['winner', CharacterClass.Warrior],
+        ['loser', CharacterClass.Warrior],
+      ]);
 
       expect(setPsrByPlayer.winner).toEqual([createdByPlayer.winner]);
       expect(setPsrByPlayer.loser).toEqual([createdByPlayer.loser]);
