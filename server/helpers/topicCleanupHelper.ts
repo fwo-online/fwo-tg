@@ -102,24 +102,42 @@ export async function cleanupOldGameTopics(options: CleanupTopicOptions = {}): P
         continue;
       }
 
+      let shouldUnset = false;
+      let shouldAbort = false;
+
       try {
         await deleteTopicFn(BOT_CHAT_ID, threadId);
-        await GameModel.updateOne({ _id: game._id }, { $unset: { threadId: 1 } });
+        shouldUnset = true;
         deleted++;
       } catch (error) {
         if (isTopicNotFoundError(error)) {
-          await GameModel.updateOne({ _id: game._id }, { $unset: { threadId: 1 } });
+          shouldUnset = true;
         } else if (isAbortBatchError(error)) {
           console.error(
             `[TopicCleanup] Aborting cleanup batch on Telegram error (${getErrorCode(error)}): ${getErrorDescription(error)}`,
           );
-          break;
+          shouldAbort = true;
         } else {
           console.error(
             `[TopicCleanup] Failed to delete topic ${threadId} (game ${game._id}):`,
             error,
           );
         }
+      }
+
+      if (shouldUnset) {
+        try {
+          await GameModel.updateOne({ _id: game._id }, { $unset: { threadId: 1 } });
+        } catch (error) {
+          console.error(
+            `[TopicCleanup] Failed to unset threadId ${threadId} (game ${game._id}):`,
+            error,
+          );
+        }
+      }
+
+      if (shouldAbort) {
+        break;
       }
 
       if (delayMs > 0 && i < games.length - 1) {

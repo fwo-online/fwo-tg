@@ -173,6 +173,30 @@ describe('cleanupOldGameTopics', () => {
     expect(consoleErrorSpy).toHaveBeenCalled();
   });
 
+  it('continues processing remaining topics when $unset fails after TOPIC_ID_INVALID', async () => {
+    const gameA = { _id: new Types.ObjectId(), threadId: 101 };
+    const gameB = { _id: new Types.ObjectId(), threadId: 202 };
+    const { updateSpy } = mockGameQuery([gameA, gameB]);
+
+    updateSpy.mockRejectedValueOnce(new Error('Primary stepped down'));
+
+    const consoleErrorSpy = spyOn(console, 'error').mockImplementation(() => {});
+    const deleteTopicFn = mock(async (_chat: string | number, thread: number) => {
+      if (thread === 101) {
+        throw { description: 'Bad Request: TOPIC_ID_INVALID', error_code: 400 };
+      }
+      return true as const;
+    });
+    const sleepFn = mock(async () => {});
+
+    await cleanupOldGameTopics({ delayMs: 0, deleteTopicFn, env: {}, sleepFn });
+
+    expect(deleteTopicFn).toHaveBeenCalledTimes(2);
+    expect(updateSpy).toHaveBeenCalledTimes(2);
+    expect(updateSpy).toHaveBeenNthCalledWith(2, { _id: gameB._id }, { $unset: { threadId: 1 } });
+    expect(consoleErrorSpy).toHaveBeenCalled();
+  });
+
   it('catches DB query errors without throwing', async () => {
     spyOn(GameModel, 'find').mockImplementation(() => {
       throw new Error('Mongo disconnected');
