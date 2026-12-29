@@ -83,6 +83,10 @@ export async function createTopic(name: string) {
 export async function closeTopic(chat: string | number = BOT_CHAT_ID, thread: number) {
   return bot.api.closeForumTopic(chat, thread);
 }
+
+export async function deleteTopic(chat: string | number = BOT_CHAT_ID, thread: number) {
+  return bot.api.deleteForumTopic(chat, thread);
+}
 /**
  * Отправка поздравления с новым уровнем в канал
  * @param nickname - Имя персонажа

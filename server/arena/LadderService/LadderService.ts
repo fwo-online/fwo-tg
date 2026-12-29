@@ -55,17 +55,9 @@ export class LadderService {
       basePSR -= 2.5;
     }
 
-    if (performance.kills) {
-      basePSR += performance.kills / rounds - avgKillsPerRound;
-    }
-
-    if (performance.damage) {
-      basePSR += (performance.damage / rounds - avgDamagePerRound) * 0.33;
-    }
-
-    if (performance.heal) {
-      basePSR += (performance.heal / rounds - avgHealPerRound) * 0.33;
-    }
+    basePSR += (performance.kills ?? 0) / rounds - avgKillsPerRound;
+    basePSR += ((performance.damage ?? 0) / rounds - avgDamagePerRound) * 0.33;
+    basePSR += ((performance.heal ?? 0) / rounds - avgHealPerRound) * 0.33;
 
     if (!performance.alive) {
       basePSR = Math.min(basePSR, -10);
@@ -91,47 +83,73 @@ export class LadderService {
     return Math.max(Math.round(playerPSR + basePSR), 0);
   }
 
-  async setPSRForPlayers(results: GameResult[]) {
-    const winnersCount = sumBy(this.players.nonBotPlayers, (player) =>
-      player.performance.winner ? 1 : 0,
-    );
-    const winnersRatio = winnersCount / this.players.nonBotPlayers.length;
+  async setPSRForPlayers(results: GameResult[]): Promise<Record<string, number>> {
     const resultsByPlayer = keyBy(results, ({ player }) => player.id);
+    const matchedPlayers = this.players.nonBotPlayers.filter(
+      (player) => resultsByPlayer[player.id] !== undefined,
+    );
+
+    if (matchedPlayers.length === 0) {
+      return {};
+    }
+
+    const winnersCount = sumBy(matchedPlayers, (player) =>
+      resultsByPlayer[player.id]?.winner ? 1 : 0,
+    );
+    const winnersRatio = winnersCount / matchedPlayers.length;
+    const psrByPlayer: Record<string, number> = {};
 
     await Promise.all(
-      this.players.nonBotPlayers.map(async (player) => {
+      matchedPlayers.map(async (player) => {
+        const result = resultsByPlayer[player.id];
+        if (!result) {
+          return;
+        }
+
         const psr = await this.calculatePSR(
           Math.max(player.psr, 1),
           player.prof,
-          resultsByPlayer[player.id],
+          result,
           winnersRatio,
         );
         player.stats.addPsr(psr);
+        psrByPlayer[player.id] = psr;
       }),
     );
+
+    return psrByPlayer;
   }
 
   async saveGameStats(results: GameResult[]): Promise<void> {
     try {
-      await this.setPSRForPlayers(results);
+      const psrByPlayer = await this.setPSRForPlayers(results);
+      const ratedResults = results.filter((result) => psrByPlayer[result.player.id] !== undefined);
 
-      await LadderModel.create(
-        results.map((result) => ({
-          player: result.player.id,
-          psr: this.players.getById(result.player.id)?.stats.collect.psr,
-          winner: result.winner,
-          alive: result.alive,
-          kills: result.kills,
-          damage: result.damage,
-          heal: result.heal,
-          rounds: this.round.count,
-        })),
-      );
+      if (ratedResults.length > 0) {
+        await LadderModel.create(
+          ratedResults.map((result) => ({
+            player: result.player.id,
+            prof: result.player.class,
+            psr: psrByPlayer[result.player.id],
+            winner: result.winner,
+            alive: result.alive,
+            kills: result.kills,
+            damage: result.damage,
+            heal: result.heal,
+            rounds: this.round.count,
+          })),
+        );
+      }
 
       await Promise.all(
-        results.map(async (result) => {
+        ratedResults.map(async (result) => {
+          const psr = psrByPlayer[result.player.id];
+          if (psr === undefined) {
+            return;
+          }
+
           const character = await CharacterService.getCharacterById(result.player.id);
-          await character.performance.setPsr(result.psr);
+          await character.performance.setPsr(psr);
         }),
       );
 

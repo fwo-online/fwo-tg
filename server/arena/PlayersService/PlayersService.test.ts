@@ -85,6 +85,44 @@ describe('PlayerService', () => {
     expect(players.deadPlayers).toHaveLength(1);
   });
 
+  it('should remove long effects from confirmed dead player while keeping passives and effects on alive players', () => {
+    const [victim, caster] = players.alivePlayers;
+
+    victim.affects.addLongEffect({
+      action: 'frostTouch',
+      initiator: caster,
+      duration: 5,
+      proc: 1,
+    });
+    victim.affects.addLongEffect({
+      action: 'blessing',
+      initiator: caster,
+      duration: 3,
+      proc: 1,
+    });
+    victim.affects.addPassive({
+      action: 'nineLives',
+      initiator: victim,
+      value: 0,
+    });
+    caster.affects.addLongEffect({
+      action: 'frostTouch',
+      initiator: victim,
+      duration: 4,
+      proc: 1,
+    });
+
+    victim.stats.set('hp', -5);
+    expect(players.sortDead()).toMatchObject([victim]);
+
+    expect(victim.alive).toBe(false);
+    expect(victim.affects.getEffectsByAction('frostTouch')).toHaveLength(0);
+    expect(victim.affects.getEffectsByAction('blessing')).toHaveLength(0);
+    expect(victim.affects.affects.some((affect) => affect.type === 'long-effect')).toBe(false);
+    expect(victim.affects.getEffectsByAction('nineLives')).toHaveLength(1);
+    expect(caster.affects.getEffectsByAction('frostTouch')).toHaveLength(1);
+  });
+
   it('should get kills', () => {
     const killer = players.alivePlayers[0];
     players.alivePlayers[1].setKiller(killer, 'Атака');

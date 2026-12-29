@@ -7,7 +7,7 @@ import {
 } from '@fwo/shared';
 import { sleep } from 'bun';
 import { Types } from 'mongoose';
-import { createGame as createGameApi } from '@/api/game';
+import { createGame as createGameApi, setGameThreadId } from '@/api/game';
 import arena from '@/arena';
 import GameService, { type GameOptions } from '@/arena/GameService';
 import { LadderService } from '@/arena/LadderService';
@@ -32,8 +32,8 @@ import {
 } from '@/helpers/channelHelper';
 import { DonationHelper } from '@/helpers/donationHelper';
 import { ClanModel } from '@/models/clan';
-import { NotificationService } from '@/services/NotificationService';
 import { maintenanceService } from '@/services/maintenance/MaintenanceService';
+import { NotificationService } from '@/services/NotificationService';
 import { bold } from '@/utils/formatString';
 
 class Broadcast {
@@ -69,6 +69,12 @@ export async function createGame(players: string[], options?: GameOptions, chat?
   const gameDoc = await createGameApi(players);
   const game = new GameService(players, options);
   const broadcast = await Broadcast.createBroadcast(chat, gameDoc.gameId);
+
+  if (broadcast.thread && broadcast.thread > 1) {
+    await setGameThreadId(gameDoc._id.toString(), broadcast.thread).catch((e) =>
+      console.error('Failed to save game threadId:', e),
+    );
+  }
 
   game.on('start', async () => {
     broadcast.send('Игра начинается');

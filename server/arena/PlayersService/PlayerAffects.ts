@@ -33,6 +33,10 @@ export class PlayerAffects {
     this.#affects = this.#affects.filter((effect) => effect.action !== action);
   }
 
+  removeLongEffects() {
+    this.#affects = this.#affects.filter((affect) => affect.type !== 'long-effect');
+  }
+
   filterAffects(predicate: (affect: Affect) => boolean) {
     this.#affects = this.#affects.filter(predicate);
   }
