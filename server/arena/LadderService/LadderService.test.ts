@@ -109,6 +109,35 @@ describe('LadderService', () => {
     expect(loser.addedPsr).toEqual([psrByPlayer.loser]);
   });
 
+  it('applies class averages penalty for zero kills, damage and heal', async () => {
+    const player = makePlayer('player', 1000);
+    const service = makeService([player.player]);
+    averagePerformanceSpy.mockResolvedValue({
+      avgKills: 10,
+      avgDamage: 150,
+      avgHeal: 25,
+      avgKillsPerRound: 2,
+      avgDamagePerRound: 30,
+      avgHealPerRound: 5,
+    });
+
+    const zeroPsr = await service.calculatePSR(
+      1000,
+      CharacterClass.Warrior,
+      makeResult(player.player, { winner: true }),
+      1,
+    );
+    const activePsr = await service.calculatePSR(
+      1000,
+      CharacterClass.Warrior,
+      makeResult(player.player, { winner: true, kills: 5, damage: 150, heal: 25 }),
+      1,
+    );
+
+    expect(zeroPsr).toBeLessThan(1000);
+    expect(activePsr).toBeGreaterThan(zeroPsr);
+  });
+
   it('skips players without a matching result and computes winners ratio over matched players', async () => {
     const present = makePlayer('present', 1000);
     const missing = makePlayer('missing', 1000);

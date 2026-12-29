@@ -55,17 +55,9 @@ export class LadderService {
       basePSR -= 2.5;
     }
 
-    if (performance.kills) {
-      basePSR += performance.kills / rounds - avgKillsPerRound;
-    }
-
-    if (performance.damage) {
-      basePSR += (performance.damage / rounds - avgDamagePerRound) * 0.33;
-    }
-
-    if (performance.heal) {
-      basePSR += (performance.heal / rounds - avgHealPerRound) * 0.33;
-    }
+    basePSR += (performance.kills ?? 0) / rounds - avgKillsPerRound;
+    basePSR += ((performance.damage ?? 0) / rounds - avgDamagePerRound) * 0.33;
+    basePSR += ((performance.heal ?? 0) / rounds - avgHealPerRound) * 0.33;
 
     if (!performance.alive) {
       basePSR = Math.min(basePSR, -10);
