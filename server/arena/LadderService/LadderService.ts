@@ -91,34 +91,43 @@ export class LadderService {
     return Math.max(Math.round(playerPSR + basePSR), 0);
   }
 
-  async setPSRForPlayers(results: GameResult[]) {
-    const winnersCount = sumBy(this.players.nonBotPlayers, (player) =>
-      player.performance.winner ? 1 : 0,
-    );
-    const winnersRatio = winnersCount / this.players.nonBotPlayers.length;
+  async setPSRForPlayers(results: GameResult[]): Promise<Record<string, number>> {
     const resultsByPlayer = keyBy(results, ({ player }) => player.id);
+    const winnersCount = sumBy(this.players.nonBotPlayers, (player) => {
+      return resultsByPlayer[player.id]?.winner ? 1 : 0;
+    });
+    const winnersRatio = winnersCount / this.players.nonBotPlayers.length;
+    const psrByPlayer: Record<string, number> = {};
 
     await Promise.all(
       this.players.nonBotPlayers.map(async (player) => {
+        const result = resultsByPlayer[player.id];
+        if (!result) {
+          return;
+        }
+
         const psr = await this.calculatePSR(
           Math.max(player.psr, 1),
           player.prof,
-          resultsByPlayer[player.id],
+          result,
           winnersRatio,
         );
         player.stats.addPsr(psr);
+        psrByPlayer[player.id] = psr;
       }),
     );
+
+    return psrByPlayer;
   }
 
   async saveGameStats(results: GameResult[]): Promise<void> {
     try {
-      await this.setPSRForPlayers(results);
+      const psrByPlayer = await this.setPSRForPlayers(results);
 
       await LadderModel.create(
         results.map((result) => ({
           player: result.player.id,
-          psr: this.players.getById(result.player.id)?.stats.collect.psr,
+          psr: psrByPlayer[result.player.id],
           winner: result.winner,
           alive: result.alive,
           kills: result.kills,
@@ -130,8 +139,13 @@ export class LadderService {
 
       await Promise.all(
         results.map(async (result) => {
+          const psr = psrByPlayer[result.player.id];
+          if (psr === undefined) {
+            return;
+          }
+
           const character = await CharacterService.getCharacterById(result.player.id);
-          await character.performance.setPsr(result.psr);
+          await character.performance.setPsr(psr);
         }),
       );
 
