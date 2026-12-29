@@ -44,15 +44,25 @@ export const getChatPreviewText = (messages: ChatMessage[]): string => {
   return `${latest.author.nick}: ${latest.text.replace(/\s+/g, ' ').trim()}`;
 };
 
-// Local time HH:MM zero-padded; returns '' for invalid date.
-export const formatChatTime = (iso: string): string => {
+// Local time HH:MM for today, HH:MM DD.MM for other calendar dates; returns '' for invalid date.
+export const formatChatTime = (iso: string, now: Date = new Date()): string => {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) {
     return '';
   }
   const hours = String(date.getHours()).padStart(2, '0');
   const minutes = String(date.getMinutes()).padStart(2, '0');
-  return `${hours}:${minutes}`;
+  const time = `${hours}:${minutes}`;
+  const isSameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  if (isSameDay) {
+    return time;
+  }
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  return `${time} ${day}.${month}`;
 };
 
 // Peek ticker is hidden on battle screens. True for hash/path starting with /game or #/game

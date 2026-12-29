@@ -143,7 +143,7 @@
     <BottomSheet.Description class="sr-only">Общий чат</BottomSheet.Description>
 
     <BottomSheet.Content
-      class="flex-1 min-h-0 overflow-y-auto px-3 py-2 flex flex-col gap-2"
+      class="flex-1 min-h-0 overflow-y-auto px-3 py-1.5 flex flex-col gap-1"
       onscroll={handleScroll}
     >
       {#snippet child({ props })}
@@ -168,12 +168,14 @@
               <p class="py-4 text-center text-xs opacity-60">Сообщений пока нет</p>
             {/if}
             {#each chat.messages as message (message.id)}
-              <div class="flex flex-col gap-0.5">
-                <div class="flex items-baseline gap-2">
+              <div class="flex flex-col">
+                <div class="flex items-baseline gap-1.5">
                   <span class="text-xs font-bold">{getChatAuthorName(message.author)}</span>
-                  <span class="text-[10px] opacity-50">{formatChatTime(message.createdAt)}</span>
+                  <span class="text-[10px] opacity-50 whitespace-nowrap">
+                    {formatChatTime(message.createdAt)}
+                  </span>
                 </div>
-                <p class="whitespace-pre-wrap break-words text-sm">{message.text}</p>
+                <p class="whitespace-pre-wrap break-words text-sm leading-snug">{message.text}</p>
               </div>
             {/each}
           {/if}
@@ -191,7 +193,7 @@
         rows="1"
         maxlength={CHAT_MESSAGE_MAX_LENGTH}
         placeholder="Сообщение..."
-        class="min-h-0 flex-1 resize-none rounded-lg px-3 py-2 text-sm outline-none"
+        class="min-h-0 flex-1 resize-none rounded-lg px-3 py-2 outline-none"
         style="background-color: var(--tg-theme-secondary-bg-color); color: var(--tg-theme-text-color)"
         onkeydown={handleKeydown}
       ></textarea>

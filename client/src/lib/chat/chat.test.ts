@@ -149,19 +149,49 @@ describe('getChatPreviewText', () => {
 });
 
 describe('formatChatTime', () => {
-  it('formats local time with zero padding', () => {
+  it('formats local time with zero padding for today', () => {
+    const now = new Date(2026, 0, 2, 15, 30);
     const early = new Date(2026, 0, 2, 9, 5).toISOString();
     const midnight = new Date(2026, 0, 2, 0, 0).toISOString();
     const late = new Date(2026, 0, 2, 23, 59).toISOString();
 
-    expect(formatChatTime(early)).toBe('09:05');
-    expect(formatChatTime(midnight)).toBe('00:00');
-    expect(formatChatTime(late)).toBe('23:59');
+    expect(formatChatTime(early, now)).toBe('09:05');
+    expect(formatChatTime(midnight, now)).toBe('00:00');
+    expect(formatChatTime(late, now)).toBe('23:59');
+  });
+
+  it('adds DD.MM for other calendar dates', () => {
+    const now = new Date(2026, 0, 10, 12, 0);
+    const earlierDay = new Date(2026, 0, 2, 9, 5).toISOString();
+    const previousYear = new Date(2025, 11, 31, 23, 59).toISOString();
+    const laterDay = new Date(2026, 1, 1, 0, 0).toISOString();
+
+    expect(formatChatTime(earlierDay, now)).toBe('09:05 02.01');
+    expect(formatChatTime(previousYear, now)).toBe('23:59 31.12');
+    expect(formatChatTime(laterDay, now)).toBe('00:00 01.02');
+  });
+
+  it('compares year, month and day separately', () => {
+    const now = new Date(2026, 0, 2, 12, 0);
+
+    expect(formatChatTime(new Date(2025, 0, 2, 9, 5).toISOString(), now)).toBe('09:05 02.01');
+    expect(formatChatTime(new Date(2026, 1, 2, 9, 5).toISOString(), now)).toBe('09:05 02.02');
+    expect(formatChatTime(new Date(2026, 0, 3, 9, 5).toISOString(), now)).toBe('09:05 03.01');
+  });
+
+  it('keeps HH:MM for an earlier message on the same local day', () => {
+    const message = new Date(2026, 0, 2, 0, 1).toISOString();
+
+    expect(formatChatTime(message, new Date(2026, 0, 2, 23, 59))).toBe('00:01');
+    expect(formatChatTime(message, new Date(2026, 0, 2, 0, 2))).toBe('00:01');
+    expect(formatChatTime(message, new Date(2026, 0, 3, 0, 0))).toBe('00:01 02.01');
   });
 
   it('returns empty string for invalid date', () => {
-    expect(formatChatTime('')).toBe('');
-    expect(formatChatTime('not-a-date')).toBe('');
+    const now = new Date(2026, 0, 2, 12, 0);
+
+    expect(formatChatTime('', now)).toBe('');
+    expect(formatChatTime('not-a-date', now)).toBe('');
   });
 });
 
