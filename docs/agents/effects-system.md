@@ -132,6 +132,7 @@ ctx.game.recordOrderResult(ctx.action.getSuccessResult(subCtx));
 | `has(affect)`                      | Проверить наличие конкретного экземпляра в живом хранилище                                    |
 | `getEffectsByAction(name)`         | Найти все аффекты по action (не фильтрует по type!)                                            |
 | `removeEffectsByAction(name)`      | Удалить по action                                                                              |
+| `removeLongEffects()`              | Удалить все `'long-effect'` (вызывается в `PlayerService.setDead()` при подтверждённой смерти) |
 | `iterateAffects(getAffects?)`      | Приватный генератор общего обхода: snapshot, live membership и Set за dispatch                 |
 | `onBeforeTakeDamage(ctx)`          | Вызывает `affect.onBeforeTakeDamage?.(ctx, affect)` после резистов и до списания HP             |
 | `onDamageDealt(ctx, direct)`       | Вызывает `affect.onDamageDealt?.(ctx, affect, direct)`: `true` из `damage()`, `false` из `rawDamage()` |
@@ -146,10 +147,12 @@ ctx.game.recordOrderResult(ctx.action.getSuccessResult(subCtx));
 Раунд N:
   1. Каст магии → player.affects.addEffect(...)
   2. Действие → onBeforeDamageDeal / onBeforeDamageRecieve / ...
-  3. Конец раунда → refresh()
-     - 'effect'     → удаляется
-     - 'long-effect' → duration--; если 0 → удаляется
-     - 'passive'    → остаётся
+  3. Конец раунда:
+     - `sortDead()` → для игроков с `hp <= 0` вызывает `setDead()` (`alive = false` + `removeLongEffects()`)
+     - `refresh()`
+       - 'effect'     → удаляется
+       - 'long-effect' → duration--; если 0 → удаляется
+       - 'passive'    → остаётся
 ```
 
 ## EffectService — пайплайн урона
@@ -321,7 +324,7 @@ target.stats.down('phys.defence', effect);
 - `concussion.cast` использует только явное значение `ctx.value ?? 0` (процент снижения) и `ctx.duration ?? 2`; оно уменьшает `phys.attack` и `magic.attack` через `stats.mul(..., 1 - value / 100)` на указанный процент и не зависит от ранга, шанса или стоимости. Отдельные экземпляры складываются мультипликативно; `weightyArgument` не добавляет новый `concussion`, пока на цели уже есть действующий;
 - «Контузия» — обычный магический `long-effect` с `magType: 'bad'` (как `asleep`/`stun`), поэтому `dispel`/`exorcism` снимают её как магический длительный эффект; `anathema` её не затрагивает, так как снимает только положительные эффекты. Если контузию не сняли, стадия `concussion` переприменяет сохранённое снижение после `StatsService.refresh()`.
 
-Движок боя (`EngineService`) вызывает `player.affects.onCast(game, stage)` при прохождении каждой стадии умения.
+Движок боя (`EngineService`) вызывает `player.affects.onCast(game, stage)` только для живых игроков (`game.players.alivePlayers`) при прохождении каждой стадии умения.
 
 ### Перекаст длительных эффектов (`onCast` + `cast(..., options)`)
 Длительные эффекты, которые каждый раунд повторяют своё действие (`burning`, `poison`, `bleeding`, `concussion`, `blessing`, `curse`, `blight`, `frostTouch`, `dustShield`, `aura`, `asleep`), перекастовывают его обычным `cast(..., { proc, duration })` (при необходимости также `value`). Удалённого `castLongEffect` больше нет, инстанс действия не хранит длительность. Аффект запоминает долю силы каста (`proc: ctx.proc`) и `duration`, а в `onCast` передаёт их обратно в контекст:

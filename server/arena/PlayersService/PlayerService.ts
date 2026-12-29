@@ -157,6 +157,7 @@ export default class PlayerService {
 
   setDead() {
     this.alive = false;
+    this.affects.removeLongEffects();
   }
 
   preKick(reason?: 'run' | 'afk') {
