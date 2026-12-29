@@ -31,6 +31,7 @@ const makePopulatedClan = (ownerDoc: { _id: Types.ObjectId; id: string }, name: 
 
 const mockFindByIdQuery = (clan: Clan) => {
   const sessionCalls: unknown[] = [];
+  const populateOptions: unknown[] = [];
   const query = Promise.resolve({ toObject: () => clan }) as Promise<{ toObject: () => Clan }> & {
     session: (session: unknown) => unknown;
   };
@@ -41,15 +42,24 @@ const mockFindByIdQuery = (clan: Clan) => {
 
   const chain = {
     orFail: () => ({
-      populate: () => ({
-        populate: () => ({
-          populate: () => query,
-        }),
-      }),
+      populate: (first: unknown) => {
+        populateOptions.push(first);
+        return {
+          populate: (second: unknown) => {
+            populateOptions.push(second);
+            return {
+              populate: (third: unknown) => {
+                populateOptions.push(third);
+                return query;
+              },
+            };
+          },
+        };
+      },
     }),
   };
 
-  return { chain, sessionCalls };
+  return { chain, sessionCalls, populateOptions };
 };
 
 describe('ClanService.createClan', () => {
@@ -77,7 +87,7 @@ describe('ClanService.createClan', () => {
     const insertSpy = spyOn(ClanModel, 'insertOne').mockResolvedValue({
       _id: created._id,
     } as never);
-    const { chain, sessionCalls } = mockFindByIdQuery(created);
+    const { chain, sessionCalls, populateOptions } = mockFindByIdQuery(created);
     const findByIdSpy = spyOn(ClanModel, 'findById').mockReturnValue(chain as never);
 
     const result = await ClanService.createClan(char.id, 'Alpha');
@@ -92,6 +102,11 @@ describe('ClanService.createClan', () => {
     );
     expect(findByIdSpy).toHaveBeenCalledWith(created.id);
     expect(sessionCalls).toEqual([transactionSession]);
+    expect(populateOptions).toEqual([
+      { path: 'players', ordered: true },
+      { path: 'requests', ordered: true },
+      { path: 'owner', ordered: true },
+    ]);
     expect(result.name).toBe('Alpha');
     expect(result.owner).toBe(char.id);
     expect(result.players).toEqual([char.id]);

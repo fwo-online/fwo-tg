@@ -30,11 +30,14 @@ export async function getClanByPlayerRequest(id: string): Promise<Clan | undefin
 }
 
 export async function getClanById(id: string, session?: ClientSession): Promise<Clan> {
+  // ordered: true — populate в серии, иначе параллельные запросы внутри транзакции
+  // приводят к ошибке драйвера MongoDB. См. документацию Mongoose по populate в транзакциях.
+  const ordered = Boolean(session);
   const query = ClanModel.findById(id)
     .orFail(new ValidationError('Клан не найден'))
-    .populate<{ players: Char[] }>('players')
-    .populate<{ requests: Char[] }>('requests')
-    .populate<{ owner: Char }>('owner');
+    .populate<{ players: Char[] }>({ path: 'players', ordered })
+    .populate<{ requests: Char[] }>({ path: 'requests', ordered })
+    .populate<{ owner: Char }>({ path: 'owner', ordered });
 
   if (session) {
     query.session(session);
