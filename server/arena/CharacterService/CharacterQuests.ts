@@ -1,9 +1,11 @@
 import { type Contract, ContractType, type GameResult, QuestType } from '@fwo/shared';
 import { isNotNil } from 'es-toolkit';
+import type { ClientSession, UpdateQuery } from 'mongoose';
 import { claimContractReward } from '@/api/character';
 import type { CharacterService } from '@/arena/CharacterService/CharacterService';
 import { ContractService } from '@/arena/ContractService/ContractService';
 import ValidationError from '@/arena/errors/ValidationError';
+import type { Char } from '@/models/character';
 import type { Item } from '@/models/item';
 import { withCharacterLock } from '@/utils/keyedLock';
 
@@ -80,71 +82,89 @@ export class CharacterQuests {
       }
 
       const { damage = 0, kills = 0, heal = 0, abilitiesUsed = 0 } = result;
-      let updated = false;
+      const fields: Record<string, number> = {};
 
-      for (const contract of this.contracts) {
+      this.contracts.forEach((contract, idx) => {
         if (contract.claimed) {
-          continue;
+          return;
         }
 
+        let delta = 0;
         switch (contract.type) {
           case ContractType.Damage:
-            contract.progress += damage;
+            delta = damage;
             break;
           case ContractType.Kills:
-            contract.progress += kills;
+            delta = kills;
             break;
           case ContractType.Heal:
-            contract.progress += heal;
+            delta = heal;
             break;
           case ContractType.UseAbility:
-            contract.progress += abilitiesUsed;
+            delta = abilitiesUsed;
             break;
         }
 
-        contract.progress = Math.min(contract.progress, contract.goal);
-        updated = true;
-      }
+        const newProgress = Math.min(contract.progress + delta, contract.goal);
+        if (newProgress !== contract.progress) {
+          fields[`contracts.${idx}.progress`] = newProgress;
+        }
+      });
 
-      if (updated) {
-        this.character.charObj.contracts = this.contracts;
-        // Явно сохраняем контракты в БД — saveToDb() уже вызван до этого
-        // (в RewardService.saveRewards), а прогресс обновляется позже в game.on('end')
-        await this.character.save({ contracts: this.contracts });
+      if (Object.keys(fields).length) {
+        await this.character.persistUpdate({ $set: fields } as UpdateQuery<Char>);
       }
     });
   }
 
+  /**
+   * Собирает `$set`-поля прогресса лесных контрактов без записи в БД.
+   * `level` позволяет учесть опыт, начисленный в том же атомарном апдейте.
+   */
+  buildForestContractProgressUpdate(
+    resolvedCount: number,
+    level = this.character.lvl,
+  ): Record<string, number> | undefined {
+    if (!resolvedCount || !this.contracts?.length) {
+      return;
+    }
+
+    const forestPhase = ContractService.getForestPhase(level);
+    const fields: Record<string, number> = {};
+
+    this.contracts.forEach((contract, idx) => {
+      if (contract.claimed) {
+        return;
+      }
+      if (contract.type !== ContractType.ForestLocations) return;
+
+      const contractPhase = ContractService.getForestPhase(level);
+      if (contractPhase !== forestPhase) return;
+
+      const newProgress = Math.min(contract.progress + resolvedCount, contract.goal);
+      if (newProgress !== contract.progress) {
+        fields[`contracts.${idx}.progress`] = newProgress;
+      }
+    });
+
+    if (!Object.keys(fields).length) {
+      return;
+    }
+
+    return fields;
+  }
+
   /** Обновить прогресс лесных контрактов (вызывается при окончании леса) */
-  async updateForestContractProgress(resolvedCount: number) {
+  async updateForestContractProgress(resolvedCount: number, session?: ClientSession) {
     if (!resolvedCount) {
       return;
     }
 
     await withCharacterLock(this.character.id, async () => {
-      if (!this.contracts?.length) {
-        return;
-      }
+      const fields = this.buildForestContractProgressUpdate(resolvedCount);
 
-      const forestPhase = ContractService.getForestPhase(this.character.lvl);
-      let updated = false;
-
-      for (const contract of this.contracts) {
-        if (contract.claimed) {
-          continue;
-        }
-        if (contract.type !== ContractType.ForestLocations) continue;
-
-        const contractPhase = ContractService.getForestPhase(this.character.lvl);
-        if (contractPhase !== forestPhase) continue;
-
-        contract.progress = Math.min(contract.progress + resolvedCount, contract.goal);
-        updated = true;
-      }
-
-      if (updated) {
-        this.character.charObj.contracts = this.contracts;
-        await this.character.save({ contracts: this.contracts });
+      if (fields) {
+        await this.character.persistUpdate({ $set: fields } as UpdateQuery<Char>, { session });
       }
     });
   }
@@ -176,7 +196,7 @@ export class CharacterQuests {
         throw new ValidationError('Контракт не может быть получен');
       }
 
-      // Награда уже записана в БД — синхронизируем кэш один раз, без saveToDb,
+      // Награда уже записана в БД — синхронизируем кэш один раз, без persistUpdate,
       // чтобы ретрай или ошибка сохранения не начислили награду повторно.
       contract.claimed = true;
       this.character.resources.applyRewardToCache({

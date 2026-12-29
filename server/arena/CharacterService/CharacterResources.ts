@@ -1,5 +1,5 @@
 import { entries, type ItemComponent } from '@fwo/shared';
-import type { ClientSession } from 'mongoose';
+import type { ClientSession, QueryFilter, UpdateQuery } from 'mongoose';
 import type { CharacterService } from '@/arena/CharacterService/CharacterService';
 import { calculateLvl } from '@/arena/CharacterService/utils/calculateLvl';
 import ValidationError from '@/arena/errors/ValidationError';
@@ -20,7 +20,7 @@ export interface CharacterResourcesState {
   exp: number;
   bonus: number;
   free: number;
-  vigor: { energy: number; lastResetDate: Date };
+  vigor: { energy: number; lastResetDate: Date } | undefined;
   components: Map<ItemComponent, number>;
 }
 
@@ -84,7 +84,7 @@ export class CharacterResources {
   } {
     const oldLvl = this.character.lvl;
 
-    this.charObj.bonus += Math.round(value / 100);
+    this.addBonus(Math.round(value / 100));
     this.charObj.exp += value;
 
     const newLvl = this.character.lvl;
@@ -147,7 +147,7 @@ export class CharacterResources {
       exp: this.charObj.exp,
       bonus: this.charObj.bonus,
       free: this.charObj.free,
-      vigor: { ...this.charObj.vigor },
+      vigor: this.charObj.vigor ? { ...this.charObj.vigor } : undefined,
       components: new Map(this.charObj.components),
     };
   }
@@ -158,7 +158,9 @@ export class CharacterResources {
     this.charObj.exp = snapshot.exp;
     this.charObj.bonus = snapshot.bonus;
     this.charObj.free = snapshot.free;
-    this.charObj.vigor = { ...snapshot.vigor };
+    this.charObj.vigor = snapshot.vigor
+      ? { ...snapshot.vigor }
+      : (undefined as unknown as Char['vigor']);
     this.charObj.components = new Map(snapshot.components);
   }
 
@@ -208,42 +210,96 @@ export class CharacterResources {
     }
   }
 
-  async addResources(
-    { components, gold, exp, free, bonus, vigor }: Partial<Resources>,
-    session?: ClientSession,
-  ) {
+  /**
+   * Собирает `$inc`/`$set` для начисления ресурсов без записи в БД.
+   * Используется как в `addResources`, так и в составных атомарных апдейтах
+   * (например, завершение леса).
+   */
+  buildAddResourcesUpdate({ components, gold, exp, free, bonus, vigor }: Partial<Resources>) {
+    let levelUpInfo:
+      | { leveledUp: boolean; oldLvl: number; newLvl: number; freeAdded: number }
+      | undefined;
+
+    const inc: Record<string, number> = {};
+    let set: Record<string, unknown> | undefined;
+
+    if (gold) {
+      inc.gold = gold;
+    }
+
+    let freeAdded = 0;
+    let bonusFromExp = 0;
+    if (exp) {
+      const oldLvl = this.character.lvl;
+      const newLvl = calculateLvl(this.charObj.exp + exp);
+      const lvlDifference = newLvl - oldLvl;
+      freeAdded = lvlDifference > 0 ? Math.round(lvlDifference) * 10 : 0;
+      bonusFromExp = Math.round(exp / 100);
+
+      levelUpInfo = {
+        leveledUp: lvlDifference > 0,
+        oldLvl,
+        newLvl,
+        freeAdded,
+      };
+
+      inc.exp = exp;
+    }
+
+    const bonusDelta = (bonus ?? 0) + bonusFromExp;
+    if (bonusDelta) {
+      inc.bonus = bonusDelta;
+    }
+
+    const freeDelta = (free ?? 0) + freeAdded;
+    if (freeDelta) {
+      inc.free = freeDelta;
+    }
+
+    if (components) {
+      entries(CharacterResources.normalizeComponents(components)).forEach(([key, value]) => {
+        if (value) {
+          inc[`components.${key}`] = value;
+        }
+      });
+    }
+
+    if (vigor) {
+      const now = new Date();
+      const last = this.charObj.vigor?.lastResetDate
+        ? new Date(this.charObj.vigor.lastResetDate)
+        : undefined;
+      const isSameDay =
+        !!this.charObj.vigor &&
+        !!last &&
+        last.getUTCFullYear() === now.getUTCFullYear() &&
+        last.getUTCMonth() === now.getUTCMonth() &&
+        last.getUTCDate() === now.getUTCDate();
+      const baseEnergy = isSameDay && this.charObj.vigor ? this.charObj.vigor.energy : 100;
+      const newEnergy = Math.max(0, baseEnergy + vigor);
+      set = { vigor: { energy: newEnergy, lastResetDate: now } };
+    }
+
+    const query: { $inc?: Record<string, number>; $set?: Record<string, unknown> } = {};
+    if (Object.keys(inc).length) {
+      query.$inc = inc;
+    }
+    if (set) {
+      query.$set = set;
+    }
+
+    return { query, levelUpInfo };
+  }
+
+  async addResources(params: Partial<Resources>, session?: ClientSession) {
     return withCharacterLock(this.character.id, async () => {
-      let levelUpInfo:
-        | { leveledUp: boolean; oldLvl: number; newLvl: number; freeAdded: number }
-        | undefined;
+      const { query, levelUpInfo } = this.buildAddResourcesUpdate(params);
 
-      if (vigor) {
-        this.checkVigorReset();
-        this.charObj.vigor.energy = Math.max(0, this.charObj.vigor.energy + vigor);
-        this.charObj.vigor.lastResetDate = new Date();
+      if (!query.$inc && !query.$set) {
+        return levelUpInfo;
       }
 
-      if (components) {
-        this.addComponents(components);
-      }
-
-      if (gold) {
-        this.addGold(gold);
-      }
-
-      if (exp) {
-        levelUpInfo = this.addExp(exp);
-      }
-
-      if (free) {
-        this.addFree(free);
-      }
-
-      if (bonus) {
-        this.addBonus(bonus);
-      }
-
-      await this.character.saveToDb(session);
+      await this.character.persistUpdate(query as UpdateQuery<Char>, { session });
 
       return levelUpInfo;
     });
@@ -255,29 +311,54 @@ export class CharacterResources {
     session?: ClientSession,
   ) {
     await withCharacterLock(this.character.id, async () => {
-      this.validateResources({ components, gold, free, bonus });
+      const normalizedComponents = components
+        ? CharacterResources.normalizeComponents(components)
+        : undefined;
+      this.validateResources({
+        components: normalizedComponents,
+        gold,
+        free,
+        bonus,
+      });
 
-      if (components) {
-        this.charObj.components.forEach((value, key) => {
-          if (components[key]) {
-            this.charObj.components.set(key, value - components[key]);
+      const inc: Record<string, number> = {};
+      const filter: Record<string, unknown> = {};
+
+      if (gold) {
+        inc.gold = -gold;
+        filter.gold = { $gte: gold };
+      }
+
+      if (free) {
+        inc.free = -free;
+        filter.free = { $gte: free };
+      }
+
+      if (bonus) {
+        inc.bonus = -bonus;
+        filter.bonus = { $gte: bonus };
+      }
+
+      if (normalizedComponents) {
+        entries(normalizedComponents).forEach(([key, value]) => {
+          if (value) {
+            inc[`components.${key}`] = -value;
+            filter[`components.${key}`] = { $gte: value };
           }
         });
       }
 
-      if (gold) {
-        this.charObj.gold -= gold;
+      if (!Object.keys(inc).length) {
+        return;
       }
 
-      if (free) {
-        this.charObj.free -= free;
+      const updated = await this.character.persistUpdate({ $inc: inc } as UpdateQuery<Char>, {
+        filter: filter as QueryFilter<Char>,
+        session,
+      });
+      if (!updated) {
+        throw new ValidationError('Недостаточно ресурсов');
       }
-
-      if (bonus) {
-        this.charObj.bonus -= bonus;
-      }
-
-      await this.character.saveToDb(session);
     });
   }
 

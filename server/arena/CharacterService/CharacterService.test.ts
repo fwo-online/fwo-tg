@@ -24,8 +24,6 @@ describe('CharacterService', () => {
     });
 
     character = await CharacterService.getCharacterById(char.id);
-    // @ts-expect-error
-    spyOn(character, 'saveToDb').mockImplementation(async () => character.charObj);
   });
 
   afterEach(() => {
@@ -124,12 +122,44 @@ describe('CharacterService', () => {
     });
   });
 
-  it('propagates database errors from saveToDb', async () => {
-    const char = await TestUtils.createCharacter({});
+  it('persistUpdate propagates DB errors and leaves cache unchanged', async () => {
+    const char = await TestUtils.createCharacter({ gold: 100 });
     const service = new CharacterService(char as any);
     spyOn(characterApi, 'updateCharacter').mockRejectedValue(new Error('db down'));
 
-    await expect(service.saveToDb()).rejects.toThrow('db down');
+    await expect(service.persistUpdate({ $inc: { gold: 1 } })).rejects.toThrow('db down');
+    expect(service.charObj.gold).toBe(100);
+  });
+
+  it('persistUpdate syncs cache scalar fields from DB document and preserves populated relations', async () => {
+    const char = await TestUtils.createCharacter({
+      gold: 100,
+      exp: 10,
+      bonus: 2,
+      weapon: { type: 'chop' },
+    });
+    await TestUtils.createClan(char as any);
+    const service = new CharacterService(char as any);
+    const itemsBefore = service.charObj.items;
+    const equipmentBefore = service.charObj.equipment;
+    const clanBefore = service.charObj.clan;
+
+    const updateSpy = spyOn(characterApi, 'updateCharacter').mockResolvedValue({
+      gold: 150,
+      exp: 20,
+      bonus: 7,
+    } as any);
+
+    await service.persistUpdate({ $inc: { gold: 50 } });
+
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    expect(service.charObj.gold).toBe(150);
+    expect(service.charObj.exp).toBe(20);
+    expect(service.charObj.bonus).toBe(7);
+    expect(service.charObj.items).toBe(itemsBefore);
+    expect(service.charObj.equipment).toBe(equipmentBefore);
+    expect(service.charObj.clan).toBe(clanBefore);
+    expect(service.charObj.clan).toBeDefined();
   });
 
   describe('CharacterQuests', () => {
@@ -148,8 +178,6 @@ describe('CharacterService', () => {
       });
 
       character = await CharacterService.getCharacterById(char.id);
-      // @ts-expect-error
-      spyOn(character, 'saveToDb').mockImplementation(async () => character.charObj);
     });
 
     it.skip('should update quest', async () => {

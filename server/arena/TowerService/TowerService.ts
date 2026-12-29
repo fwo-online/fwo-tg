@@ -1,7 +1,7 @@
 import EventEmitter from 'node:events';
 import { monstersClanName, playersClanName, TowerState } from '@fwo/shared';
 import { times } from 'es-toolkit/compat';
-import { type HydratedDocument, Types } from 'mongoose';
+import { type HydratedDocument, Types, type UpdateQuery } from 'mongoose';
 import arena from '@/arena';
 import { CharacterService } from '@/arena/CharacterService';
 import type GameService from '@/arena/GameService';
@@ -10,6 +10,7 @@ import { createAlpha } from '@/arena/MonsterService/monsters/alpha';
 import { createWolf } from '@/arena/MonsterService/monsters/wolf';
 import type { Player } from '@/arena/PlayersService';
 import { createTowerGame } from '@/helpers/gameHelper';
+import type { Char } from '@/models/character';
 import { ClanModel } from '@/models/clan';
 import { type Tower, TowerModel } from '@/models/tower';
 import { maintenanceService } from '@/services/maintenance/MaintenanceService';
@@ -201,15 +202,20 @@ export class TowerService extends EventEmitter<{
 
   async resetTowerIds(characters: CharacterService[], lose = true) {
     await Promise.all(
-      characters.filter(Boolean).map(async (character) => {
-        character.towerID = '';
-        character.lastTower = new Date();
-        if (lose) {
-          character.towerAvailable = false;
+      characters.map(async (character) => {
+        if (!character) {
+          return;
         }
-        await character.saveToDb().catch((error) => {
+        character.towerID = '';
+        try {
+          const $set = {
+            lastTower: new Date(),
+            ...(lose ? { towerAvailable: false } : {}),
+          };
+          await character.persistUpdate({ $set } as UpdateQuery<Char>);
+        } catch (error) {
           console.error('Failed to save character after tower reset:', error);
-        });
+        }
       }),
     );
   }

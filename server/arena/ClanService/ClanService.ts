@@ -21,6 +21,7 @@ import arena from '@/arena';
 import { CharacterService } from '@/arena/CharacterService';
 import ValidationError from '@/arena/errors/ValidationError';
 import type { Clan } from '@/models/clan';
+import { withCharacterLock } from '@/utils/keyedLock';
 
 /**
  * Clan Service
@@ -60,37 +61,43 @@ export class ClanService {
    * @param name - название клана
    */
   static async createClan(charId: string, name: string) {
-    const char = await CharacterService.getCharacterById(charId);
-    if (char.clan) {
-      throw new ValidationError('Вы уже состоите в клане');
-    }
-    if (
-      [reservedClanName, monstersClanName, playersClanName].some(
-        (reserved) => reserved.toLowerCase() === name.toLowerCase(),
-      )
-    ) {
-      throw new ValidationError('Недопустимое название клана');
-    }
-    char.resources.validateResources({ gold: clanLvlCost[0] });
+    return withCharacterLock(charId, async () => {
+      const char = await CharacterService.getCharacterById(charId);
+      if (char.clan) {
+        throw new ValidationError('Вы уже состоите в клане');
+      }
+      if (
+        [reservedClanName, monstersClanName, playersClanName].some(
+          (reserved) => reserved.toLowerCase() === name.toLowerCase(),
+        )
+      ) {
+        throw new ValidationError('Недопустимое название клана');
+      }
+      char.resources.validateResources({ gold: clanLvlCost[0] });
 
-    const prevGold = char.charObj.gold;
-    const prevClan = char.charObj.clan;
-    let clan: Clan;
-    try {
-      clan = await mongoose.connection.transaction(async () => {
-        const created = await createClan(charId, name);
-        await char.resources.takeResources({ gold: clanLvlCost[0] });
-        await char.joinClan(created);
-        return created;
-      });
-    } catch (e) {
-      char.charObj.gold = prevGold;
-      char.charObj.clan = prevClan;
-      throw e;
-    }
+      const prevGold = char.charObj.gold;
+      const prevClan = char.charObj.clan;
+      let clan: Clan;
+      try {
+        clan = await mongoose.connection.transaction(async (session) => {
+          // Драйвер может повторить колбэк при временной ошибке — возвращаем кэш
+          // золота и клана к снимку, чтобы не списать золото дважды.
+          char.charObj.gold = prevGold;
+          char.charObj.clan = prevClan;
+          const created = await createClan(charId, name, session);
+          await char.resources.takeResources({ gold: clanLvlCost[0] }, session);
+          await char.joinClan(created, session);
+          return created;
+        });
+      } catch (e) {
+        char.charObj.gold = prevGold;
+        char.charObj.clan = prevClan;
+        throw e;
+      }
 
-    arena.clans.set(clan.id, clan);
-    return ClanService.toObject(clan);
+      arena.clans.set(clan.id, clan);
+      return ClanService.toObject(clan);
+    });
   }
 
   private static async updateClan(id: string, query: UpdateQuery<Clan>) {

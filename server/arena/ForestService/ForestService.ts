@@ -19,7 +19,7 @@ import {
   getForestRewardMultiplier,
   keys,
 } from '@fwo/shared';
-import type { HydratedDocument } from 'mongoose';
+import type { HydratedDocument, UpdateQuery } from 'mongoose';
 import arena from '@/arena';
 import { CharacterService } from '@/arena/CharacterService';
 import ValidationError from '@/arena/errors/ValidationError';
@@ -28,8 +28,10 @@ import MiscService from '@/arena/MiscService';
 import { Player } from '@/arena/PlayersService';
 import { deathEcho } from '@/arena/passiveSkills';
 import { RewardService } from '@/arena/RewardService';
+import type { Char } from '@/models/character';
 import { type Forest, type ForestEventData, ForestModel } from '@/models/forest';
 import { maintenanceService } from '@/services/maintenance/MaintenanceService';
+import { withCharacterLock } from '@/utils/keyedLock';
 import { getActionByType, getEventHandler, getRandomEvent } from './events';
 
 const CHECK_INTERVAL = 2000; // Проверка каждую секунду
@@ -591,63 +593,92 @@ export class ForestService extends EventEmitter<{
     }
 
     await maintenanceService.trackPendingWork(async () => {
-      console.debug(`Forest debug:: ${this.id} ending forest`, reason);
-
-      if (this.checkInterval) {
-        clearInterval(this.checkInterval);
-        this.checkInterval = undefined;
-      }
-
-      this.forest.state = ForestState.Finished;
-      this.forest.ended = true;
-      this.forest.died = reason === 'death';
       try {
-        await this.forest.save();
-      } catch (e) {
-        console.error(`Forest debug:: ${this.id} failed to save forest:`, e);
-      }
+        console.debug(`Forest debug:: ${this.id} ending forest`, reason);
 
-      // Обновляем персонажа
-      this.character.forestID = '';
-      this.character.lastForest = new Date();
-
-      const winner = reason !== 'death';
-      const gold = winner ? this.player.stats.collect.gold : 0;
-      const components = winner ? this.player.stats.collect.components : {};
-      const vigorExp = RewardService.calculateVigorExp(
-        this.character,
-        this.player.stats.collect.exp,
-      );
-      const exp = Math.floor(vigorExp * this.getRewardMultiplier());
-      const vigor = this.battleRounds > 0 ? -this.battleRounds : undefined;
-      const eventsCount = this.getEventsCount();
-
-      const result: GameResult = {
-        player: this.player.toObject(),
-        exp,
-        gold,
-        components,
-        winner,
-        alive: winner,
-      };
-
-      delete arena.forests?.[this.id];
-
-      await this.character.batchSave(async () => {
-        if (!winner) {
-          await this.character.updatePenalty('forest_death', 60);
+        if (this.checkInterval) {
+          clearInterval(this.checkInterval);
+          this.checkInterval = undefined;
         }
 
-        await this.character.resources.addResources({ gold, exp, components, vigor });
+        this.forest.state = ForestState.Finished;
+        this.forest.ended = true;
+        this.forest.died = reason === 'death';
+        try {
+          await this.forest.save();
+        } catch (e) {
+          console.error(`Forest debug:: ${this.id} failed to save forest:`, e);
+        }
 
-        // Обновление лесных контрактов (после завершения, одним накопленным счётчиком)
-        await this.character.quests.updateForestContractProgress(eventsCount);
+        // Обновляем персонажа
+        this.character.forestID = '';
+        const lastForest = new Date();
+
+        const winner = reason !== 'death';
+        const gold = winner ? this.player.stats.collect.gold : 0;
+        const components = winner ? this.player.stats.collect.components : {};
+        const vigorExp = RewardService.calculateVigorExp(
+          this.character,
+          this.player.stats.collect.exp,
+        );
+        const exp = Math.floor(vigorExp * this.getRewardMultiplier());
+        const vigor = this.battleRounds > 0 ? -this.battleRounds : undefined;
+        const eventsCount = this.getEventsCount();
+
+        const result: GameResult = {
+          player: this.player.toObject(),
+          exp,
+          gold,
+          components,
+          winner,
+          alive: winner,
+        };
+
+        delete arena.forests?.[this.id];
+
+        await withCharacterLock(this.character.id, async () => {
+          const resourcesResult = this.character.resources.buildAddResourcesUpdate({
+            gold,
+            exp,
+            components,
+            vigor,
+          });
+
+          const $set: Record<string, unknown> = { lastForest };
+
+          if (!winner) {
+            $set.penalty = this.character.buildPenalty('forest_death', 60);
+          }
+
+          if (resourcesResult.query.$set) {
+            Object.assign($set, resourcesResult.query.$set);
+          }
+
+          // Прогресс контрактов считаем по уровню после начисления опыта
+          const contractLevel = resourcesResult.levelUpInfo?.newLvl ?? this.character.lvl;
+          const contractFields = this.character.quests.buildForestContractProgressUpdate(
+            eventsCount,
+            contractLevel,
+          );
+          if (contractFields) {
+            Object.assign($set, contractFields);
+          }
+
+          // Один атомарный апдейт документа персонажа: lastForest, штраф, ресурсы и контракты
+          const update: Record<string, unknown> = { $set };
+          if (resourcesResult.query.$inc) {
+            update.$inc = resourcesResult.query.$inc;
+          }
+
+          await this.character.persistUpdate(update as UpdateQuery<Char>);
+        });
 
         ForestService.emitter.emit('end', this, reason, result);
-      });
 
-      this.emit('end', this, reason, result);
-      this.removeAllListeners();
+        this.emit('end', this, reason, result);
+      } finally {
+        this.removeAllListeners();
+      }
     });
   }
 

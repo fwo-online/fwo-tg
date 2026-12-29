@@ -1,7 +1,7 @@
 import type { ItemSet, Modifiers } from '@fwo/shared';
 import { type Attributes, attributesSchema, ItemWear } from '@fwo/shared';
 import { every } from 'es-toolkit/compat';
-import type { ClientSession } from 'mongoose';
+import type { ClientSession, QueryFilter, UpdateQuery } from 'mongoose';
 import { array, parse } from 'valibot';
 import arena from '@/arena';
 import { ActionService } from '@/arena/ActionService';
@@ -11,6 +11,7 @@ import { ItemService } from '@/arena/ItemService';
 import type { Char } from '@/models/character';
 import type { Item } from '@/models/item';
 import { assignWithSum } from '@/utils/assignWithSum';
+import { withCharacterLock } from '@/utils/keyedLock';
 
 export class CharacterInventory {
   harksFromItems: Attributes;
@@ -144,7 +145,6 @@ export class CharacterInventory {
       }
     });
 
-    await this.character.saveToDb();
     this.updateHarkFromItems();
   }
 
@@ -155,74 +155,79 @@ export class CharacterInventory {
   }
 
   async addItem(item: Item, session?: ClientSession) {
-    this.charObj.items.push(item);
-
-    await this.character.saveToDb(session);
+    await withCharacterLock(this.character.id, async () => {
+      const itemId = item._id ?? item.id;
+      await this.character.persistUpdate({ $push: { items: itemId } } as UpdateQuery<Char>, {
+        session,
+      });
+      this.charObj.items.push(item);
+    });
   }
 
-  async removeItem(itemId: string) {
-    const item = this.getItem(itemId);
-    if (!item) {
-      throw new ValidationError('Предмет не найден');
-    }
-    if (this.isEquipped(item)) {
-      throw new ValidationError('Нельзя продать надетый предмет');
-    }
+  async removeItem(itemId: string, session?: ClientSession) {
+    return withCharacterLock(this.character.id, async () => {
+      const item = this.getItem(itemId);
+      if (!item) {
+        throw new ValidationError('Предмет не найден');
+      }
+      if (this.isEquipped(item)) {
+        throw new ValidationError('Нельзя продать надетый предмет');
+      }
 
-    this.charObj.items = this.charObj.items.filter(({ id }) => item.id !== id);
-    this.unEquipNonEquippableItems();
+      const updated = await this.character.persistUpdate(
+        { $pull: { items: item._id ?? item.id } } as UpdateQuery<Char>,
+        { session, filter: { items: itemId } as QueryFilter<Char> },
+      );
+      if (!updated) {
+        throw new ValidationError('Предмет не найден');
+      }
+      this.charObj.items = this.charObj.items.filter(({ id }) => item.id !== id);
+      this.updateHarkFromItems();
 
-    await this.character.saveToDb();
-
-    return item;
+      return item;
+    });
   }
 
   public async equipItem(itemId: string) {
-    const item = this.getItem(itemId);
-    if (!item) {
-      throw new ValidationError('Предмет не найден');
-    }
-
-    if (!this.hasRequiredAttributes(item)) {
-      throw new ValidationError('Недостаточно характеристик');
-    }
-
-    if (!this.canEquip(item)) {
-      throw new ValidationError('На этом месте уже надет другой предмет');
-    }
-
-    this.equipment.set(item.wear, item);
-    this.updateHarkFromItems();
-
-    await this.character.saveToDb();
-  }
-
-  async unEquipItem(itemId: string) {
-    const item = this.getItem(itemId);
-    if (!item) {
-      throw new ValidationError('Предмет не найден');
-    }
-
-    this.equipment.delete(item.wear);
-    await this.unEquipNonEquippableItems();
-
-    await this.character.saveToDb();
-  }
-
-  async unEquipNonEquippableItems() {
-    this.updateHarkFromItems();
-
-    for (const wear in this.equipment) {
-      const equippedItem = this.equipment.get(wear as ItemWear);
-      if (!equippedItem) {
-        continue;
+    await withCharacterLock(this.character.id, async () => {
+      const item = this.getItem(itemId);
+      if (!item) {
+        throw new ValidationError('Предмет не найден');
       }
 
-      const item = this.getItem(equippedItem.id);
-      if (item && (!this.hasRequiredAttributes(item) || !this.canEquip(item))) {
-        return this.unEquipItem(item.id);
+      if (!this.hasRequiredAttributes(item)) {
+        throw new ValidationError('Недостаточно характеристик');
       }
-    }
+
+      if (!this.canEquip(item)) {
+        throw new ValidationError('На этом месте уже надет другой предмет');
+      }
+
+      const itemIdValue = item._id ?? item.id;
+      await this.character.persistUpdate({
+        $set: { [`equipment.${item.wear}`]: itemIdValue },
+      } as UpdateQuery<Char>);
+      this.equipment.set(item.wear, item);
+      this.updateHarkFromItems();
+    });
+  }
+
+  async unEquipItem(itemId: string, session?: ClientSession) {
+    await withCharacterLock(this.character.id, async () => {
+      const item = this.getItem(itemId);
+      if (!item) {
+        throw new ValidationError('Предмет не найден');
+      }
+
+      await this.character.persistUpdate(
+        {
+          $unset: { [`equipment.${item.wear}`]: '' },
+        } as UpdateQuery<Char>,
+        { session },
+      );
+      this.equipment.delete(item.wear);
+      this.updateHarkFromItems();
+    });
   }
 
   hasRequiredAttributes(item: Item) {

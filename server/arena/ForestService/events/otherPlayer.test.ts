@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import EventEmitter from 'node:events';
 import {
   ForestEventAction,
@@ -7,16 +7,23 @@ import {
   ForestState,
   ItemComponent,
 } from '@fwo/shared';
+import mongoose from 'mongoose';
+import type { ClientSession } from 'mongoose';
 import type GameService from '@/arena/GameService';
 import * as gameHelper from '@/helpers/gameHelper';
 import TestUtils from '@/utils/testUtils';
 import { ForestEnemyPlayerHandler } from './otherPlayer';
+
+const testSession = {} as ClientSession;
 
 describe('ForestEnemyPlayerHandler / OtherPlayer event', () => {
   beforeEach(() => {
     TestUtils.cleanupForests();
     ForestEnemyPlayerHandler.sessions.clear();
     ForestEnemyPlayerHandler.forestToSession.clear();
+    spyOn(mongoose.connection, 'transaction').mockImplementation(async (fn: any) =>
+      fn(testSession),
+    );
   });
 
   afterEach(() => {
@@ -25,6 +32,7 @@ describe('ForestEnemyPlayerHandler / OtherPlayer event', () => {
     }
     TestUtils.cleanupForests();
     TestUtils.restoreRandom();
+    mock.restore();
   });
 
   it('resolves encounter via timeout when one player acts and the other is AFK, without hanging either forest', async () => {

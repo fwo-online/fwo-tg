@@ -1,6 +1,7 @@
 import { calculateDynamicAttributes } from '@fwo/shared';
 import { sum } from 'es-toolkit';
 import { every } from 'es-toolkit/compat';
+import type { QueryFilter, UpdateQuery } from 'mongoose';
 import type { CharacterService } from '@/arena/CharacterService';
 import ValidationError from '@/arena/errors/ValidationError';
 import type { HarksLvl } from '@/data/harks';
@@ -48,12 +49,30 @@ export class CharacterAttributes {
         throw new ValidationError('Аттрибут не может быть уменьшен');
       }
 
-      const free = sum(Object.values(harks)) - sum(Object.values(this.charObj.harks));
+      const deltas: Record<string, number> = {};
+      for (const key of Object.keys(harks) as Array<keyof HarksLvl>) {
+        const delta = harks[key] - this.charObj.harks[key];
+        if (delta) {
+          deltas[`harks.${key}`] = delta;
+        }
+      }
 
-      await this.character.resources.takeResources({ free });
-      this.charObj.harks = harks;
+      const free = sum(Object.values(deltas));
+      const inc: Record<string, number> = { ...deltas };
+      if (free) {
+        inc.free = -free;
+      }
+      if (!Object.keys(inc).length) {
+        return;
+      }
 
-      await this.character.saveToDb();
+      const updated = await this.character.persistUpdate(
+        { $inc: inc } as UpdateQuery<Char>,
+        free > 0 ? { filter: { free: { $gte: free } } as QueryFilter<Char> } : {},
+      );
+      if (!updated) {
+        throw new ValidationError('Недостаточно очков');
+      }
     });
   }
 
@@ -61,9 +80,12 @@ export class CharacterAttributes {
     await withCharacterLock(this.character.id, async () => {
       const defaultAttributes = profsData[this.character.class].hark;
       const free = sum(Object.values(this.charObj.harks)) - sum(Object.values(defaultAttributes));
+      const query: Record<string, unknown> = { $set: { harks: defaultAttributes } };
+      if (free) {
+        query.$inc = { free };
+      }
 
-      this.charObj.harks = defaultAttributes;
-      await this.character.resources.addResources({ free });
+      await this.character.persistUpdate(query as UpdateQuery<Char>);
     });
   }
 }

@@ -75,8 +75,8 @@ stateDiagram-v2
 1. **Старт матчей и тренировок:** между удалением из очереди и регистрацией в `arena.games` / `arena.towers` выполняются DB-вызовы (`createGameApi`, `TowerModel.create`). В частности, для `practice` метод `MatchMakingService.push()` вызывает `queue.start()` напрямую, минуя `MatchMakingService.start(type)`.
 2. **Вход в лес:** между вызовом `forest:enter` и регистрацией в `arena.forests`.
 3. **Пост-игровое сохранение (`server/helpers/gameHelper.ts`):** обработчик `game.on('end')` сначала дважды выполняет `await broadcast.send(...)` (Telegram API), и только затем сохраняет `updateQuestProgress` и `addGameStat` (а после этого ждёт `sleep(10000)` перед закрытием топика форума). Если учитывать только блок сохранения, при медленном ответе Telegram `pendingWork` оставался бы `0` дольше settle-таймера.
-4. **Сохранение наград леса (`server/arena/ForestService/ForestService.ts`):** `endForest()` удаляет запись из `arena.forests` **до** `await this.character.batchSave(...)` и эмитит статическое событие `ForestService.emitter.emit('end', ...)` **внутри** коллбэка `batchSave`, то есть до фактической записи в MongoDB (`flushSaveToDb()`).
-5. **Сохранение статусов башни (`server/arena/TowerService/TowerService.ts`):** `endTower()` вызывает `resetTowerIds()`, где сохранение персонажей (`character.saveToDb()`) сейчас выполняется fire-and-forget (`void`).
+4. **Сохранение наград леса (`server/arena/ForestService/ForestService.ts`):** `endForest()` удаляет запись из `arena.forests` и в `withCharacterLock` выполняет **один атомарный** `await this.character.persistUpdate({ $set, $inc })` (в `$set` — `lastForest`, штраф `forest_death`, `vigor` и прогресс лесных контрактов; в `$inc` — золото, опыт, бонус и компоненты), после чего эмитит статическое событие `ForestService.emitter.emit('end', ...)`; очистка слушателей (`removeAllListeners()`) гарантирована в `finally`.
+5. **Сохранение статусов башни (`server/arena/TowerService/TowerService.ts`):** `endTower()` в `maintenanceService.trackPendingWork` ожидает `resetTowerIds()`, который для каждого персонажа выполняет `await character.persistUpdate(...)` (ошибки логируются), и `tower.save()`.
 
 Чтобы сервер гарантированно не перешёл в `ready` ни в одно из этих окон:
 - `MaintenanceService` поддерживает счётчик `pendingWork` с хелпером `trackPendingWork<T>(fn: () => Promise<T>): Promise<T>` (синхронный инкремент до вызова `fn()`, декремент в `finally` + перепроверка завершения drain).
@@ -84,8 +84,8 @@ stateDiagram-v2
   - запуск матча в `MatchMakingService.start(type)` **и** прямой вызов `queue.start()` для `practice` внутри `MatchMakingService.push()`;
   - создание леса в `forest:enter`;
   - обработчик `game.on('end')` в `server/helpers/gameHelper.ts` — **начиная синхронно с первой строки обработчика** (до первого `await broadcast.send(...)`) и до завершения `Promise.all(...)` с `updateQuestProgress` и `addGameStat` (не включая последующие `sleep(10000)` и `broadcast.close()`, чтобы не задерживать уведомление на 10 лишних секунд);
-  - завершение леса в `ForestService.endForest()` — начиная **до** `delete arena.forests?.[this.id]` и охватывая весь `await this.character.batchSave(...)` целиком (включая `flushSaveToDb()`), что покрывает все пути выхода (`death`, `maxTime`, `exit` и `evacuateForests`);
-  - завершение башни в `TowerService.endTower()` — с ожиданием всех `character.saveToDb()` в `resetTowerIds()`.
+  - завершение леса в `ForestService.endForest()` — весь метод-сценарий завершения оборачивается в `maintenanceService.trackPendingWork(...)`, включая `await this.forest.save()` и единственный атомарный `await this.character.persistUpdate({ $set, $inc })` (под `withCharacterLock`), что покрывает все пути выхода (`death`, `maxTime`, `exit` и `evacuateForests`);
+  - завершение башни в `TowerService.endTower()` — с ожиданием `resetTowerIds()` (все `character.persistUpdate(...)`) и `tower.save()`.
 - Переход `draining → ready` дополнительно выполняется через короткий **settle-таймер (`1500 ms`)**: при получении события завершения сессии или обнулении `pendingWork` (если `isEmpty()`) запускается таймер, по истечении которого `isEmpty()` проверяется повторно. Если за это время появилась новая работа или режим был отменён (`cancelDrain()`), таймер сбрасывается.
 
 #### Снимок активности (`getSnapshot()`)
@@ -179,10 +179,11 @@ export interface MaintenanceSnapshot {
      - В `ForestService.handleBattleEnd()`: если `playerAlive === true` и `this.evacuateAfterBattle === true`, то после `await this.applyRewards(reward)` и `this.forest.battlesWon++` вместо `scheduleNextEvent()` сразу вызывается `await this.endForest('exit')`. (Если игрок погиб — штатно выполняется `await this.endForest('death')`.)
    - **Если `forest.forest.state === ForestState.Waiting` или `ForestState.Event`:**
      - Сбрасывается `forest.currentEvent = undefined`.
-     - Вызывается `await forest.endForest('exit')`:
+     - Вызывается `await forest.endForest('exit')` (внутри `maintenanceService.trackPendingWork`):
        - `winner = true` → игрок сохраняет **100% собранного золота, опыта и компонентов**;
        - дебафф `forest_death` **не накладывается**;
        - прогресс лесных контрактов обновляется штатно;
+       - все изменения персонажа (`lastForest`, `vigor`, ресурсы, контракты) записываются одним атомарным `character.persistUpdate({ $set, $inc })`;
        - клиент получает WS-событие `forest:end` и корректно возвращается на главный экран.
 4. При вызове `cancelDrain()` флаг `evacuateAfterBattle` сбрасывается в `false` у всех оставшихся лесов.
 5. Метод возвращает сводку `{ evacuatedNow, deferredAfterBattle, failed }` для отображения админу.
@@ -307,7 +308,7 @@ docker compose exec -T server bun -e 'console.log(await (await fetch("http://127
    - `await bot.stop()` — освобождает Telegram long polling до старта нового контейнера (предотвращает `409 Conflict`);
    - `await io.close()` — закрывает WebSocket-подключения;
    - `await httpServer.stop()` — останавливает `Bun.serve` (ссылка на экземпляр сохраняется в `server/fwo.ts`);
-   - `await maintenanceService.waitForPendingWork(5000)` — дожидается завершения уже запущенных сохранений в БД (`batchSave()`, квесты, статистика) в пределах 5s;
+   - `await maintenanceService.waitForPendingWork(5000)` — дожидается завершения уже запущенных операций `trackPendingWork` (финализация леса/башни с атомарным `persistUpdate()`, квесты, статистика, создание матчей) в пределах 5s;
    - `await mongoose.disconnect()` — корректно закрывает соединение с MongoDB (**не** `closeDatabase()`, которая удаляет базу!).
 5. Выход `process.exit(0)`.
 
@@ -339,8 +340,8 @@ docker compose exec -T server bun -e 'console.log(await (await fetch("http://127
 3. **Интеграция с игровыми сервисами:**
    - `MatchMakingService`: блокировка в `validate()` до `playerAttempts`, guard в `main()` / `start()`, `clearAllQueues()`, `trackPendingWork` в `start()` **и** в ветке прямого запуска `practice` внутри `push()`.
    - `server/server/ws/forest.ts`: блокировка `forest:enter`, `trackPendingWork`.
-   - `ForestService` и `ForestEnemyPlayerHandler`: `trackPendingWork` в `endForest()` до удаления из `arena.forests` и поверх `character.batchSave()`, флаг `evacuateAfterBattle`, `clearAllSessions()`, пропуск новых PvP-встреч в drain-режиме.
-   - `TowerService`: `trackPendingWork` в `endTower()` с ожиданием `saveToDb()` в `resetTowerIds()`.
+   - `ForestService` и `ForestEnemyPlayerHandler`: `trackPendingWork` в `endForest()` охватывает завершение целиком, включая `forest.save()` и один атомарный `character.persistUpdate({ $set, $inc })` под `withCharacterLock`, флаг `evacuateAfterBattle`, `clearAllSessions()`, пропуск новых PvP-встреч в drain-режиме.
+   - `TowerService`: `trackPendingWork` в `endTower()` с ожиданием `resetTowerIds()` (`persistUpdate()` для каждого персонажа) и `tower.save()`.
    - `server/helpers/gameHelper.ts`: `trackPendingWork` с самого начала `game.on('end')` (до `broadcast.send()`) и до завершения `updateQuestProgress` / `addGameStat`.
 4. **Telegram-обработчик `/maintenance`:** `server/bot/maintenanceHandler.ts`, подключение в `server/bot/index.ts` с проверкой администратора основного канала (`BOT_CHATID`).
 5. **HTTP `/health` и `SIGTERM`/`SIGINT`:** расширение `/health` в `server/server/index.ts` и корректная остановка ресурсов в `server/fwo.ts`.

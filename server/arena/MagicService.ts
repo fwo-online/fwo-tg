@@ -1,8 +1,8 @@
 import { canLearnMagic, getLearnMagicCost, type MagicBranchId } from '@fwo/shared';
-import { withCharacterLock } from '@/utils/keyedLock';
 import arena from '@/arena';
 import ValidationError from '@/arena/errors/ValidationError';
 import type { Prof } from '@/data/profs';
+import { withCharacterLock } from '@/utils/keyedLock';
 import type { CharacterService } from './CharacterService';
 
 /**
@@ -56,8 +56,7 @@ export default class MagicService {
         throw new ValidationError('Недостаточно очков бонусов');
       }
 
-      await character.resources.takeResources({ bonus: cost });
-      await character.learnMagic(magicName, currentCharMagicLvl + 1);
+      await character.learnMagic(magicName, currentCharMagicLvl + 1, cost);
 
       return magic.toObject();
     });
@@ -78,11 +77,7 @@ export default class MagicService {
         }
       }
 
-      await character.resetMagics();
-
-      if (totalRefundBonus > 0) {
-        await character.resources.addResources({ bonus: totalRefundBonus });
-      }
+      await character.resetMagics(totalRefundBonus);
 
       return {
         refundedBonus: totalRefundBonus,
