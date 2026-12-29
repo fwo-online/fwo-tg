@@ -7,6 +7,7 @@ import {
   formatChatTime,
   getChatAuthorName,
   getChatPreviewText,
+  getMsUntilNextLocalMidnight,
   isChatNearBottom,
   isChatTickerHidden,
   MAX_CACHED_MESSAGES,
@@ -192,6 +193,23 @@ describe('formatChatTime', () => {
 
     expect(formatChatTime('', now)).toBe('');
     expect(formatChatTime('not-a-date', now)).toBe('');
+  });
+});
+
+describe('getMsUntilNextLocalMidnight', () => {
+  it('returns the delay to the next local midnight', () => {
+    const now = new Date(2026, 0, 2, 23, 30, 0, 0);
+
+    expect(getMsUntilNextLocalMidnight(now)).toBe(30 * 60 * 1000);
+  });
+
+  it('handles month and year boundaries', () => {
+    expect(getMsUntilNextLocalMidnight(new Date(2025, 11, 31, 23, 0))).toBe(60 * 60 * 1000);
+    expect(getMsUntilNextLocalMidnight(new Date(2026, 0, 31, 12, 0))).toBe(12 * 60 * 60 * 1000);
+  });
+
+  it('returns a full day right at local midnight', () => {
+    expect(getMsUntilNextLocalMidnight(new Date(2026, 0, 3, 0, 0))).toBe(24 * 60 * 60 * 1000);
   });
 });
 

@@ -6,6 +6,7 @@
     formatChatTime,
     getChatAuthorName,
     getChatPreviewText,
+    getMsUntilNextLocalMidnight,
     isChatNearBottom,
   } from "./chat";
   import type { ChatStore } from "./chat.svelte";
@@ -17,9 +18,27 @@
   let listElement: HTMLDivElement | undefined = $state();
   let previousTailId: string | undefined;
   let isAtBottom = true;
+  let now = $state(new Date());
 
   $effect(() => {
     sheetOpen = chat.isOpen;
+  });
+
+  // Keep date labels in sync with the local calendar: refresh on open and at each local midnight.
+  $effect(() => {
+    if (!chat.isOpen) {
+      return;
+    }
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleMidnightRefresh = () => {
+      const current = new Date();
+      now = current;
+      timer = setTimeout(scheduleMidnightRefresh, getMsUntilNextLocalMidnight(current));
+    };
+    scheduleMidnightRefresh();
+
+    return () => clearTimeout(timer);
   });
 
   const handleScroll = (event: Event) => {
@@ -172,7 +191,7 @@
                 <div class="flex items-baseline gap-1.5">
                   <span class="text-xs font-bold">{getChatAuthorName(message.author)}</span>
                   <span class="text-[10px] opacity-50 whitespace-nowrap">
-                    {formatChatTime(message.createdAt)}
+                    {formatChatTime(message.createdAt, now)}
                   </span>
                 </div>
                 <p class="whitespace-pre-wrap break-words text-sm leading-snug">{message.text}</p>

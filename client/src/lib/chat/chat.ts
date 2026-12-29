@@ -65,6 +65,12 @@ export const formatChatTime = (iso: string, now: Date = new Date()): string => {
   return `${time} ${day}.${month}`;
 };
 
+// Milliseconds from `now` until the next local midnight (used to refresh chat date labels).
+export const getMsUntilNextLocalMidnight = (now: Date = new Date()): number => {
+  const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  return nextMidnight.getTime() - now.getTime();
+};
+
 // Peek ticker is hidden on battle screens. True for hash/path starting with /game or #/game
 // followed by end of string or '/'; false otherwise.
 export const isChatTickerHidden = (path: string): boolean => /^#?\/game(\/|$)/.test(path);
