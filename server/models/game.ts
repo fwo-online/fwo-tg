@@ -1,4 +1,4 @@
-import mongoose, { Schema, type Model, type Types } from 'mongoose';
+import mongoose, { type Model, Schema, type Types } from 'mongoose';
 import { CounterModel } from '@/models/counter';
 
 export interface Game {
@@ -7,6 +7,9 @@ export interface Game {
 
   gameId: number;
   players: string[];
+  threadId?: number;
+  createdAt?: Date;
+  updatedAt?: Date;
 }
 
 export type GameModel = Model<Game> & typeof Game;
@@ -15,15 +18,24 @@ export class Game {
   //
 }
 
-const schema = new Schema<Game, GameModel>({
-  gameId: {
-    type: Number,
-    index: true,
+const schema = new Schema<Game, GameModel>(
+  {
+    gameId: {
+      type: Number,
+      index: true,
+    },
+    players: {
+      type: [String],
+    },
+    threadId: {
+      type: Number,
+      index: true,
+    },
   },
-  players: {
-    type: [String],
+  {
+    timestamps: true,
   },
-});
+);
 
 schema.pre('save', async function () {
   if (this.isNew) {

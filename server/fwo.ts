@@ -5,6 +5,7 @@ import { initAchievementSubscriber } from '@/arena/AchievementService';
 import { bot, initBot } from '@/bot';
 import { initGameChannel } from '@/helpers/channelHelper';
 import { scheduleResetContracts } from '@/helpers/contractsHelper';
+import { scheduleCleanupGameTopics } from '@/helpers/topicCleanupHelper';
 import { scheduleResetTower } from '@/helpers/towerHelper';
 import { connect } from '@/models';
 import { ItemModel } from '@/models/item';
@@ -26,6 +27,7 @@ void connect(async () => {
   initMaintenance();
   scheduleResetTower();
   scheduleResetContracts();
+  scheduleCleanupGameTopics();
   initAchievementSubscriber();
 
   await initBot(() => {

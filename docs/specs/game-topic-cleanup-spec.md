@@ -1,6 +1,6 @@
 # Спецификация: Автоматическая очистка старых игровых топиков Telegram
 
-- **Статус:** Draft (на ревью)
+- **Статус:** Реализовано
 - **Затрагиваемые слои:** `server` (`models/game.ts`, `api/game.ts`, `helpers/channelHelper.ts`, `helpers/gameHelper.ts`, `helpers/topicCleanupHelper.ts`, `fwo.ts`)
 
 ---
