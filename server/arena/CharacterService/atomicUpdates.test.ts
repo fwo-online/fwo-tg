@@ -182,6 +182,48 @@ describe('atomic character updates', () => {
       expect(character.resources.gold).toBe(100);
       expect(character.resources.components.get(ItemComponent.Wood)).toBe(5);
     });
+
+    it('takeResources normalizes components and ignores service keys', async () => {
+      const charDoc = await TestUtils.createCharacter({
+        prof: CharacterClass.Warrior,
+        components: new Map([[ItemComponent.Wood, 5]]),
+      });
+      const character = arena.characters[charDoc.id];
+      const calls = capturePersistence(character);
+
+      await character.resources.takeResources({
+        components: { [ItemComponent.Wood]: 2, $__deferred: 999 } as any,
+      });
+
+      expect(calls).toHaveLength(1);
+      const [query, options] = calls[0];
+      expect(query.$inc).toEqual({ [`components.${ItemComponent.Wood}`]: -2 });
+      expect(options.filter).toEqual({
+        [`components.${ItemComponent.Wood}`]: { $gte: 2 },
+      });
+      expect(character.resources.components.get(ItemComponent.Wood)).toBe(3);
+    });
+
+    it('snapshot/restore preserve undefined vigor', async () => {
+      const charDoc = await TestUtils.createCharacter({
+        prof: CharacterClass.Warrior,
+        gold: 10,
+        components: new Map([[ItemComponent.Wood, 2]]),
+      });
+      const character = arena.characters[charDoc.id];
+      (character.charObj as any).vigor = undefined;
+      (character.charObj as any).gold = 10;
+
+      const snapshot = character.resources.snapshot();
+      expect(snapshot.vigor).toBeUndefined();
+
+      (character.charObj as any).gold = 99;
+      (character.charObj as any).vigor = { energy: 50, lastResetDate: new Date() };
+      character.resources.restore(snapshot);
+
+      expect(character.resources.gold).toBe(10);
+      expect((character.charObj as any).vigor).toBeUndefined();
+    });
   });
 
   describe('CharacterPerformance', () => {
@@ -246,7 +288,7 @@ describe('atomic character updates', () => {
   });
 
   describe('CharacterAttributes', () => {
-    it('increaseAttributes sends single conditional $set/$inc update', async () => {
+    it('increaseAttributes sends $inc harks deltas and free deduction with guard', async () => {
       const charDoc = await TestUtils.createCharacter({
         prof: CharacterClass.Warrior,
         harks: { str: 20, dex: 20, wis: 20, int: 20, con: 20 },
@@ -260,10 +302,26 @@ describe('atomic character updates', () => {
 
       expect(calls).toHaveLength(1);
       const [query, options] = calls[0];
-      expect(query).toEqual({ $set: { harks: newHarks }, $inc: { free: -2 } });
+      expect(query).toEqual({ $inc: { 'harks.str': 2, free: -2 } });
       expect(options.filter).toEqual({ free: { $gte: 2 } });
       expect(character.resources.free).toBe(8);
       expect(character.attributes.attributes.str).toBe(22);
+    });
+
+    it('increaseAttributes hits free guard and leaves cache unchanged', async () => {
+      const charDoc = await TestUtils.createCharacter({
+        prof: CharacterClass.Warrior,
+        harks: { str: 20, dex: 20, wis: 20, int: 20, con: 20 },
+        free: 1,
+      });
+      const character = arena.characters[charDoc.id];
+
+      await expect(
+        character.attributes.increaseAttributes({ ...character.charObj.harks, str: 22 }),
+      ).rejects.toThrow('Недостаточно очков');
+
+      expect(character.resources.free).toBe(1);
+      expect(character.attributes.attributes.str).toBe(20);
     });
 
     it('increaseAttributes throws and leaves cache unchanged when conditional update misses', async () => {
@@ -281,6 +339,98 @@ describe('atomic character updates', () => {
 
       expect(character.resources.free).toBe(1);
       expect(character.attributes.attributes.str).toBe(20);
+    });
+  });
+
+  describe('CharacterService learning guards', () => {
+    it('learnMagic/learnSkill/learnPassiveSkill filter by expected previous level and bonus', async () => {
+      const charDoc = await TestUtils.createCharacter({
+        prof: CharacterClass.Warrior,
+        bonus: 100,
+      });
+      const character = arena.characters[charDoc.id];
+      const persistSpy = spyOn(character, 'persistUpdate').mockResolvedValue(character.charObj);
+
+      await character.learnMagic('magicArrow', 1, 10);
+      expect(persistSpy).toHaveBeenLastCalledWith(
+        { $set: { 'magics.magicArrow': 1 }, $inc: { bonus: -10 } },
+        { filter: { 'magics.magicArrow': { $in: [null, 0] }, bonus: { $gte: 10 } } },
+      );
+
+      await character.learnMagic('magicArrow', 2, 10);
+      expect(persistSpy).toHaveBeenLastCalledWith(
+        { $set: { 'magics.magicArrow': 2 }, $inc: { bonus: -10 } },
+        { filter: { 'magics.magicArrow': 1, bonus: { $gte: 10 } } },
+      );
+
+      await character.learnSkill('parry', 1, 10);
+      expect(persistSpy).toHaveBeenLastCalledWith(
+        { $set: { 'skills.parry': 1 }, $inc: { bonus: -10 } },
+        { filter: { 'skills.parry': { $in: [null, 0] }, bonus: { $gte: 10 } } },
+      );
+
+      await character.learnPassiveSkill('momentum', 1, 0);
+      expect(persistSpy).toHaveBeenLastCalledWith(
+        { $set: { 'passiveSkills.momentum': 1 } },
+        { filter: { 'passiveSkills.momentum': { $in: [null, 0] } } },
+      );
+    });
+
+    it('rejects stale duplicate learning even when bonus is sufficient', async () => {
+      const charDoc = await TestUtils.createCharacter({
+        prof: CharacterClass.Warrior,
+        bonus: 1000,
+      });
+      const character = arena.characters[charDoc.id];
+
+      await character.learnMagic('magicArrow', 1, 10);
+      await expect(character.learnMagic('magicArrow', 1, 10)).rejects.toThrow(
+        'Недостаточно очков бонусов',
+      );
+
+      await character.learnSkill('parry', 1, 10);
+      await expect(character.learnSkill('parry', 1, 10)).rejects.toThrow('Не хватает бонусов');
+
+      await character.learnPassiveSkill('momentum', 1, 10);
+      await expect(character.learnPassiveSkill('momentum', 1, 10)).rejects.toThrow(
+        'Не хватает бонусов',
+      );
+    });
+
+    it('throws existing validation errors when conditional update returns null', async () => {
+      const charDoc = await TestUtils.createCharacter({
+        prof: CharacterClass.Warrior,
+        bonus: 100,
+      });
+      const character = arena.characters[charDoc.id];
+      spyOn(character, 'persistUpdate').mockResolvedValue(null);
+
+      await expect(character.learnMagic('magicArrow', 1, 10)).rejects.toThrow(
+        'Недостаточно очков бонусов',
+      );
+      await expect(character.learnSkill('parry', 1, 10)).rejects.toThrow('Не хватает бонусов');
+      await expect(character.learnPassiveSkill('momentum', 1, 10)).rejects.toThrow(
+        'Не хватает бонусов',
+      );
+    });
+  });
+
+  describe('updateCharacterIf', () => {
+    it('applies _id and deleted guard after caller filter', async () => {
+      const findSpy = spyOn(CharModel, 'findOneAndUpdate').mockResolvedValue(null as any);
+      const query = { $set: { gold: 1 } };
+
+      await characterApi.updateCharacterIf(
+        'char-1',
+        { _id: 'other-char', deleted: true, free: { $gte: 1 } } as any,
+        query,
+      );
+
+      expect(findSpy).toHaveBeenCalledWith(
+        { _id: 'char-1', deleted: false, free: { $gte: 1 } },
+        query,
+        { returnDocument: 'after', session: undefined },
+      );
     });
   });
 
@@ -392,7 +542,50 @@ describe('atomic character updates', () => {
 
       const castQuery = CharModel.findOneAndUpdate({}, calls[0][0]);
       expect(() => castQuery.cast(CharModel)).not.toThrow();
-      expect(castQuery.getUpdate().$set.penalty).toHaveLength(2);
+      const castedUpdate = castQuery.getUpdate() as { $set?: { penalty?: unknown[] } } | null;
+      expect(castedUpdate?.$set?.penalty).toHaveLength(2);
+    });
+
+    it('leaveClan persists clan_leave penalty and clears clan under character lock', async () => {
+      const charDoc = await TestUtils.createCharacter({ prof: CharacterClass.Warrior });
+      await TestUtils.createClan(charDoc);
+      const character = arena.characters[charDoc.id];
+      const calls: PersistCall[] = [];
+      const lockSizes: number[] = [];
+      spyOn(character, 'persistUpdate').mockImplementation(async (query: any, options?: any) => {
+        lockSizes.push(keyedLock.size);
+        calls.push([query, options]);
+        applyCharacterUpdate(character.charObj, query, { skipRelations: true });
+        return character.charObj;
+      });
+
+      await character.leaveClan();
+
+      expect(lockSizes).toHaveLength(1);
+      expect(lockSizes[0]).toBeGreaterThan(0);
+      expect(calls).toHaveLength(1);
+      const [query] = calls[0];
+      expect(query.$unset).toEqual({ clan: '' });
+      expect(query.$set.penalty).toEqual(
+        expect.arrayContaining([expect.objectContaining({ reason: 'clan_leave' })]),
+      );
+      expect(character.charObj.clan).toBeUndefined();
+    });
+
+    it('updatePenalty runs under character lock', async () => {
+      const charDoc = await TestUtils.createCharacter({ prof: CharacterClass.Warrior });
+      const character = arena.characters[charDoc.id];
+      const lockSizes: number[] = [];
+      spyOn(character, 'persistUpdate').mockImplementation(async (query: any) => {
+        lockSizes.push(keyedLock.size);
+        applyCharacterUpdate(character.charObj, query, { skipRelations: true });
+        return character.charObj;
+      });
+
+      await character.updatePenalty('forest_death', 60);
+
+      expect(lockSizes).toHaveLength(1);
+      expect(lockSizes[0]).toBeGreaterThan(0);
     });
 
     it('syncFromDocument normalizes penalty entries to plain reason/date objects', async () => {

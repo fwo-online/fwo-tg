@@ -109,7 +109,7 @@ export async function updateCharacterIf(
   query: UpdateQuery<Char>,
   session?: ClientSession,
 ) {
-  return CharModel.findOneAndUpdate({ _id: id, deleted: false, ...filter }, query, {
+  return CharModel.findOneAndUpdate({ ...filter, _id: id, deleted: false }, query, {
     returnDocument: 'after',
     session,
   });

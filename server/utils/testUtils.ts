@@ -183,12 +183,15 @@ function matchesOperator(value: unknown, operator: string, expected: unknown): b
       if (!Array.isArray(expected)) {
         return false;
       }
-      if (Array.isArray(value)) {
-        return value.some((item) =>
-          expected.some((candidate) => filterValuesEqual(item, candidate)),
+      // В MongoDB `null` в `$in`/равенстве матчит также отсутствующее поле.
+      const matches = (item: unknown) =>
+        expected.some(
+          (candidate) => filterValuesEqual(item, candidate) || (item == null && candidate === null),
         );
+      if (Array.isArray(value)) {
+        return value.some(matches);
       }
-      return expected.some((candidate) => filterValuesEqual(value, candidate));
+      return matches(value);
     }
     case '$nin': {
       if (!Array.isArray(expected)) {

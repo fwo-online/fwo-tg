@@ -49,14 +49,25 @@ export class CharacterAttributes {
         throw new ValidationError('Аттрибут не может быть уменьшен');
       }
 
-      const free = sum(Object.values(harks)) - sum(Object.values(this.charObj.harks));
-      const query: Record<string, unknown> = { $set: { harks } };
+      const deltas: Record<string, number> = {};
+      for (const key of Object.keys(harks) as Array<keyof HarksLvl>) {
+        const delta = harks[key] - this.charObj.harks[key];
+        if (delta) {
+          deltas[`harks.${key}`] = delta;
+        }
+      }
+
+      const free = sum(Object.values(deltas));
+      const inc: Record<string, number> = { ...deltas };
       if (free) {
-        query.$inc = { free: -free };
+        inc.free = -free;
+      }
+      if (!Object.keys(inc).length) {
+        return;
       }
 
       const updated = await this.character.persistUpdate(
-        query as UpdateQuery<Char>,
+        { $inc: inc } as UpdateQuery<Char>,
         free > 0 ? { filter: { free: { $gte: free } } as QueryFilter<Char> } : {},
       );
       if (!updated) {

@@ -20,7 +20,7 @@ export interface CharacterResourcesState {
   exp: number;
   bonus: number;
   free: number;
-  vigor: { energy: number; lastResetDate: Date };
+  vigor: { energy: number; lastResetDate: Date } | undefined;
   components: Map<ItemComponent, number>;
 }
 
@@ -147,7 +147,7 @@ export class CharacterResources {
       exp: this.charObj.exp,
       bonus: this.charObj.bonus,
       free: this.charObj.free,
-      vigor: { ...this.charObj.vigor },
+      vigor: this.charObj.vigor ? { ...this.charObj.vigor } : undefined,
       components: new Map(this.charObj.components),
     };
   }
@@ -158,7 +158,9 @@ export class CharacterResources {
     this.charObj.exp = snapshot.exp;
     this.charObj.bonus = snapshot.bonus;
     this.charObj.free = snapshot.free;
-    this.charObj.vigor = { ...snapshot.vigor };
+    this.charObj.vigor = snapshot.vigor
+      ? { ...snapshot.vigor }
+      : (undefined as unknown as Char['vigor']);
     this.charObj.components = new Map(snapshot.components);
   }
 
@@ -309,7 +311,15 @@ export class CharacterResources {
     session?: ClientSession,
   ) {
     await withCharacterLock(this.character.id, async () => {
-      this.validateResources({ components, gold, free, bonus });
+      const normalizedComponents = components
+        ? CharacterResources.normalizeComponents(components)
+        : undefined;
+      this.validateResources({
+        components: normalizedComponents,
+        gold,
+        free,
+        bonus,
+      });
 
       const inc: Record<string, number> = {};
       const filter: Record<string, unknown> = {};
@@ -329,8 +339,8 @@ export class CharacterResources {
         filter.bonus = { $gte: bonus };
       }
 
-      if (components) {
-        entries(components).forEach(([key, value]) => {
+      if (normalizedComponents) {
+        entries(normalizedComponents).forEach(([key, value]) => {
           if (value) {
             inc[`components.${key}`] = -value;
             filter[`components.${key}`] = { $gte: value };

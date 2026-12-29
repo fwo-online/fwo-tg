@@ -32,7 +32,7 @@ import ValidationError from '@/arena/errors/ValidationError';
 import type { Char } from '@/models/character';
 import { type Item, ItemModel } from '@/models/item';
 import { applyCharacterUpdate } from '@/utils/applyCharacterUpdate';
-import { withOwnerLock } from '@/utils/keyedLock';
+import { withCharacterLock, withOwnerLock } from '@/utils/keyedLock';
 import { mergeNumbersWith } from '@/utils/mergeNumbersWith';
 import { CharacterInventory } from './CharacterInventory';
 import { CharacterResources } from './CharacterResources';
@@ -213,8 +213,10 @@ export class CharacterService {
    * @param {number} minutes
    */
   async updatePenalty(reason: string, minutes: number, session?: ClientSession) {
-    const penalty = this.buildPenalty(reason, minutes);
-    await this.persistUpdate({ $set: { penalty } }, { session });
+    await withCharacterLock(this.id, async () => {
+      const penalty = this.buildPenalty(reason, minutes);
+      await this.persistUpdate({ $set: { penalty } }, { session });
+    });
   }
 
   /** Собирает обновлённый список активных штрафов для атомарного `$set` */
@@ -255,12 +257,14 @@ export class CharacterService {
   }
 
   async leaveClan() {
-    const penalty = this.buildPenalty('clan_leave', 5 * 24 * 60);
-    await this.persistUpdate({
-      $unset: { clan: '' },
-      $set: { penalty },
+    await withCharacterLock(this.id, async () => {
+      const penalty = this.buildPenalty('clan_leave', 5 * 24 * 60);
+      await this.persistUpdate({
+        $unset: { clan: '' },
+        $set: { penalty },
+      });
+      this.charObj.clan = undefined;
     });
-    this.charObj.clan = undefined;
   }
 
   /**
@@ -434,19 +438,31 @@ export class CharacterService {
   }
 
   /**
+   * Фильтр оптимистичной блокировки изучения/повышения уровня:
+   * ожидаемый предыдущий уровень (`null`/0 для первого уровня) + достаток бонусов.
+   */
+  private buildLearnFilter(field: string, lvl: number, bonusCost: number): QueryFilter<Char> {
+    const filter: Record<string, unknown> = {
+      [field]: lvl === 1 ? { $in: [null, 0] } : lvl - 1,
+    };
+    if (bonusCost > 0) {
+      filter.bonus = { $gte: bonusCost };
+    }
+    return filter as QueryFilter<Char>;
+  }
+
+  /**
    * Функция получения новой магии
    * @param magicId идентификатор магии
    * @param lvl уровень проученной магии
    */
   async learnMagic(magicId: string, lvl: number, bonusCost = 0) {
-    const filter: QueryFilter<Char> | undefined =
-      bonusCost > 0 ? { bonus: { $gte: bonusCost } } : undefined;
     const updated = await this.persistUpdate(
       {
         $set: { [`magics.${magicId}`]: lvl },
         ...(bonusCost ? { $inc: { bonus: -bonusCost } } : {}),
       },
-      filter ? { filter } : {},
+      { filter: this.buildLearnFilter(`magics.${magicId}`, lvl, bonusCost) },
     );
     if (!updated) {
       throw new ValidationError('Недостаточно очков бонусов');
@@ -471,14 +487,12 @@ export class CharacterService {
    * @param {number} lvl уровень проученного умения
    */
   async learnSkill(skillId: string, lvl: number, bonusCost = 0) {
-    const filter: QueryFilter<Char> | undefined =
-      bonusCost > 0 ? { bonus: { $gte: bonusCost } } : undefined;
     const updated = await this.persistUpdate(
       {
         $set: { [`skills.${skillId}`]: lvl },
         ...(bonusCost ? { $inc: { bonus: -bonusCost } } : {}),
       },
-      filter ? { filter } : {},
+      { filter: this.buildLearnFilter(`skills.${skillId}`, lvl, bonusCost) },
     );
     if (!updated) {
       throw new ValidationError('Не хватает бонусов');
@@ -486,14 +500,12 @@ export class CharacterService {
   }
 
   async learnPassiveSkill(skillId: string, lvl: number, bonusCost = 0) {
-    const filter: QueryFilter<Char> | undefined =
-      bonusCost > 0 ? { bonus: { $gte: bonusCost } } : undefined;
     const updated = await this.persistUpdate(
       {
         $set: { [`passiveSkills.${skillId}`]: lvl },
         ...(bonusCost ? { $inc: { bonus: -bonusCost } } : {}),
       },
-      filter ? { filter } : {},
+      { filter: this.buildLearnFilter(`passiveSkills.${skillId}`, lvl, bonusCost) },
     );
     if (!updated) {
       throw new ValidationError('Не хватает бонусов');
