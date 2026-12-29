@@ -57,6 +57,7 @@ fwo-tg/
 - **[Graceful Shutdown и режим обслуживания](docs/specs/graceful-shutdown-spec.md)** — админ-команда `/maintenance` в Telegram, drain-режим с ожиданием завершения боёв/леса/башни, безопасная эвакуация из леса с лутом и корректная обработка `SIGTERM`/`SIGINT`
 - **[Очистка старых игровых топиков Telegram](docs/specs/game-topic-cleanup-spec.md)** — сохранение `threadId` в `GameModel` и ежедневное удаление игровых топиков старше 5 дней через `deleteForumTopic` без затрагивания основного канала (Draft)
 - **[Proposal: Расширение PvE, UX и удержания](docs/specs/pve-retention-ux-proposal.md)** — верхнеуровневый обзор идей для развития вылазок, Solo/Server PvE, ежедневного цикла и дорожная карта внедрения (Draft)
+- **[Лимит слотов персонажей и покупка слотов за Stars](docs/specs/character-slots-limit-spec.md)** — базовый лимит 3 персонажей на игрока, покупка доп. слотов за Telegram Stars (до 6), soft-cap, защита от гонок и рефанды (Draft)
 - **[Сокращение веток Воина и Лучника](docs/specs/warrior-archer-skills-pruning-spec.md)** — 2 активных умения + 1 пассивка на ветку, удаление гибридов и дублирующих механик, `lacerate`/`eagleEye` как оружейные пассивки (Draft)
 - **[Новые умения Воина v2](docs/specs/warrior-skills-v2-spec.md)** — `shieldBash`, `bloodthirst`, `weightyArgument`, `riposte`, эффект `concussion` и расширение контекста каста (`value`/`tags`) (Draft)
 - **[Полноэкранный режим, боевой лог и чаты в UI](docs/specs/fullscreen-in-app-chat-spec.md)** — fullscreen, боевой лог `BattleLog` и чаты в Mini App, отказ от Telegram-лога/чата (Proposal)
