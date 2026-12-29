@@ -37,7 +37,7 @@ function runStage(stages: Stages, game: Game) {
       }
     });
 
-    game.players.players.forEach((player) => player.affects.onCast(game, stage));
+    game.players.alivePlayers.forEach((player) => player.affects.onCast(game, stage));
   });
   return game;
 }
