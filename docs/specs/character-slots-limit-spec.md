@@ -113,7 +113,7 @@ export const invoiceTypes = {
 - Константа `INVOICE_RESERVATION_TTL_MS = 2 * 60 * 1000` (2 минуты — перекрывает окно Telegram между `pre_checkout_query` и `:successful_payment`; если оплата не завершилась, резерв автоматически протухает).
 - Хелперы в `server/api/invoice.ts`:
   1. **`countActiveReservedInvoices(userId: number, invoiceType: InvoiceType, now?: Date): Promise<number>`** — считает инвойсы пользователя с `reservedUntil > now`, по которым ещё нет активного `Payment`.
-  2. **`reserveInvoice(invoiceId: string, reservedUntil: Date)`** — выставляет `reservedUntil` на инвойсе.
+  2. **`reserveInvoice(invoiceId: string, reservedUntil: Date, now?: Date): Promise<boolean>`** — атомарно выставляет `reservedUntil` через `findOneAndUpdate({ _id: invoiceId, $or: [{ reservedUntil: null }, { reservedUntil: { $exists: false } }, { reservedUntil: { $lte: now } }] }, { $set: { reservedUntil } })`; возвращает `true`, если резерв успешно захвачен, и `false`, если инвойс уже зарезервирован.
   3. **`releaseInvoiceReservation(invoiceId: string)`** — сбрасывает `reservedUntil: null`.
 
 **Изменения в `server/models/payment.ts`:**
@@ -176,17 +176,32 @@ export async function countCharacters(owner: string): Promise<number> {
 
 ### 4.4. Покупка слота в `ServiceShop` (`server/arena/ServiceShop.ts`)
 
-Добавить метод:
+Добавить метод (согласован с инвариантом №5 — учитывает и оплаченные слоты, и активные резервы):
 ```ts
 static async getCharacterSlotInvoice(user: User) {
-  const slots = await CharacterService.getCharacterSlots(user.id.toString());
-  if (!slots.canBuySlot) {
-    throw new ValidationError(
-      `Достигнут максимальный лимит слотов персонажей (${MAX_CHARACTER_SLOTS})`,
-    );
-  }
+  const owner = user.id.toString();
 
-  return createInvoice(user, InvoiceType.CharacterSlot);
+  return withOwnerLock(owner, async () => {
+    const now = new Date();
+    const [slots, reserved] = await Promise.all([
+      CharacterService.getCharacterSlots(owner),
+      countActiveReservedInvoices(user.id, InvoiceType.CharacterSlot, now),
+    ]);
+
+    if (!slots.canBuySlot) {
+      throw new ValidationError(
+        `Достигнут максимальный лимит слотов персонажей (${MAX_CHARACTER_SLOTS})`,
+      );
+    }
+
+    if (slots.base + slots.extra + reserved >= MAX_CHARACTER_SLOTS) {
+      throw new ValidationError(
+        'Оплата дополнительного слота уже в обработке, подождите пару минут',
+      );
+    }
+
+    return createInvoice(user, InvoiceType.CharacterSlot);
+  });
 }
 ```
 
@@ -212,18 +227,19 @@ static async getCharacterSlotInvoice(user: User) {
    - Если `invoice.invoiceType === InvoiceType.CharacterSlot`:
      - Внутри `withOwnerLock(invoice.user.toString(), ...)`:
        - `const now = new Date()`.
-       - Если `await hasPaymentByInvoice(invoice.id)` или `(invoice.reservedUntil && invoice.reservedUntil > now)` → отклоняем: `answerPreCheckoutQuery(false, { error_message: 'Этот счёт уже обрабатывается или оплачен' })`. *(Защищает от параллельной повторной оплаты одной и той же reusable-ссылки `createInvoiceLink`.)*
+       - **Перечитываем свежий документ внутри лока:** `const freshInvoice = await getInvoice(invoice.id)` *(исключает гонку, когда два параллельных `pre_checkout_query` по одной reusable-ссылке прочитали устаревший `reservedUntil = undefined` до захвата мьютекса)*.
+       - Если `await hasPaymentByInvoice(freshInvoice.id)` или `(freshInvoice.reservedUntil && freshInvoice.reservedUntil > now)` → отклоняем: `answerPreCheckoutQuery(false, { error_message: 'Этот счёт уже обрабатывается или оплачен' })`.
        - Считаем занятую квоту с учётом активных резервов:
-         `purchased = await countActivePaymentsByInvoiceType(invoice.user, InvoiceType.CharacterSlot)`
-         `reserved = await countActiveReservedInvoices(invoice.user, InvoiceType.CharacterSlot, now)`
+         `purchased = await countActivePaymentsByInvoiceType(freshInvoice.user, InvoiceType.CharacterSlot)`
+         `reserved = await countActiveReservedInvoices(freshInvoice.user, InvoiceType.CharacterSlot, now)`
        - Если `BASE_CHARACTER_SLOTS + purchased + reserved >= MAX_CHARACTER_SLOTS` → отклоняем: `answerPreCheckoutQuery(false, { error_message: 'Достигнут максимальный лимит слотов персонажей (6)' })`. *(При `5/6` второй параллельный `pre_checkout_query` до прихода `:successful_payment` первого инвойса гарантированно получит `false`.)*
-       - Резервируем слот **до** ответа Telegram: `await reserveInvoice(invoice.id, new Date(now.getTime() + INVOICE_RESERVATION_TTL_MS))`.
-       - Вызываем `await ctx.answerPreCheckoutQuery(true)` — если сам вызов `answerPreCheckoutQuery` упал с ошибкой, в `catch` сбрасываем `await releaseInvoiceReservation(invoice.id)`.
+       - Атомарно резервируем слот **до** ответа Telegram: `const reservedOk = await reserveInvoice(freshInvoice.id, new Date(now.getTime() + INVOICE_RESERVATION_TTL_MS), now)`. Если `!reservedOk` → отклоняем: `answerPreCheckoutQuery(false, { error_message: 'Этот счёт уже обрабатывается или оплачен' })`.
+       - Вызываем `await ctx.answerPreCheckoutQuery(true)` — если сам вызов `answerPreCheckoutQuery` упал с ошибкой, в `catch` сбрасываем `await releaseInvoiceReservation(freshInvoice.id)`.
    - Для остальных типов инвойсов — `answerPreCheckoutQuery(true)`.
 
 2. **`bot.on(':successful_payment')`:**
    - Извлекаем `sp = ctx.message?.successful_payment` и `chargeId = sp?.telegram_payment_charge_id`.
-   - Для `InvoiceType.CharacterSlot` внутри `withOwnerLock(invoice.user.toString(), ...)`:
+   - **Для `InvoiceType.CharacterSlot`** внутри `withOwnerLock(invoice.user.toString(), ...)`:
      1. Если `chargeId && await hasPaymentByChargeId(chargeId)` → это повторная доставка того же апдейта Telegram; снимаем резерв (если остался) и выходим без действий и без рефанда.
      2. Проверяем `alreadyPaid = await hasPaymentByInvoice(invoice.id)` и `purchased = await countActivePaymentsByInvoiceType(invoice.user, InvoiceType.CharacterSlot)`.
      3. Снимаем резерв: `await releaseInvoiceReservation(invoice.id)`.
@@ -235,8 +251,11 @@ static async getCharacterSlotInvoice(user: User) {
           - Завершаем обработку (`return`).
      5. **Штатный путь:** сохраняем `Payment` (с `telegramPaymentChargeId: chargeId`) и отправляем короткое подтверждение пользователю в ЛС (`try/catch`):
         *«Дополнительный слот персонажа открыт! Доступно слотов: X/6.»*
-     - Вызов `CharacterService.getCharacter(...)` для `CharacterSlot` (и `Donation`) не выполняется.
-   - Для `ResetAttributes` / `ChangeName`: сохраняем `Payment` (с `telegramPaymentChargeId`), загружаем `CharacterService.getCharacter(invoice.user.toString())` и применяем услугу как раньше.
+     - Завершаем обработку (`return`), не вызывая `CharacterService.getCharacter(...)`.
+   - **Для всех остальных типов (`Donation`, `ResetAttributes`, `ChangeName`):**
+     1. Сначала сохраняем `Payment` через `createPayment({ invoice, amount: sp?.total_amount, currency: sp?.currency, payload: sp?.invoice_payload, user: ctx.from?.id, telegramPaymentChargeId: chargeId })` — гарантирует, что `Donation` всегда записывается в `PaymentModel` и учитывается в `DonationHelper`.
+     2. Если `invoice.invoiceType === InvoiceType.Donation` → завершаем обработку (`return`), не вызывая `CharacterService.getCharacter(...)`.
+     3. Для `ResetAttributes` / `ChangeName` загружаем `const character = await CharacterService.getCharacter(invoice.user.toString())` и применяем услугу как раньше.
 
 3. **`bot.on(':refunded_payment')`:**
    - Исправить логирование (`ctx.message?.refunded_payment.invoice_payload`).
@@ -329,10 +348,14 @@ static async getCharacterSlotInvoice(user: User) {
   - После удаления персонажа при `3 / 3` создание нового снова разрешено.
   - Конкурентный тест: `Promise.allSettled([createCharacter(...), createCharacter(...)])` при `2 / 3` — ровно 1 `fulfilled` и 1 `rejected` (`ValidationError`).
 - **`ServiceShop.getCharacterSlotInvoice`:**
-  - Создаёт инвойс `InvoiceType.CharacterSlot` при `max < 6`; бросает `ValidationError` при `max >= 6`.
+  - Создаёт инвойс `InvoiceType.CharacterSlot` при `base + extra + reserved < 6`; бросает `ValidationError` при `max >= 6` или при активном резерве последнего слота (`5/6` + 1 резерв).
 - **Платежи и бот (`invoice.ts`, `payment.ts`, `bot`):**
-  - TTL-резерв в `pre_checkout_query`: при `5 / 6` первый `pre_checkout_query` ставит `reservedUntil` и возвращает `true`, второй (другой инвойс или та же ссылка) до прихода `:successful_payment` получает `false`; после истечения `reservedUntil` покупка снова доступна; при ошибке `answerPreCheckoutQuery(true)` резерв снимается.
+  - TTL-резерв в `pre_checkout_query`:
+    - при `5 / 6` первый `pre_checkout_query` ставит `reservedUntil` и возвращает `true`, второй (другой инвойс) до прихода `:successful_payment` получает `false`;
+    - два параллельных `pre_checkout_query` по одной reusable-ссылке (в т.ч. при `3 / 3` или `4 / 6`) — перечитывание `invoice` внутри `withOwnerLock` + атомарный `reserveInvoice` пропускают ровно один, второй получает `false`;
+    - после истечения `reservedUntil` покупка снова доступна; при ошибке `answerPreCheckoutQuery(true)` резерв снимается.
   - Идемпотентность `:successful_payment` по `telegramPaymentChargeId`: повторный апдейт с тем же `chargeId` не начисляет второй слот и не вызывает `refundStarPayment`.
+  - Сохранение `Donation`: `:successful_payment` для `InvoiceType.Donation` сохраняет `Payment` (виден `DonationHelper`) и не требует активного персонажа.
   - Авто-рефанд в `:successful_payment`: новое списание (новый `chargeId`) при уже достигнутом `6 / 6` или уже оплаченном инвойсе вызывает `bot.api.refundStarPayment`, сохраняет `Payment` с `refunded: true` и не увеличивает `extra`.
   - `markPaymentRefunded` сопоставляет платёж по `telegramPaymentChargeId` (с fallback на `invoiceId`), уменьшает количество активных слотов и не удаляет персонажей.
 
