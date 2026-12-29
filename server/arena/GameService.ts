@@ -1,5 +1,5 @@
 import EventEmitter from 'node:events';
-import { type GameResult, type GameStatus, reservedClanName } from '@fwo/shared';
+import { type GameResult, type GameStatus, type GameType, reservedClanName } from '@fwo/shared';
 import { mapValues } from 'es-toolkit';
 import arena from '@/arena';
 import { engine } from '@/arena/EngineService';
@@ -13,6 +13,7 @@ export type KickReason = 'afk' | 'run';
 
 export type GameOptions = {
   round?: RoundOptions;
+  type?: GameType;
 };
 
 /**
@@ -45,6 +46,8 @@ export default class GameService extends EventEmitter<{
   round: RoundService;
   history = new HistoryService();
   info!: Game;
+  type?: GameType;
+  isEnding = false;
   flags: {
     noDamageRound: number;
   };
@@ -57,6 +60,7 @@ export default class GameService extends EventEmitter<{
     super();
 
     this.round = new RoundService(options?.round);
+    this.type = options?.type;
     this.players = new PlayersService(players);
     this.orders = new OrderService(this.players, this.round);
     this.flags = {
@@ -68,6 +72,10 @@ export default class GameService extends EventEmitter<{
     start: [game: GameService];
     end: [game: GameService];
   }>();
+
+  get isPractice(): boolean {
+    return this.type === 'practice';
+  }
 
   /**
    * Функция проверки окончания игры
@@ -164,7 +172,9 @@ export default class GameService extends EventEmitter<{
     this.emit('kick', { reason, player });
 
     const char = arena.characters[id];
-    void char.performance.addGameRun();
+    if (!this.isPractice) {
+      void char.performance.addGameRun();
+    }
     char.autoreg = false;
     this.players.kick(id);
     this.info.players.splice(this.info.players.indexOf(id), 1);
@@ -224,6 +234,7 @@ export default class GameService extends EventEmitter<{
 
   beforeEnd() {
     console.debug('GC debug:: beforeEnd', this.info.id);
+    this.isEnding = true;
     this.emit('beforeEnd', { reason: this.getEndGameReason(), draw: !this.isTeamWin });
   }
 
@@ -233,6 +244,7 @@ export default class GameService extends EventEmitter<{
    */
   end(results: GameResult[]): void {
     console.debug('GC debug:: endGame', this.info.id);
+    this.isEnding = true;
     // Отправляем статистику
     setTimeout(() => {
       this.resetGameIds(this.players.players);

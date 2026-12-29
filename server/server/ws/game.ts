@@ -1,4 +1,4 @@
-import type { ClanPublic, OrderResponse } from '@fwo/shared';
+import type { ClanPublic, OrderResponse, RPC } from '@fwo/shared';
 import { keyBy } from 'es-toolkit';
 import config from '@/arena/config';
 import OrderError from '@/arena/errors/OrderError';
@@ -18,6 +18,30 @@ const getRoom = (game: GameService, scope?: string) => {
   }
 
   return `game:${game.info.id}`;
+};
+
+export const leaveGame = (character: {
+  id: string;
+  currentGame?: GameService;
+}): RPC<{ success: boolean }> => {
+  const game = character.currentGame;
+  const player = game?.players.getById(character.id);
+
+  if (!game || !player) {
+    return { error: true, message: 'Вы не в игре' };
+  }
+
+  if (!game.isPractice) {
+    return { error: true, message: 'Выйти можно только из тренировки' };
+  }
+
+  if (game.isEnding) {
+    return { error: true, message: 'Игра уже завершается' };
+  }
+
+  game.kick(player.id, 'run');
+
+  return { success: true };
 };
 
 export const onCreate = (io: Server) => {
@@ -69,6 +93,7 @@ export const onCreate = (io: Server) => {
 
     game.on('kick', ({ reason, player }) => {
       io.to(getRoom(game)).emit('game:kick', { reason, player: player.toObject() });
+      io.in(getRoom(game, player.id)).socketsLeave([getRoom(game), getRoom(game, player.id)]);
     });
 
     game.on('startOrders', () => {
@@ -121,7 +146,7 @@ export const onConnection = (_io: Server, socket: Socket) => {
     }, {});
 
     // todo нужно проверять, что все игроки подключились
-    callback({ players, clans });
+    callback({ players, clans, isPractice: game.isPractice });
 
     socket.emit('game:startRound', { status: game.getStatus(), round: game.round.count });
 
@@ -137,6 +162,10 @@ export const onConnection = (_io: Server, socket: Socket) => {
     }
 
     socket.join([getRoom(game), getRoom(game, player.id)]);
+  });
+
+  socket.on('game:leave', (callback) => {
+    callback(leaveGame(character));
   });
 
   const handleOrder = (fn: (game: GameService, player: Player) => OrderResult): OrderResponse => {

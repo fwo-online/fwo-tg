@@ -22,6 +22,7 @@ export type GameState = {
   ordersTime: number;
   ordersStartTime: number;
   ready: boolean;
+  isPractice: boolean;
 };
 
 const createGameState = (): GameState => ({
@@ -39,6 +40,7 @@ const createGameState = (): GameState => ({
   ordersTime: 0,
   ordersStartTime: 0,
   ready: false,
+  isPractice: false,
 });
 
 export const game = $state(createGameState());
@@ -57,6 +59,7 @@ export function initGameState() {
     if (!res.error) {
       game.players = res.players;
       game.clans = res.clans;
+      game.isPractice = res.isPractice;
     } else {
       await invalidate('app:character');
       goto('#/');
@@ -116,11 +119,13 @@ export function initGameState() {
     });
   });
 
-  onSocket('game:kick', async ({ player }) => {
+  onSocket('game:kick', async ({ reason, player }) => {
     if (player.id === character().id) {
       await invalidate('app:character');
       goto('#/');
-      popup.info({ message: 'Вы были выброшены из игры' });
+      popup.info({
+        message: reason === 'run' ? 'Вы вышли из тренировки' : 'Вы были выброшены из игры',
+      });
     }
   });
 }

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Action } from "@fwo/shared";
+  import Button from "$lib/components/Button.svelte";
   import Card from "$lib/components/Card.svelte";
   import { getCharacterContext } from "$lib/constext/character";
   import GameOrderActions from "$lib/game/components/GameOrderActions.svelte";
@@ -7,6 +8,7 @@
   import GameOrders from "$lib/game/components/GameOrders.svelte";
   import GameOrderToolbar from "$lib/game/components/GameOrderToolbar.svelte";
   import GameStatus from "$lib/game/components/GameStatus.svelte";
+  import { leaveGame } from "$lib/game/utils/leave.svelte";
   import { getAvailableTargets } from "$lib/game/utils/order-target";
   import { game, initGameState } from "$lib/game/utils/state.svelte";
 
@@ -35,6 +37,16 @@
         <h3 class="text-sm font-bold text-nowrap">Раунд {game.round}</h3>
         {#if game.canOrder}
           <GameOrderProgress />
+        {/if}
+        {#if game.isPractice}
+          <Button
+            class="ml-auto p-1.5 text-xs"
+            {@attach leaveGame.attach({
+              confirm: "Выйти из тренировки? Бой завершится без награды.",
+            })}
+          >
+            Выйти
+          </Button>
         {/if}
       </div>
     </div>

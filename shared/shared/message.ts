@@ -27,9 +27,11 @@ export type ClientToServerMessage = Message<{
       payload: RPC<{
         players: Record<string, Player>;
         clans: Record<string, ClanPublic>;
+        isPractice: boolean;
       }>,
     ) => void,
   ];
+  'game:leave': [callback: (payload: RPC<{ success: boolean }>) => void];
   'game:order': [
     order: {
       power: number;

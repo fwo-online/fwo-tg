@@ -105,8 +105,12 @@ export async function createGame(players: string[], options?: GameOptions, chat?
     }
   });
 
-  game.on('kick', ({ player }) => {
-    broadcast.send(`Игрок ${bold(player.nick)} был выброшен из игры`);
+  game.on('kick', ({ reason, player }) => {
+    broadcast.send(
+      reason === 'run'
+        ? `Игрок ${bold(player.nick)} покинул игру`
+        : `Игрок ${bold(player.nick)} был выброшен из игры`,
+    );
   });
 
   game.on('preKick', async ({ player }) => {
@@ -251,7 +255,10 @@ export const createPracticeGame = async (player: string) => {
   const character = arena.characters[player];
   const game = await createGame(
     [player],
-    { round: { timeouts: { [RoundStatus.INIT]: 2000, [RoundStatus.START_ROUND]: 5000 } } },
+    {
+      type: 'practice',
+      round: { timeouts: { [RoundStatus.INIT]: 2000, [RoundStatus.START_ROUND]: 5000 } },
+    },
     character.owner,
   );
 
