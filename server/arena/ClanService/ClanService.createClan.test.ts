@@ -74,7 +74,7 @@ describe('ClanService.createClan', () => {
     const created = makePopulatedClan(charDoc, 'Alpha');
 
     const existsSpy = spyOn(ClanModel, 'exists').mockResolvedValue(null);
-    const createSpy = spyOn(ClanModel, 'create').mockResolvedValue({
+    const insertSpy = spyOn(ClanModel, 'insertOne').mockResolvedValue({
       _id: created._id,
     } as never);
     const { chain, sessionCalls } = mockFindByIdQuery(created);
@@ -86,7 +86,7 @@ describe('ClanService.createClan', () => {
     expect(existsSpy).toHaveBeenCalledWith({
       name: { $regex: '^Alpha$', $options: 'i' },
     });
-    expect(createSpy).toHaveBeenCalledWith(
+    expect(insertSpy).toHaveBeenCalledWith(
       { owner: char.id, name: 'Alpha', players: [char.id] },
       { session: transactionSession },
     );
@@ -105,18 +105,44 @@ describe('ClanService.createClan', () => {
     expect(arena.clans.get(created.id)).toBe(created);
   });
 
+  it('passes session options to ClanModel.insertOne without treating them as a document', async () => {
+    const charDoc = await TestUtils.createCharacter({ gold: 500 });
+    const char = new CharacterService(charDoc.toObject({ minimize: false, virtuals: true }));
+    TestUtils.mockPersistence(char);
+    arena.characters[char.id] = char;
+    const created = makePopulatedClan(charDoc, 'SessionClan');
+
+    spyOn(ClanModel, 'exists').mockResolvedValue(null);
+    const { chain } = mockFindByIdQuery(created);
+    spyOn(ClanModel, 'findById').mockReturnValue(chain as never);
+    const saveSpy = spyOn(
+      ClanModel.prototype as unknown as { $save: () => Promise<unknown> },
+      '$save',
+    ).mockImplementation(function (this: unknown) {
+      return Promise.resolve(this);
+    } as never);
+
+    const result = await ClanService.createClan(char.id, 'SessionClan');
+
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+    expect(saveSpy).toHaveBeenCalledWith({ session: transactionSession });
+    expect(result.name).toBe('SessionClan');
+    expect(result.owner).toBe(char.id);
+    expect(char.clan?.id).toBe(created.id);
+  });
+
   it('throws ValidationError and does not deduct gold when name already exists', async () => {
     const charDoc = await TestUtils.createCharacter({ gold: 500 });
     const char = arena.characters[charDoc.id];
 
     spyOn(ClanModel, 'exists').mockResolvedValue({ _id: new Types.ObjectId() } as never);
-    const createSpy = spyOn(ClanModel, 'create');
+    const insertSpy = spyOn(ClanModel, 'insertOne');
 
     const err = await ClanService.createClan(char.id, 'Alpha').catch((e) => e);
 
     expect(err).toBeInstanceOf(ValidationError);
     expect(err.message).toBe('Кто-то придумал это до тебя!');
-    expect(createSpy).not.toHaveBeenCalled();
+    expect(insertSpy).not.toHaveBeenCalled();
     expect(char.resources.gold).toBe(500);
     expect(char.clan).toBeUndefined();
   });
@@ -126,7 +152,7 @@ describe('ClanService.createClan', () => {
     const char = arena.characters[charDoc.id];
 
     const existsSpy = spyOn(ClanModel, 'exists');
-    const createSpy = spyOn(ClanModel, 'create');
+    const insertSpy = spyOn(ClanModel, 'insertOne');
 
     const err = await ClanService.createClan(char.id, 'Alpha').catch((e) => e);
 
@@ -134,7 +160,7 @@ describe('ClanService.createClan', () => {
     expect(err.message).toBe('Недостаточно золота');
     expect(transactionSpy).not.toHaveBeenCalled();
     expect(existsSpy).not.toHaveBeenCalled();
-    expect(createSpy).not.toHaveBeenCalled();
+    expect(insertSpy).not.toHaveBeenCalled();
     expect(char.resources.gold).toBe(clanLvlCost[0] - 1);
   });
 
@@ -179,7 +205,7 @@ describe('ClanService.createClan', () => {
     const created = makePopulatedClan(charDoc, 'RaceClan');
 
     spyOn(ClanModel, 'exists').mockResolvedValue(null);
-    spyOn(ClanModel, 'create').mockResolvedValue({ _id: created._id } as never);
+    spyOn(ClanModel, 'insertOne').mockResolvedValue({ _id: created._id } as never);
     const { chain } = mockFindByIdQuery(created);
     spyOn(ClanModel, 'findById').mockReturnValue(chain as never);
     spyOn(char, 'joinClan').mockRejectedValue(new Error('DB write error'));
@@ -203,7 +229,7 @@ describe('ClanService.createClan', () => {
     spyOn(ClanModel, 'findById').mockReturnValue(chain as never);
 
     const createStates: Array<{ gold: number; clan: unknown }> = [];
-    const createSpy = spyOn(ClanModel, 'create').mockImplementation((async () => {
+    const insertSpy = spyOn(ClanModel, 'insertOne').mockImplementation((async () => {
       createStates.push({ gold: char.resources.gold, clan: char.clan });
       return { _id: created._id };
     }) as never);
@@ -225,9 +251,12 @@ describe('ClanService.createClan', () => {
     const result = await ClanService.createClan(char.id, 'RetryClan');
 
     expect(attempts).toBe(2);
-    expect(createSpy).toHaveBeenCalledTimes(2);
+    expect(insertSpy).toHaveBeenCalledTimes(2);
     expect(
-      createSpy.mock.calls.every(([, options]: any[]) => options?.session === transactionSession),
+      insertSpy.mock.calls.every(
+        ([doc, options]: any[]) =>
+          doc?.owner === char.id && options?.session === transactionSession,
+      ),
     ).toBe(true);
     expect(sessionCalls).toEqual([transactionSession, transactionSession]);
     expect(createStates).toEqual([

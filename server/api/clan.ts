@@ -61,12 +61,9 @@ export async function createClan(
     throw new ValidationError('Кто-то придумал это до тебя!');
   }
 
-  const createdClan = await ClanModel.create(
-    {
-      owner,
-      name,
-      players: [owner],
-    },
+  // В типизации Mongoose ref-поля — populated-документы, но при записи принимают id.
+  const createdClan = await ClanModel.insertOne(
+    { owner, name, players: [owner] } as unknown as Partial<Clan>,
     session ? { session } : undefined,
   );
 
