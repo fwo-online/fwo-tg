@@ -133,6 +133,20 @@
   }
 }
 
+html,
+body {
+  touch-action: manipulation;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* 16px предотвращает авто-зум iOS WebView при фокусе на поле ввода. */
+input,
+textarea,
+select {
+  font-size: 16px;
+}
+
 body {
   height: var(--app-stable-height);
   padding: calc(var(--content-safe-top) + var(--fullscreen-extra-top)) var(--content-safe-right)

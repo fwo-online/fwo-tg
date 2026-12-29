@@ -20,11 +20,12 @@ fwo-tg/
 │   │   └── ForestService/     # Лес
 │   ├── bot/                   # Telegram бот (старт, платежи, кланы)
 │   ├── helpers/               # Вспомогательные функции (login, game, tower, forest)
-│   ├── models/                # Mongoose схемы (character, item, clan, game...)
+│   ├── models/                # Mongoose схемы (character, item, clan, game, chat-message...)
+│   ├── services/              # Сервисы (чат, обслуживание, changelog, миграции)
 │   ├── server/                # Hono роуты + WebSocket
 │   │   ├── character.ts       # Роуты персонажа
 │   │   ├── middlewares/       # userMiddleware, characterMiddleware
-│   │   └── ws/                # WebSocket обработчики (character, lobby, game, tower, forest)
+│   │   └── ws/                # WebSocket обработчики (character, lobby, game, tower, forest, chat)
 │   ├── data/                  # Статические данные (профессии, предметы)
 │   ├── cli/                   # CLI скрипты (миграции, сбросы)
 │   └── utils/                 # Утилиты

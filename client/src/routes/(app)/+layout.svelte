@@ -1,10 +1,13 @@
 <script lang="ts">
-  import Button from "$lib/components/Button.svelte";
-  import { useGameGuard } from "$lib/hooks/useGameGuard.svelte";
-  import { useBackButton } from "$lib/hooks/useBackButton.svelte";
   import { page } from "$app/state";
-  import { useSettingsButton } from "$lib/hooks/useSettingsButton.svelte";
+  import ChatDrawer from "$lib/chat/ChatDrawer.svelte";
+  import { isChatTickerHidden } from "$lib/chat/chat";
+  import useChat from "$lib/chat/chat.svelte";
+  import Button from "$lib/components/Button.svelte";
+  import { useBackButton } from "$lib/hooks/useBackButton.svelte";
   import { useForestGuard } from "$lib/hooks/useForestGuard.svelte";
+  import { useGameGuard } from "$lib/hooks/useGameGuard.svelte";
+  import { useSettingsButton } from "$lib/hooks/useSettingsButton.svelte";
   import { useTowerGuard } from "$lib/hooks/useTowerGuard.svelte";
 
   let { children } = $props();
@@ -24,7 +27,18 @@
     },
   ];
 
-  useBackButton();
+  const chat = useChat();
+
+  useBackButton("#/character", {
+    isForcedVisible: () => chat.isOpen,
+    onBack: () => {
+      if (chat.isOpen) {
+        chat.close();
+        return true;
+      }
+      return false;
+    },
+  });
   useSettingsButton();
   useGameGuard();
   useForestGuard();
@@ -35,6 +49,9 @@
   <div class="flex-1 m-4 min-h-0 flex flex-col">
     {@render children()}
   </div>
+  {#if !isChatTickerHidden(page.url.hash)}
+    <ChatDrawer {chat} />
+  {/if}
   <div class="gap-4 px-2 w-full flex">
     {#each tabs as tab (tab.path)}
       <Button

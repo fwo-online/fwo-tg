@@ -104,7 +104,7 @@
                 </span>
               {/if}
               <input
-                class="nes-input text-xs py-1!"
+                class="nes-input py-1!"
                 inputmode="numeric"
                 type="number"
                 min={minPrice}
