@@ -9,7 +9,7 @@
   } from "@fwo/shared";
   import { useInterval } from "runed";
   import { onMount } from "svelte";
-  import { goto } from "$app/navigation";
+  import { goto, invalidate } from "$app/navigation";
   import Button from "$lib/components/Button.svelte";
   import Card from "$lib/components/Card.svelte";
   import { componentsImageMap } from "$lib/constants/components";
@@ -115,9 +115,13 @@
     }
   });
 
-  onSocket("forest:end", (_reason, result) => {
+  onSocket("forest:end", async (_reason, result) => {
     character().forest = undefined;
-    goto("#/");
+    try {
+      await invalidate("app:character");
+    } finally {
+      goto("#/");
+    }
     // game result handled by game guard
   });
 
@@ -140,7 +144,7 @@
     lastResult = null;
     try {
       const res = await socket.timeout(10000).emitWithAck("forest:handleEvent", action);
-      if (!res.error && res.result) {
+      if (!res.error && res.result && !lastResult?.resolved) {
         lastResult = res.result;
       }
     } finally {
@@ -327,7 +331,7 @@
       </div>
     {/if}
 
-    {#if isWaiting && !status.escaping}
+    {#if isWaiting && !status.escaping && (!lastResult || lastResult.resolved)}
       <div class="mt-4">
         <Button onclick={handleExit} disabled={loading} class="w-full">
           Выйти из леса

@@ -14,7 +14,7 @@ bun run dev                          # запуск из корня
 ```
 fwo-tg/
 ├── server/           # Бекенд: Hono HTTP + Socket.IO + Mongoose + Telegram Bot (grammy)
-├── client/           # Фронтенд: React + React Router + Zustand + tma.js (Telegram Mini App)
+├── client/           # Фронтенд: SvelteKit (Svelte 5, runes) + tma.js (Telegram Mini App)
 ├── shared/           # Общие типы и схемы (Character, Item, Clan, Magic, etc.)
 ├── AGENTS.md         # ← этот файл
 └── docs/agents/      # Детальная документация по подсистемам
@@ -28,7 +28,7 @@ fwo-tg/
 | Server WS | Socket.IO (игровые события, лобби, бои) |
 | Server DB | Mongoose 8, MongoDB |
 | Server Bot | grammy (Telegram Bot API) |
-| Client | React 19, React Router 7, Zustand, tma.js SDK |
+| Client | SvelteKit, Svelte 5 (runes, `$state`), tma.js SDK |
 | Сборка | Bun, Biome (линтер/форматтер) |
 | Монорепо | Bun workspaces |
 
@@ -36,7 +36,7 @@ fwo-tg/
 
 - **[Архитектура](docs/agents/architecture.md)** — монорепо, алиасы путей, пайплайн данных, конфигурация
 - **[Сервер](docs/agents/server-patterns.md)** — CharacterService, API layer, `arena.characters` кеш, middleware
-- **[Клиент](docs/agents/client-patterns.md)** — роутинг, Zustand-сторы, ApiClient, хуки
+- **[Клиент](docs/agents/client-patterns.md)** — ⚠️ устарел (описывает прежний React-стек); фактически: SvelteKit hash-роутинг, рун-сторы `*.svelte.ts`, ApiClient (`createRequest`), guard-хуки
 - **[Система эффектов](docs/agents/effects-system.md)** — Affect/Effect/LongEffect/Passive, PlayerAffects, EffectService, глобальные флаги
 - **[Система магий](docs/agents/magic-system.md)** — каталог заклинаний кругов 1–7, статус реализации, механика изучения
 - **[Умения Воина и Лучника](docs/agents/warrior-archer-skills.md)** — активные умения, 6 видов мастерства оружия, боевые пассивки, сравнение с классикой
@@ -54,8 +54,13 @@ fwo-tg/
 - **[Внутриигровой справочник](docs/specs/in-game-help-spec.md)** — пользовательская документация в `docs/guide/*.md`, экран `#/help`, deep-link `/help` и правила возврата
 - **[Автопубликация changelog в Telegram](docs/specs/startup-changelog-announcement-spec.md)** — публикация короткого changelog при обновлении сервера, дедупликация в MongoDB и fallback для серверных изменений
 - **[Test & Prod окружения и CI/CD деплой](docs/specs/deploy-environments-spec.md)** — схема сборки образов (Build Once), упрощённые workflow (`ci.yml` + `deploy-prod.yml`), автодеплой в `test`, промоушен в `prod` кнопкой в Telegram, runtime-конфиг UI и автоматические миграции БД
+- **[Graceful Shutdown и режим обслуживания](docs/specs/graceful-shutdown-spec.md)** — админ-команда `/maintenance` в Telegram, drain-режим с ожиданием завершения боёв/леса/башни, безопасная эвакуация из леса с лутом и корректная обработка `SIGTERM`/`SIGINT`
+- **[Очистка старых игровых топиков Telegram](docs/specs/game-topic-cleanup-spec.md)** — сохранение `threadId` в `GameModel` и ежедневное удаление игровых топиков старше 5 дней через `deleteForumTopic` без затрагивания основного канала
 - **[Proposal: Расширение PvE, UX и удержания](docs/specs/pve-retention-ux-proposal.md)** — верхнеуровневый обзор идей для развития вылазок, Solo/Server PvE, ежедневного цикла и дорожная карта внедрения (Draft)
 - **[Стартовые базовые заклинания Мага и Жреца](docs/specs/starter-cantrips-spec.md)** — отдельные стартовые кантрипы (`magicSpark`, `holySpark`) вне веток, раздел `baseAbilities`, обновление `resetMagics` и миграция БД (Draft)
+- **[Сокращение веток Воина и Лучника](docs/specs/warrior-archer-skills-pruning-spec.md)** — 2 активных умения + 1 пассивка на ветку, удаление гибридов и дублирующих механик, `lacerate`/`eagleEye` как оружейные пассивки (Draft)
+- **[Новые умения Воина v2](docs/specs/warrior-skills-v2-spec.md)** — `shieldBash`, `bloodthirst`, `weightyArgument`, `riposte`, эффект `concussion` и расширение контекста каста (`value`/`tags`) (Draft)
+- **[Полноэкранный режим, боевой лог и чаты в UI](docs/specs/fullscreen-in-app-chat-spec.md)** — fullscreen, боевой лог `BattleLog` и чаты в Mini App, отказ от Telegram-лога/чата (Proposal)
 
 ## Конвенции
 
@@ -65,8 +70,9 @@ fwo-tg/
 - `owner` = Telegram user ID (строка), **не уникальный** идентификатор
 - HTTP хендлеры используют `withValidation()` для единообразной обработки ошибок
 - Клиент использует `createRequest()` поверх типизированного Hono RPC клиента
-- Zustand store: `useCharacterStore` — единственный источник текущего персонажа на клиенте
-- ProtectedRoute: гидратация стора через `useEffect` (не в теле компонента)
+- Текущий персонаж — Svelte-контекст `getCharacterContext`/`setCharactertContext` (`client/src/lib/constext/character.ts`), единственный источник на клиенте
+- Данные экранов грузятся в `+layout.ts`/`+page.ts` (loaders); авто-переходы в бой/башню/лес — guard-хуки `useGameGuard`/`useTowerGuard`/`useForestGuard` по WS-событиям
+- **Актуализация спецификаций**: при любых изменениях механик, контрактов, типов или UI всегда обновляй соответствующие спецификации в `docs/specs/` (и при наличии соответствующего руководства — документацию в `docs/agents/`), фиксируя принятые решения и закрывая открытые вопросы
 
 ## Процесс разработки фич (Spec-First)
 

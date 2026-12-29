@@ -41,6 +41,14 @@ declare global {
       }
     : T;
 
+  type DeepReadonly<T> = T extends (...args: never[]) => unknown
+    ? T
+    : T extends object
+      ? {
+          readonly [P in keyof T]: DeepReadonly<T[P]>;
+        }
+      : T;
+
   type MaybePromise<T> = T | Promise<T>;
 
   export type PathsOf<T, IncludeIntermediate extends boolean = false> = CombineAll<

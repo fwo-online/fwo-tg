@@ -1,6 +1,7 @@
 import type { BaseActionContext } from '@/arena/Constuructors/BaseAction';
 import { PassiveSkillConstructor } from '@/arena/Constuructors/PassiveSkillConstructor';
 import type { SuccessArgs } from '@/arena/Constuructors/types';
+import { floatNumber } from '@/utils/floatNumber';
 import { bold, brackets, italic } from '@/utils/formatString';
 
 const weaponTypes = ['range'];
@@ -25,7 +26,6 @@ class Momentum extends PassiveSkillConstructor {
       effect: [2, 3, 5],
       profList: { l: 1 },
       bonusCost: [10, 20, 30],
-      branch: 'barrage',
       branches: ['barrage'],
       actionTypes: ['phys'],
     });
@@ -73,11 +73,12 @@ class Momentum extends PassiveSkillConstructor {
 
     const { initiator } = ctx;
     const context = ctx.clone();
+    const effect = floatNumber(this.getEffect(context) * context.proc);
 
-    context.status.effect = this.getEffect(context);
+    context.status.effect = effect;
 
     // Восстанавливаем энергию
-    initiator.stats.up('en', context.status.effect);
+    initiator.stats.up('en', effect);
 
     // Добавляем / обновляем стак куража
     const currentStack = initiator.affects

@@ -16,10 +16,16 @@ BaseAffect {
   // Колбэки жизненного цикла (опциональны). Боевые хуки — (ctx, affect);
   // onCast — (game, affect), onCastFail — (ctx, reason); действие — ctx.action
   onBeforeAction?, onBeforeReceive?, onCast?,
-  onBeforeDamageDeal?, onBeforeDamageRecieve?,
+  onBeforeDamageDeal?, onBeforeDamageRecieve?, onBeforeTakeDamage?,
   onDamageDealt?, onDamageReceived?,
-  onBeforeHealDeal?, onCastFail?, onAfterCast?
+  onBeforeHealDeal?, onCastFail?, onAfterCast?,
+  onAfterCastFailed?, onAfterCastPrevented?
 }
+
+// Особые сигнатуры:
+// onDamageDealt(ctx, affect, direct: boolean) — direct=true из damage(), false из rawDamage()
+// onAfterCastFailed(ctx, affect, result: DeepReadonly<FailArgs>) — неуспешный каст у инициатора
+// onAfterCastPrevented(ctx, affect, result: DeepReadonly<FailArgs>) — receive-проверка отменила каст у result.target
 
 Effect     = BaseAffect & { type: 'effect' }        // 1 раунд
 LongEffect = BaseAffect & { type: 'long-effect', duration: number }  // N раундов
@@ -37,8 +43,10 @@ Passive    = BaseAffect & { type: 'passive' }        // Перманент
 - `ctx.proc` (по умолчанию `1`) — доля силы этого каста. Движок передаёт её явно: `action.cast(..., { proc: floatNumber(order.proc / 100) })`.
 - `ctx.isAffect` (по умолчанию `false`) — каст является вторичным результатом (аффектом) и не пишет отдельный результат в лог: `BaseAction.next()` пропускает `recordOrderResult`, если `ctx.isAffect`.
 - `ctx.duration` (по умолчанию `1`) — длительность длинного эффекта этого каста; `WithLongEffect.getSuccessResult(ctx)` читает её из контекста, а не из инстанса действия.
+- `ctx.value` (по умолчанию `undefined`) — явное значение эффекта для действий, которые не выводят его из таблицы рангов (например, `concussion`: процент снижения атаки).
+- `ctx.tags` (по умолчанию `[]`, `readonly string[]`) — метки контекста для сценарной обработки действия (например, `riposte` помечает контратаку тегом `'riposte'` и по нему добавляет запись в результат).
 
-Тип опций — `BaseActionContextOptions = { proc?: number; isAffect?: boolean; duration?: number }`. Это 4-й аргумент конструктора контекста; `cast(initiator, target, game, options?)` есть у всех конструкторов действий (`Skill`, `Magic`, `PhysConstructor`, `ProtectConstructor`, `HealMagic`) и пробрасывает опции в `createContext`.
+Тип опций — `BaseActionContextOptions = { proc?: number; isAffect?: boolean; duration?: number; value?: number; tags?: string[] }`. Это 4-й аргумент конструктора контекста; `cast(initiator, target, game, options?)` есть у всех конструкторов действий (`Skill`, `Magic`, `PhysConstructor`, `ProtectConstructor`, `HealMagic`) и пробрасывает опции в `createContext`.
 
 > Полный контракт опций каста: [`docs/specs/action-context-options-spec.md`](../specs/action-context-options-spec.md) — дефолты, наследование при клонировании, `ctx.proc` vs `player.proc`.
 
@@ -59,8 +67,8 @@ return ctx; // контекст возвращают Skill.cast, Magic.cast и P
 ```
 
 - `ctx.params` — `{ initiator, target, game }`; `ctx.status` — `BaseActionStatus` текущего каста; `ctx.action` — выполняемое действие (`readonly`).
-- Геттеры `ctx.initiator`, `ctx.target`, `ctx.game`. `ctx.target` учитывает `overrideTarget()` — так работают перенаправления урона в `help` и `glitch`.
-- `ctx.rootCtx` поднимается по цепочке `parentCtx` до корневого контекста. `clone(options?)`/`cloneWith(target, options?)` создают дочерний контекст с тем же `action`, новым `BaseActionStatus` и `parentCtx = this`. Клон по умолчанию наследует `proc`/`isAffect`/`duration` родителя («тот же каст — другая цель/статус»); переданные `options` действуют как явные переопределения.
+- Геттеры `ctx.initiator`, `ctx.target`, `ctx.game`. `ctx.target` учитывает `overrideTarget()` — так работает смена цели в магиях `glitch` и `madness`.
+- `ctx.rootCtx` поднимается по цепочке `parentCtx` до корневого контекста. `clone(options?)`/`cloneWith(target, options?)` создают дочерний контекст с тем же `action`, новым `BaseActionStatus` и `parentCtx = this`. Клон по умолчанию наследует `proc`/`isAffect`/`duration`/`value` родителя и копию `tags` (`[...this.tags]`) («тот же каст — другая цель/статус»); переданные `options` действуют как явные переопределения.
 - `ctx.addAffect(action, ctx = this)` вызывает `action.getSuccessResult(ctx)` и кладёт результат в `rootCtx.status.affects`.
 - `cast()` возвращает созданный контекст и на успехе, и на ошибке. Это нужно подкастам: `doubleShot` получает `subCtx` и фиксирует по нему результат второй стрелы.
 
@@ -114,20 +122,24 @@ ctx.game.recordOrderResult(ctx.action.getSuccessResult(subCtx));
 
 ### Методы
 
-Все dispatch-методы боевых хуков принимают только контекст: `onBeforeDamageDeal(ctx)`, `onDamageDealt(ctx)`, `onAfterCast(ctx)` и т.д. Выполняемое действие доступно как `ctx.action`, а сам аффект передаётся вторым аргументом колбэка — `(ctx, affect)`.
+Боевые dispatch-хуки передают контекст, аффект и (где нужно) дополнительные аргументы: `onBeforeDamageDeal(ctx)`/`onBeforeDamageRecieve(ctx)`/`onBeforeTakeDamage(ctx)`/`onAfterCast(ctx)` вызывают колбэк как `(ctx, affect)`; `onDamageDealt(ctx, direct)` — как `(ctx, affect, direct)`; `onAfterCastFailed(ctx, result)`/`onAfterCastPrevented(ctx, result)` — как `(ctx, affect, result: DeepReadonly<FailArgs>)`. Выполняемое действие доступно как `ctx.action`.
 
-| Метод                         | Описание                                                                       |
-| ----------------------------- | ------------------------------------------------------------------------------ |
-| `addEffect(e)`                | Добавить `{ ...e, type: 'effect' }`                                            |
-| `addLongEffect(e)`            | Добавить `{ ...e, type: 'long-effect' }`                                       |
-| `addPassive(p)`               | Добавить `{ ...p, type: 'passive' }`                                           |
-| `has(affect)`                 | Проверить наличие конкретного экземпляра в живом хранилище                    |
-| `getEffectsByAction(name)`    | Найти все аффекты по action (не фильтрует по type!)                            |
-| `removeEffectsByAction(name)` | Удалить по action                                                              |
-| `iterateAffects(getAffects?)` | Приватный генератор общего обхода: snapshot, live membership и Set за dispatch |
-| `on*(ctx)`                    | Любой боевой dispatch-хук принимает только ctx; действие — в `ctx.action`      |
-| `onAfterCast(ctx)`            | Вызывает `affect.onAfterCast?.(ctx, affect)` для всех аффектов                 |
-| `refresh()`                   | Конец раунда: удаляет 'effect', декрементит 'long-effect', оставляет 'passive' |
+| Метод                              | Описание                                                                                       |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `addEffect(e)`                     | Добавить `{ ...e, type: 'effect' }`                                                            |
+| `addLongEffect(e)`                 | Добавить `{ ...e, type: 'long-effect' }`                                                       |
+| `addPassive(p)`                    | Добавить `{ ...p, type: 'passive' }`                                                           |
+| `has(affect)`                      | Проверить наличие конкретного экземпляра в живом хранилище                                    |
+| `getEffectsByAction(name)`         | Найти все аффекты по action (не фильтрует по type!)                                            |
+| `removeEffectsByAction(name)`      | Удалить по action                                                                              |
+| `removeLongEffects()`              | Удалить все `'long-effect'` (вызывается в `PlayerService.setDead()` при подтверждённой смерти) |
+| `iterateAffects(getAffects?)`      | Приватный генератор общего обхода: snapshot, live membership и Set за dispatch                 |
+| `onBeforeTakeDamage(ctx)`          | Вызывает `affect.onBeforeTakeDamage?.(ctx, affect)` после резистов и до списания HP             |
+| `onDamageDealt(ctx, direct)`       | Вызывает `affect.onDamageDealt?.(ctx, affect, direct)`: `true` из `damage()`, `false` из `rawDamage()` |
+| `onAfterCast(ctx)`                 | Вызывает `affect.onAfterCast?.(ctx, affect)` для всех аффектов                                 |
+| `onAfterCastFailed(ctx, result)`   | Вызывает `affect.onAfterCastFailed?.(ctx, affect, result)` с `DeepReadonly<FailArgs>`           |
+| `onAfterCastPrevented(ctx, result)`| Вызывает `affect.onAfterCastPrevented?.(ctx, affect, result)` с `DeepReadonly<FailArgs>`        |
+| `refresh()`                        | Конец раунда: удаляет 'effect', декрементит 'long-effect', оставляет 'passive'                 |
 
 ### Жизненный цикл
 
@@ -135,10 +147,12 @@ ctx.game.recordOrderResult(ctx.action.getSuccessResult(subCtx));
 Раунд N:
   1. Каст магии → player.affects.addEffect(...)
   2. Действие → onBeforeDamageDeal / onBeforeDamageRecieve / ...
-  3. Конец раунда → refresh()
-     - 'effect'     → удаляется
-     - 'long-effect' → duration--; если 0 → удаляется
-     - 'passive'    → остаётся
+  3. Конец раунда:
+     - `sortDead()` → для игроков с `hp <= 0` вызывает `setDead()` (`alive = false` + `removeLongEffects()`)
+     - `refresh()`
+       - 'effect'     → удаляется
+       - 'long-effect' → duration--; если 0 → удаляется
+       - 'passive'    → остаётся
 ```
 
 ## EffectService — пайплайн урона
@@ -147,12 +161,28 @@ ctx.game.recordOrderResult(ctx.action.getSuccessResult(subCtx));
 
 ```typescript
 damage(ctx):
-  1. ctx.initiator.affects.withOnCastFail(() => ctx.initiator.affects.onBeforeDamageDeal(ctx), ctx)   // атакующий: подготовка урона / перехват промаха (miss)
-  2. ctx.initiator.affects.withOnCastFail(() => ctx.target.affects.onBeforeDamageRecieve(ctx), ctx)    // цель: защита/уклонение / перехват (dodge/shieldBlock)
-  3. this.applyDamage(ctx)                                                                            // применение урона
-  4. ctx.target.affects.onDamageReceived(ctx)                                                         // цель: пост-фактум
-  5. ctx.initiator.affects.onDamageDealt(ctx)                                                         // атакующий: пост-фактум (DoT, кураж)
+  1. ctx.initiator.affects.withOnCastFail(() => ctx.initiator.affects.onBeforeDamageDeal(ctx), ctx)  // атакующий: подготовка урона / перехват промаха (miss)
+  2. ctx.target.affects.onBeforeDamageRecieve(ctx)                                                  // цель: защита/уклонение; каждый хук внутри обёрнут initiator.affects.withOnCastFail(..., ctx, true)
+  3. applyDamage(ctx):
+       applyResists(ctx)
+       ctx.target.affects.onBeforeTakeDamage(ctx)                                                   // цель: после резистов, до списания HP; может менять ctx.status
+       ctx.status.effect = floatNumber(...); target HP -= effect; checkTargetIsDead
+  4. ctx.target.affects.onDamageReceived(ctx)                                                       // цель: пост-фактум
+  5. ctx.initiator.affects.onDamageDealt(ctx, true)                                                 // атакующий: пост-фактум, direct = true (DoT, кураж, вампиризм)
+
+rawDamage(ctx):
+  1. applyDamage(ctx)                                                                               // включая onBeforeTakeDamage
+  2. ctx.target.affects.onDamageReceived(ctx)
+  3. ctx.initiator.affects.onDamageDealt(ctx, false)                                                // прямой = false
+
+rawHeal(ctx) -> number:
+  1. ctx.status.effect = clamp(effect, 0, base.hp - hp) с floatNumber
+  2. applyHeal(target, effect): HP += effect, checkTargetIsAlive
+  3. никаких affect-хуков (ни onBeforeHealDeal, ни onCastFail/onAfterCast) и без failure-обработки
+  4. возвращает фактически вылеченное значение (0 при отрицательном/нулевом эффекте или полном HP)
 ```
+
+`rawDamage` не вызывает `onBeforeDamageDeal`/`onBeforeDamageRecieve`, но, в отличие от прежнего поведения, проходит через `onBeforeTakeDamage`, `onDamageReceived` и `onDamageDealt(ctx, false)`. Поэтому `onDamageDealt(ctx, affect, direct)` может различать прямой удар (`direct === true` из `EffectService.damage`) и вторичный/сырой урон (`direct === false` из `rawDamage`), например, вампиризм `bloodthirst` лечит только от прямых атак. `onBeforeTakeDamage(ctx, affect)` — общий хук цели для обеих цепочек (например, может изменить `ctx.status` до вычитания HP после резистов).
 
 ### Перенаправление цели и ограничения
 
@@ -169,28 +199,20 @@ damage(ctx):
 При возврате берётся новый снимок, включая добавленные за время предыдущих хуков
 эффекты; текущий снимок без смены коллекции по-прежнему не перестраивается.
 Обход заканчивается, когда снимок текущей коллекции завершён без её смены.
-Следующий dispatch получает новый Set, даже внутри одного действия/раунда:
-на следующем попадании все оставшиеся «Спасения» снова доступны.
+Следующий dispatch получает новый `Set`, даже внутри одного действия/раунда.
 
 Гарантия завершения предполагает конечное число экземпляров эффектов за dispatch
-и завершающиеся хуки: локальный Set ограничивает повторное выполнение экземпляров,
-а не создание новых. Бесконечное создание новых эффектов, каждый из которых
-снова перенаправляет удар, этим алгоритмом не предотвращается.
+и завершающиеся хуки: локальный `Set` ограничивает повторное выполнение экземпляров,
+а не создание новых.
 
-«Спасение» прикрывает союзника от всех физических атак (`actionType: 'phys'`)
-до конца раунда (`refresh()`) или замены эффекта. Счётчика зарядов нет:
-`affect.value = 1` проверяется как признак активности и не уменьшается,
-эффект при перехвате не удаляется. Это не гарантирует блокирование урона:
-атака перенаправляется на спасателя. Обработчик не проверяет, жив ли спасатель:
-погибший персонаж тоже может перехватить удар.
-
-Само перенаправление не вызывает `damage` повторно. Если удар не отменён,
+Смена цели через `ctx.overrideTarget(...)` (например, в `glitch` и `madness` в
+`onBeforeDamageDeal`) не вызывает `damage` повторно. Если удар не отменён,
 сопротивления, списание HP, проверка смерти и `onDamageReceived` используют
 фактическую `ctx.target` и выполняются единожды штатным `EffectService`.
-`ctx.params.target` при этом остаётся исходной целью, как и при «Глюках».
-Маркер прерывания лечения руками (`attack`) накладывается после `effectService.damage(ctx)` на фактическую цель `ctx.target` (при перехвате «Спасением» его получает спасатель, а не исходная цель). Если атака отменена через `CastError`, маркер не накладывается.
-`rawDamage` обходит подготовительные deal/receive-хуки, поэтому «Спасение»
-не перехватывает такой вторичный урон.
+`ctx.params.target` при этом остаётся исходной целью.
+Маркер прерывания лечения руками (`attack`) накладывается после `effectService.damage(ctx)`
+на фактическую цель `ctx.target`; если атака отменена через `CastError`, маркер не накладывается.
+`rawDamage` обходит подготовительные deal/receive-хуки и не участвует в этой цепочке перенаправления, но проходит `onBeforeTakeDamage`, `onDamageReceived` и `onDamageDealt(ctx, false)` (см. пайплайн выше).
 
 ### Результаты и лог
 
@@ -199,19 +221,18 @@ damage(ctx):
 `rootCtx.status.affects` в отдельный массив `FailArgs.affects`, не смешивая с
 `reason`: `formatError` выводит их в порядке выполнения **после** причины отмены.
 `giveExp` при ошибке по-прежнему обрабатывает только `reason`, не повторяя опыт
-накопленных аффектов. Запись перехвата «Спасения» получает
-`actionType: 'passive'` и собственный `msg`; для этого типа `formatCause` выводит
-сообщение «перехватил атаку по…» без `📖0`. Поле `event?: 'intercept'`
-объявлено в типе, но не выставляется и не участвует в форматировании.
-Активация остаётся обычным skill-результатом (20 опыта), с сообщением о прикрытии
-союзника; выполненный перехват — 0 опыта.
+накопленных аффектов.
 
-`help` расположен после `bodySpirit`, перед группой `smallAura`…`magicWall`,
-а значит и перед `dodge`/`parry`/`shieldBlock`/`protect`. Он также теперь раньше
-`paralysis`: паралич текущего раунда уже не отменяет выполненное «Спасение», но
-блокирует последующие действия спасателя. `sleep` остаётся раньше `help`.
+**Успешный каст** (`BaseAction.next()`): запись в лог (если `!ctx.isAffect`) и затем `ctx.initiator.affects.onAfterCast(ctx)`.
 
-**Ключевой момент**: если `onBeforeDamageDeal` или `onBeforeDamageRecieve` бросает `CastError`, он может быть перехвачен через `withOnCastFail` (пассивками вроде `eagleEye`, `rangeWeapon` или защитой `fieldMedic`). Если ошибка не перехвачена → цепочка прерывается, урон не наносится. Так работают блокирующие эффекты (затмение, магическая стена, промах).
+**Отмена через `CastError`** (`BaseAction.handleCastError()`): создаётся `FailArgs`, начисляется опыт из `reason`, результат пишется в лог, затем вызываются:
+
+1. `ctx.initiator.affects.onAfterCastFailed(ctx, result)` — у инициатора действия (всегда);
+2. если `error.prevented === true` — `result.target.affects.onAfterCastPrevented(ctx, result)` — у фактической цели (`result.target`), чья receive-проверка отменила действие.
+
+Оба хука получают один и тот же результат как `DeepReadonly<FailArgs>`. Порядок — сначала инициатор действия, затем фактический получатель. `CastError.prevented` — внутренний булевый маркер (по умолчанию `false`), в `FailArgs` не попадает: он выставляется только в `PlayerAffects.withOnCastFail(fn, ctx, receiverCheck)` при `receiverCheck = true`, когда необработанная ошибка из `onBeforeDamageRecieve` уходит наверх. Восстановление через `onCastFail` (возврат `true`) и другие обёртки флаг не выставляют, поэтому `onAfterCastPrevented` не срабатывает, если срыв был восстановлен или произошёл не на receive-проверке (например, `NO_WEAPON`). На `onAfterCastPrevented` и `actionType: 'parry'` построен контрудар `riposte`.
+
+**Ключевой момент**: если `onBeforeDamageDeal` или `onBeforeDamageRecieve` бросает `CastError`, он может быть перехвачен через `withOnCastFail` (например, `aimedShot`, пассивками вроде `rangeWeapon` или защитой `fieldMedic`). Если ошибка не перехвачена → цепочка прерывается, урон не наносится. Так работают блокирующие эффекты (затмение, магическая стена, промах). `onBeforeDamageRecieve` теперь диспатчится без общего внешнего `withOnCastFail`: каждый хук цели оборачивается `ctx.initiator.affects.withOnCastFail(..., ctx, true)`, чтобы необработанный `CastError` (например, `parry`) получил маркер `prevented` и вызвал `onAfterCastPrevented` у цели.
 
 ### Инварианты проверок в действиях и эффектах
 
@@ -254,7 +275,7 @@ onBeforeDamageDeal(ctx: BaseActionContext) {
 ```
 
 ### Блокировка конкретных действий (`onBeforeAction`)
-Используется для запрета каста определенных скиллов или магий (например, блокировка `dodge` в `cripplingShotDebuff`, блокировка действий в `stun`/`asleep`, запрет магии в `silence`).
+Используется для запрета каста определенных скиллов или магий (например, блокировка действий в `stun`/`asleep`, запрет магии в `silence`, запрет лечения в `attack`).
 
 Чтобы в логе боя и отчётах отображалась точная причина срыва действия, выбрасывается `CastError` с `SuccessArgs` блокирующего действия/дебаффа:
 
@@ -271,43 +292,42 @@ onBeforeAction(ctx: BaseActionContext, affect: Affect) {
 ```
 
 ### Переприменение дебаффов характеристик в раундах (`onCast`)
-В конце каждого раунда характеристики персонажей сбрасываются до базовых через `StatsService.refresh()`. Поэтому для `long-effect`, снижающих статы (например, срез ловкости на 2 раунда в `cripplingShot`), логика дебаффа должна повторно накладываться в начале каждого последующего раунда через хук `onCast`:
+В конце каждого раунда характеристики персонажей сбрасываются до базовых через `StatsService.refresh()`. Поэтому `long-effect`, снижающие характеристики, должны повторно применять дебафф в начале каждого последующего раунда через хук `onCast`. Например, «Проклятие» (`curse`) перекастовывает `curseEffect`, который заново понижает атаку и защиту цели:
 
 ```typescript
-// В скилле (cripplingShot):
-onDamageDealt(ctx: BaseActionContext, value: number) {
-  if (ctx.action.isOfType('phys') && this.checkWeapon(ctx.initiator)) {
-    const { initiator, target } = ctx;
-    this.onCast(target, value); // применение в текущем раунде
+// В магии curse (Проклятие):
+run(ctx: BaseActionContext) {
+  const { initiator, target, proc } = ctx;
 
-    target.affects.addLongEffect({
-      action: cripplingShot.name,
-      duration: 2,
-      initiator,
-      value,
-      onCast() {
-        cripplingShot.onCast(target, this.value); // раунд 2+
-      },
-      onBeforeAction(ctx, affect) {
-        cripplingShot.onBeforeAction(ctx, affect);
-      },
-    });
-
-    ctx.addAffect(this);
-    ctx.initiator.affects.removeEffectsByAction(this.name);
-  }
+  target.affects.addLongEffect({
+    action: this.name,
+    duration: initiator.stats.val('spellLength'),
+    initiator,
+    proc,
+    onCast(game) {
+      curseEffect.cast(initiator, target, game, { duration: this.duration, proc: this.proc });
+    },
+  });
 }
 
-onCast(target: Player, value: number) {
-  const dex = target.stats.val('attributes.dex');
-  target.stats.down('attributes.dex', floatNumber(dex * (value / 100)));
-}
+// curseEffect.run — применяется в текущем раунде и повторно в каждом следующем:
+const effect = this.effectVal(ctx);
+target.stats.down('phys.attack', effect);
+target.stats.down('phys.defence', effect);
 ```
 
-Движок боя (`EngineService`) вызывает `player.affects.onCast(game, stage)` при прохождении каждой стадии умения.
+Физический пример — «Контузия» (`concussion`, `server/arena/effects/concussion.ts`):
+
+- стадия `concussion` стоит после стадий очищения `dispel`/`exorcism` (перед `anathema`): сохранённый штраф переприменяется после очищения и до боевых действий раунда. Если очищение сняло `concussion`, стадия уже ничего не переприменяет;
+- **известное ограничение (ожидаемое поведение, TODO — исправить в будущем):** стадии `silence`, `magicDefense`, `dispel`/`exorcism` идут до `concussion`, поэтому во втором раунде их шансы/эффекты (`silence.getChance`, `magicDefense.effectVal`, `dispel.getChance`) считаются от ещё не снижённого штрафом `magic.attack`. Это сознательный компромисс: полноценное исправление требует отката уже применённых множителей `StatsService` при снятии «Контузии» очищением (`dispel`/`exorcism`), а не только перестановки стадий;
+- `weightyArgument` вешает на цель `long-effect` с `duration: 2`, `value: 10..25` и `onCast`, который перекастовывает `concussion` с оставшейся длительностью, `proc` и `value`. Сразу после добавления `onCast` вызывается вручную — снижение действует уже в текущем раунде; в начале следующего раунда после `StatsService.refresh()` его повторно применяет стадия `concussion`; итого **2 раунда, включая текущий**;
+- `concussion.cast` использует только явное значение `ctx.value ?? 0` (процент снижения) и `ctx.duration ?? 2`; оно уменьшает `phys.attack` и `magic.attack` через `stats.mul(..., 1 - value / 100)` на указанный процент и не зависит от ранга, шанса или стоимости. Отдельные экземпляры складываются мультипликативно; `weightyArgument` не добавляет новый `concussion`, пока на цели уже есть действующий;
+- «Контузия» — обычный магический `long-effect` с `magType: 'bad'` (как `asleep`/`stun`), поэтому `dispel`/`exorcism` снимают её как магический длительный эффект; `anathema` её не затрагивает, так как снимает только положительные эффекты. Если контузию не сняли, стадия `concussion` переприменяет сохранённое снижение после `StatsService.refresh()`.
+
+Движок боя (`EngineService`) вызывает `player.affects.onCast(game, stage)` только для живых игроков (`game.players.alivePlayers`) при прохождении каждой стадии умения.
 
 ### Перекаст длительных эффектов (`onCast` + `cast(..., options)`)
-Длительные эффекты, которые каждый раунд повторяют своё действие (`burning`, `poison`, `bleeding`, `blessing`, `curse`, `blight`, `frostTouch`, `dustShield`, `aura`, `asleep`), перекастовывают его обычным `cast(..., { proc, duration })`. Удалённого `castLongEffect` больше нет, инстанс действия не хранит длительность. Аффект запоминает долю силы каста (`proc: ctx.proc`) и `duration`, а в `onCast` передаёт их обратно в контекст:
+Длительные эффекты, которые каждый раунд повторяют своё действие (`burning`, `poison`, `bleeding`, `concussion`, `blessing`, `curse`, `blight`, `frostTouch`, `dustShield`, `aura`, `asleep`), перекастовывают его обычным `cast(..., { proc, duration })` (при необходимости также `value`). Удалённого `castLongEffect` больше нет, инстанс действия не хранит длительность. Аффект запоминает долю силы каста (`proc: ctx.proc`) и `duration`, а в `onCast` передаёт их обратно в контекст:
 
 ```typescript
 target.affects.addLongEffect({
@@ -363,11 +383,11 @@ ctx.initiator.affects.addEffect({
 
 ## Правила
 
-1. **Сигнатура боевых хуков — `(ctx, affect)`**: выполняемое действие доступно как `ctx.action`; отдельного аргумента `action` больше нет (glitch, madness, eclipse). Исключения: `onCast(game, affect)` и `onCastFail(ctx, reason)`.
+1. **Сигнатура боевых хуков — `(ctx, affect)`**: выполняемое действие доступно как `ctx.action`; отдельного аргумента `action` больше нет (glitch, madness, eclipse). Исключения: `onDamageDealt(ctx, affect, direct)`, `onAfterCastFailed`/`onAfterCastPrevented(ctx, affect, result: DeepReadonly<FailArgs>)`, `onCast(game, affect)`, `onCastFail(ctx, reason)`.
 2. **Используй `affect.initiator`** для получения кастера (не глобальный флаг)
 3. **Для пассивок с `actionTypes` используй `canTrigger(ctx)`** — фильтр типов действий берётся из `ctx.action` внутри конструктора. Передавать действие отдельным аргументом не нужно: `checkAction(undefined)` вернул бы `true` и молча отключил фильтр (такая регрессия была в `lacerate`, `healBonk`, `sweepingBlow`).
 4. **Не храни контекст или статус на инстансе действия**: контекст создаётся в `cast()` через `createContext()` и передаётся явно (`run(ctx)`, `next(ctx)`, `handleCastError(ctx, e)`).
-5. **Параметры конкретного каста — только в контексте**: `proc`/`isAffect`/`duration` передавай через `cast(..., options)` или наследуй клоном. Не храни их на инстансе действия и не мутируй `player.proc` из хуков: `player.proc` — бюджет заказа, а не сила каста.
+5. **Параметры конкретного каста — только в контексте**: `proc`/`isAffect`/`duration`/`value`/`tags` передавай через `cast(..., options)` или наследуй клоном. Не храни их на инстансе действия и не мутируй `player.proc` из хуков: `player.proc` — бюджет заказа, а не сила каста. `tags` — копируемая метка сценария (например, `riposte`), не глобальное состояние.
 6. **Для агрегации инициаторов** — `getEffectsByAction()` + обход `alivePlayers`
 7. **Не создавай глобальных флагов** без крайней необходимости
 8. **Тип эффекта**: `'effect'` (1 раунд), `'long-effect'` (N раундов), `'passive'` (перманент)

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { type Ability, type AbilityState, BRANCHES, getAbilityBranches } from '@fwo/shared';
+  import type { Ability, AbilityState } from '@fwo/shared';
   import { learnAbility } from '$lib/ability/utils/learn-ability.svelte';
   import Button from '$lib/components/Button.svelte';
   import RankedValues from '$lib/components/RankedValues.svelte';
@@ -11,7 +11,6 @@
 
   const { ability, state }: Props = $props();
 
-  const branches = $derived(getAbilityBranches(ability));
   const isMaxRank = $derived(state.rank >= state.maxRank);
   const actionLabel = $derived(state.rank > 0 ? 'Улучшить' : 'Изучить');
 
@@ -34,15 +33,6 @@
         <strong class="text-sm">{ability.displayName}</strong>
         <span class="text-[10px] opacity-65">Ур. {state.requiredLevel}</span>
       </div>
-      {#if branches.length > 1}
-        <div class="flex flex-wrap gap-1">
-          {#each branches as branchId (branchId)}
-            <span class="text-[10px] px-1 py-0.2 rounded bg-black/20 opacity-75">
-              {BRANCHES[branchId].icon} {BRANCHES[branchId].name}
-            </span>
-          {/each}
-        </div>
-      {/if}
     </div>
 
     <span

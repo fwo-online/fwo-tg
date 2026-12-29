@@ -7,7 +7,7 @@ import {
 } from '@fwo/shared';
 import { sleep } from 'bun';
 import { Types } from 'mongoose';
-import { createGame as createGameApi } from '@/api/game';
+import { createGame as createGameApi, setGameThreadId } from '@/api/game';
 import arena from '@/arena';
 import GameService, { type GameOptions } from '@/arena/GameService';
 import { LadderService } from '@/arena/LadderService';
@@ -32,6 +32,7 @@ import {
 } from '@/helpers/channelHelper';
 import { DonationHelper } from '@/helpers/donationHelper';
 import { ClanModel } from '@/models/clan';
+import { maintenanceService } from '@/services/maintenance/MaintenanceService';
 import { NotificationService } from '@/services/NotificationService';
 import { bold } from '@/utils/formatString';
 
@@ -68,6 +69,12 @@ export async function createGame(players: string[], options?: GameOptions, chat?
   const gameDoc = await createGameApi(players);
   const game = new GameService(players, options);
   const broadcast = await Broadcast.createBroadcast(chat, gameDoc.gameId);
+
+  if (broadcast.thread && broadcast.thread > 1) {
+    await setGameThreadId(gameDoc._id.toString(), broadcast.thread).catch((e) =>
+      console.error('Failed to save game threadId:', e),
+    );
+  }
 
   game.on('start', async () => {
     broadcast.send('Игра начинается');
@@ -110,13 +117,14 @@ export async function createGame(players: string[], options?: GameOptions, chat?
   });
 
   game.on('end', async ({ results }) => {
-    const resultsByClan = Object.groupBy(
-      results,
-      ({ player }) => player.clan?.name ?? reservedClanName,
-    );
+    await maintenanceService.trackPendingWork(async () => {
+      const resultsByClan = Object.groupBy(
+        results,
+        ({ player }) => player.clan?.name ?? reservedClanName,
+      );
 
-    await broadcast.send('Игра завершена');
-    await broadcast.send(`${bold`Статистика игры`}
+      await broadcast.send('Игра завершена');
+      await broadcast.send(`${bold`Статистика игры`}
 ${Object.entries(resultsByClan)
   .map(
     ([clan, players]) =>
@@ -124,41 +132,42 @@ ${Object.entries(resultsByClan)
   )
   .join('\n\n')}`);
 
-    try {
-      const promises = results.map(async (result) => {
-        const character = arena.characters[result.player.id];
-        if (character) {
-          await character.quests.updateQuestProgress(result);
-          await character.performance.addGameStat(result);
+      try {
+        const promises = results.map(async (result) => {
+          const character = arena.characters[result.player.id];
+          if (character) {
+            await character.quests.updateQuestProgress(result);
+            await character.performance.addGameStat(result);
 
-          if (!result.levelUp) {
-            return;
+            if (!result.levelUp) {
+              return;
+            }
+
+            const { newLevel, freePoints } = result.levelUp;
+
+            // Личное сообщение
+            void sendLevelUpCongratulations(
+              result.player.owner,
+              result.player.name,
+              newLevel,
+              freePoints,
+            ).catch((e) => console.error('Failed to send personal level up message:', e));
+
+            // Сообщение в канал
+            void broadcastLevelUp(
+              result.player.name,
+              newLevel,
+              result.player.class,
+              result.player.clan?.name,
+            ).catch((e) => console.error('Failed to broadcast level up:', e));
           }
+        });
 
-          const { newLevel, freePoints } = result.levelUp;
-
-          // Личное сообщение
-          void sendLevelUpCongratulations(
-            result.player.owner,
-            result.player.name,
-            newLevel,
-            freePoints,
-          ).catch((e) => console.error('Failed to send personal level up message:', e));
-
-          // Сообщение в канал
-          void broadcastLevelUp(
-            result.player.name,
-            newLevel,
-            result.player.class,
-            result.player.clan?.name,
-          ).catch((e) => console.error('Failed to broadcast level up:', e));
-        }
-      });
-
-      await Promise.all(promises);
-    } catch (e) {
-      console.error('Failed to updateQuestProgress or game stats:', e);
-    }
+        await Promise.all(promises);
+      } catch (e) {
+        console.error('Failed to updateQuestProgress or game stats:', e);
+      }
+    });
 
     await sleep(10000);
 

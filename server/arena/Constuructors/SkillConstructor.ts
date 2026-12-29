@@ -23,7 +23,6 @@ interface SkillArgs {
   effect: number[];
   profList: Profs.ProfsLvl;
   bonusCost: number[];
-  branch?: BranchKey;
   branches?: BranchKey[];
   weaponTypes?: string[];
 }
@@ -35,7 +34,6 @@ export interface Skill extends SkillArgs, CustomMessage {}
 
 export abstract class Skill extends BaseAction {
   actionType: ActionType = 'skill';
-  branch?: BranchKey;
   branches: BranchKey[] = [];
   weaponTypes?: string[];
 
@@ -46,8 +44,7 @@ export abstract class Skill extends BaseAction {
     super();
 
     Object.assign(this, params);
-    this.branches = params.branches ?? (params.branch ? [params.branch] : []);
-    this.branch = params.branch ?? this.branches[0];
+    this.branches = params.branches ?? [];
     if (params.weaponTypes) {
       this.weaponTypes = params.weaponTypes;
     }

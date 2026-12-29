@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   type BranchKey,
   type Character,
@@ -7,7 +8,7 @@ import {
   ItemWear,
   MAGIC_BRANCHES,
 } from '@fwo/shared';
-import type { UpdateQuery } from 'mongoose';
+import type { ClientSession, UpdateQuery } from 'mongoose';
 import {
   activateAnyCharacter,
   activateCharacter,
@@ -28,6 +29,7 @@ import { ClanService } from '@/arena/ClanService';
 import config from '@/arena/config';
 import type { Char } from '@/models/character';
 import { type Item, ItemModel } from '@/models/item';
+import { withOwnerLock } from '@/utils/keyedLock';
 import { mergeNumbersWith } from '@/utils/mergeNumbersWith';
 import { CharacterInventory } from './CharacterInventory';
 import { CharacterResources } from './CharacterResources';
@@ -72,8 +74,10 @@ export class CharacterService {
   towerID = '';
   forestID = '';
   isBot = false;
-  private batchDepth = 0;
-  private batchDirty = false;
+  private batchState = new AsyncLocalStorage<{ depth: number; dirty: boolean }>();
+
+  private static inFlightByOwner = new Map<string, Promise<CharacterService>>();
+  private static inFlightById = new Map<string, Promise<CharacterService>>();
 
   get id() {
     return this.charObj.id.toString();
@@ -230,8 +234,7 @@ export class CharacterService {
   async joinClan(clan) {
     this.charObj.clan = clan;
     await this.saveToDb();
-    const char = await CharacterService.getCharacter(this.owner);
-    return char;
+    return this;
   }
 
   async leaveClan() {
@@ -279,22 +282,24 @@ export class CharacterService {
   static async createCharacter(
     charObj: Pick<Char, 'nickname' | 'prof' | 'sex' | 'owner' | 'harks' | 'magics'>,
   ) {
-    await deactivateOtherCharacters(charObj.owner);
-    // Synchronize existing instances before creating the new active character.
-    for (const cached of Object.values(arena.characters)) {
-      if (cached.owner === charObj.owner) {
-        cached.charObj.active = false;
+    return withOwnerLock(charObj.owner, async () => {
+      await deactivateOtherCharacters(charObj.owner);
+      // Synchronize existing instances before creating the new active character.
+      for (const cached of Object.values(arena.characters)) {
+        if (cached.owner === charObj.owner) {
+          cached.charObj.active = false;
+        }
       }
-    }
 
-    const character = await createCharacter(charObj);
-    const item = await ItemModel.firstCreate(character);
-    await updateCharacter(character.id, {
-      items: [item],
-      equipment: { [ItemWear.MainHand]: item },
+      const character = await createCharacter(charObj);
+      const item = await ItemModel.firstCreate(character);
+      await updateCharacter(character.id, {
+        items: [item],
+        equipment: { [ItemWear.MainHand]: item },
+      });
+
+      return findCharacter({ _id: character.id });
     });
-
-    return findCharacter({ _id: character.id });
   }
 
   /**
@@ -308,16 +313,31 @@ export class CharacterService {
       }
     }
 
-    const charFromDb = await findCharacter({ owner, active: true });
-
-    const cachedChar = arena.characters[charFromDb.id];
-    if (cachedChar) {
-      return cachedChar;
+    const inFlight = this.inFlightByOwner.get(owner);
+    if (inFlight) {
+      return inFlight;
     }
 
-    const char = new CharacterService(charFromDb);
-    arena.characters[char.id] = char;
-    return char;
+    const promise = (async () => {
+      try {
+        const charFromDb = await findCharacter({ owner, active: true });
+
+        const cachedChar = arena.characters[charFromDb.id];
+        if (cachedChar) {
+          cachedChar.charObj.active = true;
+          return cachedChar;
+        }
+
+        const char = new CharacterService(charFromDb);
+        arena.characters[char.id] = char;
+        return char;
+      } finally {
+        this.inFlightByOwner.delete(owner);
+      }
+    })();
+
+    this.inFlightByOwner.set(owner, promise);
+    return promise;
   }
 
   /**
@@ -352,11 +372,30 @@ export class CharacterService {
       return cachedChar;
     }
 
-    const charFromDb = await findCharacter({ _id: id });
+    const inFlight = this.inFlightById.get(id);
+    if (inFlight) {
+      return inFlight;
+    }
 
-    const char = new CharacterService(charFromDb);
-    arena.characters[id] = char;
-    return char;
+    const promise = (async () => {
+      try {
+        const charFromDb = await findCharacter({ _id: id });
+
+        const cachedAfterAwait = arena.characters[id];
+        if (cachedAfterAwait) {
+          return cachedAfterAwait;
+        }
+
+        const char = new CharacterService(charFromDb);
+        arena.characters[id] = char;
+        return char;
+      } finally {
+        this.inFlightById.delete(id);
+      }
+    })();
+
+    this.inFlightById.set(id, promise);
+    return promise;
   }
 
   /**
@@ -425,20 +464,20 @@ export class CharacterService {
    * Выполняет блок мутаций персонажа, объединяя все вызовы save()/saveToDb() внутри в один запрос в БД.
    */
   async batchSave<T>(fn: () => Promise<T> | T): Promise<T> {
-    this.batchDepth++;
-    let shouldFlush = false;
-    let result: T;
-    try {
-      result = await fn();
-      shouldFlush = this.batchDepth === 1 && this.batchDirty;
-    } finally {
-      this.batchDepth--;
-      if (this.batchDepth === 0) {
-        this.batchDirty = false;
+    const existingBatch = this.batchState.getStore();
+    if (existingBatch) {
+      existingBatch.depth++;
+      try {
+        return await fn();
+      } finally {
+        existingBatch.depth--;
       }
     }
 
-    if (shouldFlush) {
+    const batch = { depth: 1, dirty: false };
+    const result = await this.batchState.run(batch, fn);
+
+    if (batch.dirty) {
       await this.flushSaveToDb();
     }
 
@@ -449,16 +488,18 @@ export class CharacterService {
    * Сохраняет состояние чара в базу
    * @param {import('mongoose').UpdateQuery<import ('@/models/character').Char>} [query]
    */
-  async save(query: UpdateQuery<Char>) {
-    if (this.batchDepth > 0) {
-      this.batchDirty = true;
+  async save(query: UpdateQuery<Char>, session?: ClientSession) {
+    const batch = this.batchState.getStore();
+    if (batch && batch.depth > 0) {
+      batch.dirty = true;
       return;
     }
     console.log('Saving char :: id', this.id);
     try {
-      return await updateCharacter(this.id, query);
+      return await updateCharacter(this.id, query, session);
     } catch (e) {
       console.error('Fail on CharSave:', e);
+      throw e;
     }
   }
 
@@ -467,15 +508,16 @@ export class CharacterService {
    * @todo важная функция которая сохраняет параметры чара в базу
    * @deprecated
    */
-  async saveToDb() {
-    if (this.batchDepth > 0) {
-      this.batchDirty = true;
+  async saveToDb(session?: ClientSession) {
+    const batch = this.batchState.getStore();
+    if (batch && batch.depth > 0) {
+      batch.dirty = true;
       return;
     }
-    return this.flushSaveToDb();
+    return this.flushSaveToDb(session);
   }
 
-  private async flushSaveToDb() {
+  private async flushSaveToDb(session?: ClientSession) {
     try {
       if (this.isBot) {
         return;
@@ -485,72 +527,83 @@ export class CharacterService {
       const { gold, components, exp, free, bonus, vigor } = this.resources;
       const { items, equipment } = this.inventory;
 
-      return await updateCharacter(this.id, {
-        nickname: this.charObj.nickname,
-        gold,
-        exp,
-        magics: this.charObj.magics,
-        branches: this.charObj.branches,
-        bonus,
-        skills: this.charObj.skills,
-        clan,
-        passiveSkills: this.charObj.passiveSkills,
-        components,
-        penalty: this.charObj.penalty,
-        free,
-        statistics: this.charObj.statistics,
-        psr: this.charObj.psr,
-        harks: this.charObj.harks,
-        items,
-        equipment,
-        lastFight,
-        lastTower,
-        lastForest,
-        towerAvailable,
-        notificationSettings: this.charObj.notificationSettings,
-        contracts: this.charObj.contracts,
-        contractsGeneratedAt: this.charObj.contractsGeneratedAt,
-        activeTitle: this.charObj.activeTitle,
-        unlockedTitles: this.charObj.unlockedTitles,
-        claimedAchievements: this.charObj.claimedAchievements,
-        vigor,
-      });
+      return await updateCharacter(
+        this.id,
+        {
+          nickname: this.charObj.nickname,
+          gold,
+          exp,
+          magics: this.charObj.magics,
+          branches: this.charObj.branches,
+          bonus,
+          skills: this.charObj.skills,
+          clan,
+          passiveSkills: this.charObj.passiveSkills,
+          components,
+          penalty: this.charObj.penalty,
+          free,
+          statistics: this.charObj.statistics,
+          psr: this.charObj.psr,
+          harks: this.charObj.harks,
+          items,
+          equipment,
+          lastFight,
+          lastTower,
+          lastForest,
+          towerAvailable,
+          notificationSettings: this.charObj.notificationSettings,
+          contracts: this.charObj.contracts,
+          contractsGeneratedAt: this.charObj.contractsGeneratedAt,
+          activeTitle: this.charObj.activeTitle,
+          unlockedTitles: this.charObj.unlockedTitles,
+          claimedAchievements: this.charObj.claimedAchievements,
+          vigor,
+        },
+        session,
+      );
     } catch (e) {
       console.error('Fail on CharSave:', e);
+      throw e;
     }
   }
 
   async remove() {
-    if (this.clan?.owner._id.equals(this.id)) {
-      await ClanService.removeClan(this.clan.id, this.id);
-    } else if (this.clan) {
-      await ClanService.leaveClan(this.clan.id, this.id);
-    }
+    await withOwnerLock(this.owner, async () => {
+      if (this.clan?.owner._id.equals(this.id)) {
+        await ClanService.removeClan(this.clan.id, this.id);
+      } else if (this.clan) {
+        await ClanService.leaveClan(this.clan.id, this.id);
+      }
 
-    await removeCharacter(this.id);
-    delete arena.characters[this.id];
+      await removeCharacter(this.id);
+      this.charObj.deleted = true;
+      this.charObj.active = false;
+      delete arena.characters[this.id];
 
-    // Авто-активация другого персонажа, если есть
-    await activateAnyCharacter(this.owner);
+      // Авто-активация другого персонажа, если есть
+      await activateAnyCharacter(this.owner);
+    });
   }
 
   /**
    * Сделать этого персонажа активным (деактивирует остальных)
    */
   async activate() {
-    // Деактивировать всех остальных персонажей этого пользователя в БД
-    await deactivateOtherCharacters(this.owner, this.id);
+    await withOwnerLock(this.owner, async () => {
+      // Деактивировать всех остальных персонажей этого пользователя в БД
+      await deactivateOtherCharacters(this.owner, this.id);
 
-    // Удалить остальных персонажей из кеша, чтобы не отдавали устаревший active: true
-    for (const id of Object.keys(arena.characters)) {
-      if (arena.characters[id].owner === this.owner && id !== this.id) {
-        delete arena.characters[id];
+      // Активировать текущего
+      await activateCharacter(this.id);
+      this.charObj.active = true;
+
+      // Синхронизировать кеш, не удаляя инстансы: они могут участвовать в бою/башне/лесу.
+      for (const [id, cached] of Object.entries(arena.characters)) {
+        if (cached.owner === this.owner && id !== this.id) {
+          cached.charObj.active = false;
+        }
       }
-    }
-
-    // Активировать текущего
-    this.charObj.active = true;
-    await activateCharacter(this.id);
+    });
   }
 
   toObject(): Character {

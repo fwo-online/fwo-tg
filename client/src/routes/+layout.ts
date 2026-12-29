@@ -1,25 +1,38 @@
-import { error } from '@sveltejs/kit';
-import { client, createRequest, createWebSocket, socket } from '$lib/api';
+import { redirect } from '@sveltejs/kit';
+import { client, createRequest, createWebSocket, RequestError } from '$lib/api';
+import { getHashPath, isLayoutBypassRoute, resolveLayoutFailure } from '$lib/navigation';
 
-export const load = async ({ depends }) => {
+export const load = async ({ depends, url }) => {
   depends('app:character');
-  const character = await createRequest(client.character.$get)({}).catch(() => {});
 
-  if (!character) {
+  const hashPath = getHashPath(url.hash);
+
+  if (isLayoutBypassRoute(hashPath)) {
     return {
-      character,
-      socket,
+      character: undefined,
+      socket: undefined,
     };
   }
 
   try {
-    const connectedSocket = await createWebSocket();
+    const character = await createRequest(client.character.$get)({});
+    const socket = await createWebSocket();
 
     return {
       character,
-      socket: connectedSocket,
+      socket,
     };
   } catch (e) {
-    error(503, e instanceof Error ? e.message : 'Ошибка подключения к серверу');
+    const status = e instanceof RequestError ? e.status : undefined;
+    const action = resolveLayoutFailure(hashPath, status);
+
+    if (action === 'guest') {
+      return {
+        character: undefined,
+        socket: undefined,
+      };
+    }
+
+    redirect(307, action);
   }
 };

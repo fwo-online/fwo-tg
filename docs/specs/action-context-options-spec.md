@@ -12,7 +12,9 @@
 
 - `proc` — доля силы каста (`0..1`);
 - `isAffect` — признак вторичного (аффектного) каста;
-- `duration` — длительность длинного эффекта.
+- `duration` — длительность длинного эффекта;
+- `value` — явное числовое значение эффекта для действий, которые не выводят его из таблицы рангов (например, `concussion` — процент снижения атаки);
+- `tags` — не попадающие в лог метки контекста для сценарной обработки действия (например, `'riposte'` помечает контратаку `riposte`; сами теги в лог не пишутся).
 
 Контракт существует потому, что контекст и его статус создаются на каждый каст заново и не хранятся на инстансе действия. Это позволяет вложенным и вторичным кастам (цепные магии, пассивки, перекасты длительных эффектов) не перетирать контекст внешнего каста. Параметры конкретного каста — это состояние контекста, а не состояние действия или игрока.
 
@@ -20,29 +22,33 @@
 
 ## 2. Определение типа
 
-Файл: `server/arena/Constuructors/BaseActionContext.ts:8-12`
+Файл: `server/arena/Constuructors/BaseActionContext.ts:8-14`
 
 ```typescript
 export type BaseActionContextOptions = {
   proc?: number;
   isAffect?: boolean;
   duration?: number;
+  value?: number;
+  tags?: string[];
 };
 ```
 
-Тип экспортируется из `BaseActionContext.ts` и импортируется конструкторами действий, миксином `WithLongEffect` и движком. Поля контекста, в которые он разворачивается, объявлены `readonly` (`BaseActionContext.ts:17-19`):
+Тип экспортируется из `BaseActionContext.ts` и импортируется конструкторами действий, миксином `WithLongEffect` и движком. Поля контекста, в которые он разворачивается, объявлены `readonly` (`BaseActionContext.ts:19-23`):
 
 ```typescript
 readonly proc: number;
 readonly isAffect: boolean;
 readonly duration: number;
+readonly value?: number;
+readonly tags: readonly string[];
 ```
 
 ---
 
 ## 3. Значения по умолчанию
 
-Дефолты применяет конструктор `BaseActionContext` (`BaseActionContext.ts:21-30`):
+Дефолты применяет конструктор `BaseActionContext` (`BaseActionContext.ts:25-36`):
 
 ```typescript
 constructor(
@@ -54,16 +60,20 @@ constructor(
   this.isAffect = options?.isAffect ?? false;
   this.proc = options?.proc ?? 1;
   this.duration = options?.duration ?? 1;
+  this.value = options?.value;
+  this.tags = options?.tags ?? [];
 }
 ```
 
-| Поле       | Тип       | Дефолт  | Смысл                                                                 |
-| ---------- | --------- | ------- | --------------------------------------------------------------------- |
-| `proc`     | `number`  | `1`     | Доля силы каста: `0..1`, где `1` — 100% силы. Умножает эффект, шанс и опыт |
-| `isAffect` | `boolean` | `false` | Вторичный каст: `BaseAction.next()` не пишет отдельный результат в лог |
-| `duration` | `number`  | `1`     | Длительность длинного эффекта в раундах; читается из `ctx.duration`     |
+| Поле       | Тип              | Дефолт        | Смысл                                                                       |
+| ---------- | ---------------- | ------------- | --------------------------------------------------------------------------- |
+| `proc`     | `number`         | `1`           | Доля силы каста: `0..1`, где `1` — 100% силы. Умножает эффект, шанс и опыт  |
+| `isAffect` | `boolean`        | `false`       | Вторичный каст: `BaseAction.next()` не пишет отдельный результат в лог      |
+| `duration` | `number`         | `1`           | Длительность длинного эффекта в раундах; читается из `ctx.duration`         |
+| `value`    | `number \| undefined` | `undefined` | Явное значение эффекта; например, `concussion` берёт `ctx.value` как процент снижения атаки |
+| `tags`     | `string[]`       | `[]`          | Метки контекста для сценарной обработки действия (например, `'riposte'`); в лог не выводятся |
 
-Важно: используется именно `??`, а не `||`, поэтому явные `proc: 0`, `isAffect: false`, `duration: 0` сохраняются как есть; дефолт подставляется только для `undefined`/`null`.
+Важно: для `proc`/`isAffect`/`duration` используется `??`, а не `||`, поэтому явные `proc: 0`, `isAffect: false`, `duration: 0` сохраняются как есть; дефолт подставляется только для `undefined`/`null`. Для `value` сохраняется переданное значение (в том числе `undefined`/`0`) без подстановки; `tags` при отсутствии создаётся как пустой массив. Явный `tags: undefined` в `options` также даёт `[]`.
 
 `duration` имеет смысл только для длительных эффектов. `WithLongEffect.getSuccessResult(ctx)` возвращает `duration: ctx.duration` (`server/arena/Constuructors/mixins/WithLongEffect.ts:26-31`), поэтому длительность берётся из контекста, а не из инстанса действия.
 
@@ -162,7 +172,7 @@ abstract cast(
 
 ### 5.1. Реализация
 
-Файл: `server/arena/Constuructors/BaseActionContext.ts:59-78`
+Файл: `server/arena/Constuructors/BaseActionContext.ts:65-91`
 
 ```typescript
 clone(options?: BaseActionContextOptions) {
@@ -178,7 +188,14 @@ cloneWith(target: PlayerService, options?: BaseActionContextOptions) {
     },
     new BaseActionStatus(),
     this.action,
-    { proc: this.proc, isAffect: this.isAffect, duration: this.duration, ...options },
+    {
+      proc: this.proc,
+      isAffect: this.isAffect,
+      duration: this.duration,
+      value: this.value,
+      tags: [...this.tags],
+      ...options,
+    },
   );
 
   clone.parentCtx = this;
@@ -194,32 +211,40 @@ cloneWith(target: PlayerService, options?: BaseActionContextOptions) {
 | `proc`                | Наследуется от родителя, перезаписывается `options.proc` при передаче  |
 | `isAffect`            | Наследуется от родителя, перезаписывается `options.isAffect`           |
 | `duration`            | Наследуется от родителя, перезаписывается `options.duration`           |
+| `value`               | Наследуется от родителя (`this.value`), перезаписывается `options.value` при передаче |
+| `tags`                | Копируется массивом (`[...this.tags]`), перезаписывается `options.tags` при передаче |
 | `status`              | **Не наследуется** — всегда новый `BaseActionStatus()`                 |
 | `action`              | То же действие (`this.action`)                                         |
 | `initiator`, `game`   | Те же (`this.initiator`, `this.game`)                                  |
 | `target`              | Новый из `cloneWith(target)`; `clone()` берёт `this.target` (с учётом `overrideTarget`) |
 | `parentCtx`           | Указывает на родительский контекст                                     |
-| `rootCtx`             | Геттер поднимается по цепочке `parentCtx` до корня (`:44-46`)          |
+| `rootCtx`             | Геттер поднимается по цепочке `parentCtx` до корня (`:50-52`)           |
 | `overridedTarget`     | Не копируется; цель клона задаётся значением `params.target`           |
 
-`addAffect(action, ctx)` пишет результат в `rootCtx.status.affects` (`BaseActionContext.ts:52-57`), поэтому вторичные результаты клона агрегируются в статусе корневого каста.
+`addAffect(action, ctx)` пишет результат в `rootCtx.status.affects` (`BaseActionContext.ts:58-63`), поэтому вторичные результаты клона агрегируются в статусе корневого каста.
 
 ### 5.3. Перезапись поверх и граничный случай `undefined`
 
-Переданные `options` спредятся **после** унаследованных значений, то есть работают как явные переопределения. Граничный случай: `{ proc: undefined }` не «оставляет родительское значение», а перезаписывает его на `undefined`; конструктор затем применяет дефолт `1`. Аналогично `{ isAffect: undefined }` даёт `false`, `{ duration: undefined }` — `1`:
+Переданные `options` спредятся **после** унаследованных значений, то есть работают как явные переопределения. Граничный случай: `{ proc: undefined }` не «оставляет родительское значение», а перезаписывает его на `undefined`; конструктор затем применяет дефолт `1`. Аналогично `{ isAffect: undefined }` даёт `false`, `{ duration: undefined }` — `1`, `{ tags: undefined }` — `[]`, а `{ value: undefined }` очищает унаследованное значение `value`:
 
 ```typescript
-// родитель: proc = 0.4
-const clone = ctx.clone({ proc: undefined });
+// родитель: proc = 0.4, value = 20, tags = ['riposte']
+const clone = ctx.clone({ proc: undefined, value: undefined, tags: undefined });
 clone.proc; // 1 — дефолт конструктора, а не 0.4
+clone.value; // undefined — явное переопределение
+clone.tags; // [] — дефолт, а не копия родителя
 ```
 
-Чтобы клон гарантированно сохранил силу родителя, опцию нужно либо не передавать вовсе, либо передать явное число.
+Чтобы клон гарантированно сохранил силу и метки родителя, опции нужно либо не передавать вовсе, либо передать явные значения. `tags` клонируется новым массивом, поэтому последующее изменение исходного массива `options.tags` не влияет на контекст.
+
+### 5.3.1. Отсутствие мутаций и `tags` как маркер каста
+
+`cloneWith` создаёт новый контекст и не мутирует `this.action`, `this.proc` или `player.proc`: `proc` передаётся вложенному касту явно (например, `riposte` вызывает `attack.cast(defender, attacker, ctx.game, { proc: effect / 100, tags: ['riposte'] })`, не меняя бюджет заказа `player.proc`). `tags` — это метки именно контекста конкретного каста; они не записываются в лог и не сохраняются на действии. Например, `riposte` проверяет `ctx.tags.includes('riposte')` в `onBeforeAction`, чтобы добавить запись о контрударе только для собственной контратаки. `value` аналогично не меняет инстанс действия и используется как явное значение эффекта (например, `concussion` берёт `ctx.value ?? 0`).
 
 ### 5.4. Типичные сценарии клонирования
 
 - **Цепные и AOE-магии** — клон на каждую цель с тем же `proc`, что и основной каст: `magics/chainLightning.ts:58`, `magics/fireBall.ts:59`, `magics/fireRain.ts:49`.
-- **Пассивки, бьющие вторую цель** — `passiveSkills/ricochet.ts:61,85`, `passiveSkills/sweepingBlow.ts:70`.
+- **Пассивки, бьющие вторую цель** — `passiveSkills/sweepingBlow.ts:72`.
 - **Пассивки, добавляющие аффект от лица клона** — `passiveSkills/fieldMedic.ts:46,62`, `passiveSkills/criticalStrike.ts:41`, `passiveSkills/momentum.ts:75`, `passiveSkills/markedShot.ts:43`, `passiveSkills/huntersMark.ts:52`, `passiveSkills/consussion.ts:47`.
 
 ```typescript
@@ -279,7 +304,7 @@ type BaseAffect = {
 };
 ```
 
-При наложении длительного эффекта аффект запоминает `proc: ctx.proc`, а при перекасте передаёт его обратно в контекст (`skills/fireArrow.ts:72-81`, `skills/poisonArrow.ts:72-81`, `magics/blessing.ts:38-47`, `passiveSkills/huntersMark.ts:41-50`):
+При наложении длительного эффекта аффект запоминает `proc: ctx.proc`, а при перекасте передаёт его обратно в контекст (`skills/fireArrow.ts:71-80`, `magics/blessing.ts:38-47`, `passiveSkills/huntersMark.ts:40-50`):
 
 ```typescript
 target.affects.addLongEffect({
@@ -295,19 +320,20 @@ target.affects.addLongEffect({
 });
 ```
 
-`PlayerAffects.onCast` вызывает `affect.onCast?.(game, affect)` (`PlayerAffects.ts:125-131`); хук получает аффект вторым аргументом, `player.proc` при этом не трогается. Если аффект не сохранил `proc`, перекаст с `{ proc: undefined }` получит дефолт `1` — см. граничный случай в разделе 5.3.
+`PlayerAffects.onCast` вызывает `affect.onCast?.(game, affect)`; хук получает аффект вторым аргументом, `player.proc` при этом не трогается. Если аффект не сохранил `proc`, перекаст с `{ proc: undefined }` получит дефолт `1` — см. граничный случай в разделе 5.3. Для явных эффектов вроде `concussion` в `cast(..., options)` передаётся также `value` (процент снижения), а при необходимости — `tags` (метки контекста).
 
 ---
 
 ## 7. Правила и инварианты
 
-1. **Параметры конкретного каста — только через опции контекста.** `proc`/`isAffect`/`duration` передавай в `cast(..., options)` или наследуй клоном. Не храни их на инстансе действия.
-2. **Не мутируй `player.proc` из хуков и пассивок.** Это бюджет заказа, а не сила каста; менять его вправе только `OrderService`/`PlayersService` в фазе заказов и сброса.
-3. **`readonly` защищает только ссылки верхнего уровня.** `ctx.params` и `ctx.status` — публичные изменяемые объекты; `ctx.status.affects`, `ctx.status.expArr` и `ctx.params.target` можно менять. Для смены цели используй `overrideTarget()`, а не прямую запись в `params.target`.
+1. **Параметры конкретного каста — только через опции контекста.** `proc`/`isAffect`/`duration`/`value`/`tags` передавай в `cast(..., options)` или наследуй клоном. Не храни их на инстансе действия.
+2. **Не мутируй `player.proc` из хуков и пассивок.** Это бюджет заказа, а не сила каста; менять его вправе только `OrderService`/`PlayersService` в фазе заказов и сброса. Вложенные действия (например, контратака `riposte`) передают свой `proc` явно в `cast(..., { proc })` и не трогают `player.proc`.
+3. **`readonly` защищает только ссылки верхнего уровня.** `ctx.params` и `ctx.status` — публичные изменяемые объекты; `ctx.status.affects`, `ctx.status.expArr` и `ctx.params.target` можно менять. Для смены цели используй `overrideTarget()`, а не прямую запись в `params.target`. `ctx.tags` — `readonly string[]` (клон копирует массив); не мутируй массив тегов, передавай новые `tags` через `options`.
 4. **`isAffect` управляет логированием:** `BaseAction.next()` пропускает `recordOrderResult`, если `ctx.isAffect` (`BaseAction.ts:154-163`). Дополнительно `Magic.cast()` для аффектного каста пробрасывает ошибку наверх, а не обрабатывает её через `handleCastError` (`MagicConstructor.ts:79-85`).
 5. **`duration` значим только для длинных эффектов** и читается через `ctx.duration`; инстанс действия длительность не хранит.
 6. **Явный `undefined` в опциях — это переопределение на дефолт**, а не «оставить как было» (см. 5.3). Не передавай `undefined` для полей, которые хочешь унаследовать.
-7. **Клон — это тот же каст, другая цель/статус.** Если клон должен быть слабее или вторичным, задай это явно через `options` (`{ proc: ... }`, `{ isAffect: true }`); по умолчанию он унаследует силу и признак вторичности родителя.
+7. **Клон — это тот же каст, другая цель/статус.** Если клон должен быть слабее или вторичным, задай это явно через `options` (`{ proc: ... }`, `{ isAffect: true }`); по умолчанию он унаследует `proc`/`isAffect`/`duration`/`value` и копию `tags` родителя.
+8. **`tags` — не попадающие в лог метки сценария, `value` — явное значение эффекта.** Не используй `tags` как долговременное состояние или способ логирования: теги живут только в контексте одного каста и передаются клоном. `value` читают только действия, явно его поддерживающие (например, `concussion`).
 
 ---
 
@@ -327,12 +353,25 @@ const subCtx = ctx.action.cast(ctx.initiator, randomTarget, ctx.game, {
 const context = ctx.cloneWith(target);
 context.status.effect = this.aoeEffectVal(context);
 
-// 4. Перекаст длительного эффекта с сохранёнными proc/duration (skills/poisonArrow.ts:79)
-poison.cast(initiator, target, game, { duration: this.duration, proc: this.proc });
+// 4. Перекаст длительного эффекта с сохранёнными proc/duration (skills/fireArrow.ts:78)
+burning.cast(initiator, target, game, { duration: this.duration, proc: this.proc });
 
 // 5. Защита использует долю силы атакующего из контекста (ProtectConstructor.ts:49,84-87)
 const attack = ctx.initiator.stats.val('phys.attack') * ctx.proc;
 const context = this.createContext(initiator, target, game, { proc });
+
+// 6. Явное значение эффекта: перекаст «Контузии» с сохранённым value (passiveSkills/weightyArgument.ts)
+concussion.cast(initiator, target, game, {
+  duration: affect.type === 'long-effect' ? affect.duration : undefined,
+  proc: affect.proc,
+  value: affect.value,
+});
+
+// 7. Метка контратаки без расхода player.proc (passiveSkills/riposte.ts)
+attack.cast(defender, attacker, ctx.game, {
+  proc: effect / 100,
+  tags: ['riposte'],
+});
 ```
 
 ---
@@ -340,6 +379,7 @@ const context = this.createContext(initiator, target, game, { proc });
 ## 9. Замечания и известные ограничения
 
 - **Сигнатуры `cast`:** в абстрактном `BaseAction` опции опциональны, в конкретных конструкторах — обязательны (раздел 4.2). Это ограничение типов, рантайм допускает отсутствие четвёртого аргумента.
-- **Захардкоженная длительность:** `fireArrow`/`poisonArrow` записывают в аффект `duration: 2` литералом (`fireArrow.ts:74`, `poisonArrow.ts:74`) и не прокидывают `ctx.duration`; для этих умений длительность не настраивается контекстом.
-- **Переопределение клоном не используется:** в текущем коде `clone()`/`cloneWith()` вызываются без второго аргумента, поэтому наследование `proc`/`isAffect`/`duration` всегда полное; спред-переопределение покрыто контрактом, но не вызовами.
+- **Захардкоженная длительность:** `fireArrow` записывает в аффект `duration: 2` литералом (`fireArrow.ts:73`) и не прокидывает `ctx.duration`; для этого умения длительность не настраивается контекстом.
+- **Переопределение клоном не используется:** в текущем коде `clone()`/`cloneWith()` вызываются без второго аргумента, поэтому наследование `proc`/`isAffect`/`duration`/`value` и копия `tags` всегда полные; спред-переопределение покрыто контрактом, но не вызовами.
+- **`tags` не пишутся в лог автоматически:** это только метки контекста; например, `riposte` сам добавляет свою запись в результат контратаки через `onBeforeAction`, проверяя `ctx.tags.includes('riposte')`.
 - **`WithLongEffect` и `@ts-expect-error`:** вызов `super.cast(...)` в миксине помечен `@ts-expect-error` (`WithLongEffect.ts:19`), поскольку `super` типизирован как абстрактный конструктор, а не конкретный `Magic`.

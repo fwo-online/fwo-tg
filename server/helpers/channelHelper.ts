@@ -1,11 +1,24 @@
-import type { InputRichMessage } from 'grammy/types';
+import type { ChatMember, InputRichMessage } from 'grammy/types';
 import arena from '@/arena';
-import { bot } from '@/bot';
+import { bot } from '@/bot/instance';
 import { profsData } from '@/data/profs';
 import { bold, brackets } from '@/utils/formatString';
 
 const MAX_MESSAGE_LENGTH = 2 ** 12;
+
 export const BOT_CHAT_ID = process.env.BOT_CHATID || -1001483444452;
+
+const ADMIN_STATUSES: ChatMember['status'][] = ['administrator', 'creator'];
+
+export const checkUserIsChannelAdmin = async (userID: string | number, chatID: string | number) => {
+  try {
+    const { status } = await bot.api.getChatMember(chatID, Number(userID));
+
+    return ADMIN_STATUSES.includes(status);
+  } catch {
+    return false;
+  }
+};
 
 function* chunkMessages(
   messages: string[],
@@ -69,6 +82,10 @@ export async function createTopic(name: string) {
 
 export async function closeTopic(chat: string | number = BOT_CHAT_ID, thread: number) {
   return bot.api.closeForumTopic(chat, thread);
+}
+
+export async function deleteTopic(chat: string | number = BOT_CHAT_ID, thread: number) {
+  return bot.api.deleteForumTopic(chat, thread);
 }
 /**
  * Отправка поздравления с новым уровнем в канал

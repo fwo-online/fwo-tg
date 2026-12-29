@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
-import { CharacterClass, ItemWear, QuestType } from '@fwo/shared';
+import {
+  CharacterClass,
+  ContractTier,
+  ContractType,
+  ItemComponent,
+  ItemWear,
+  QuestType,
+} from '@fwo/shared';
 import * as characterApi from '@/api/character';
+import arena from '@/arena';
 import { profsData } from '@/data/profs';
 import { ItemModel } from '@/models/item';
 import TestUtils from '@/utils/testUtils';
@@ -77,6 +85,53 @@ describe('CharacterService', () => {
     expect(character.attributes.attributes).toMatchObject(profsData[character.class].hark);
   });
 
+  describe('cache loading', () => {
+    it('deduplicates concurrent getCharacterById loads (singleflight)', async () => {
+      const char = await TestUtils.createCharacter({});
+      const id = char.id;
+      delete arena.characters[id];
+
+      const findSpy = spyOn(characterApi, 'findCharacter').mockImplementation(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return char as any;
+      });
+
+      const [first, second] = await Promise.all([
+        CharacterService.getCharacterById(id),
+        CharacterService.getCharacterById(id),
+      ]);
+
+      expect(findSpy).toHaveBeenCalledTimes(1);
+      expect(first).toBe(second);
+    });
+
+    it('deduplicates concurrent getCharacter loads (singleflight)', async () => {
+      const char = await TestUtils.createCharacter({});
+      delete arena.characters[char.id];
+
+      const findSpy = spyOn(characterApi, 'findCharacter').mockImplementation(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return char as any;
+      });
+
+      const [first, second] = await Promise.all([
+        CharacterService.getCharacter(char.owner),
+        CharacterService.getCharacter(char.owner),
+      ]);
+
+      expect(findSpy).toHaveBeenCalledTimes(1);
+      expect(first).toBe(second);
+    });
+  });
+
+  it('propagates database errors from saveToDb', async () => {
+    const char = await TestUtils.createCharacter({});
+    const service = new CharacterService(char as any);
+    spyOn(characterApi, 'updateCharacter').mockRejectedValue(new Error('db down'));
+
+    await expect(service.saveToDb()).rejects.toThrow('db down');
+  });
+
   describe('CharacterQuests', () => {
     beforeEach(async () => {
       const char = await TestUtils.createCharacter({
@@ -122,6 +177,81 @@ describe('CharacterService', () => {
           unlocked: true,
           quest: { goal: 10, progress: 10, type: QuestType.Damage },
         },
+      });
+    });
+
+    describe('claimContract', () => {
+      const createCharacterWithContract = async () => {
+        const char = await TestUtils.createCharacter({
+          gold: 100,
+          exp: 0,
+          bonus: 0,
+          free: 10,
+          contracts: [
+            {
+              type: ContractType.Damage,
+              tier: ContractTier.EASY,
+              goal: 10,
+              progress: 10,
+              claimed: false,
+              gold: 200,
+              exp: 3500,
+              components: { wood: 2 },
+            },
+          ],
+        });
+
+        return CharacterService.getCharacterById(char.id);
+      };
+
+      it('начисляет награду атомарно в БД и синхронизирует кэш', async () => {
+        const service = await createCharacterWithContract();
+        const claimSpy = spyOn(characterApi, 'claimContractReward').mockResolvedValue({} as any);
+
+        await service.quests.claimContract(0);
+
+        expect(claimSpy).toHaveBeenCalledTimes(1);
+        expect(claimSpy).toHaveBeenCalledWith(service.id, 0, 10, {
+          gold: 200,
+          exp: 3500,
+          bonus: 35,
+          free: 10,
+          components: { wood: 2 },
+        });
+        expect(service.charObj.contracts[0].claimed).toBe(true);
+        expect(service.resources.gold).toBe(300);
+        expect(service.resources.exp).toBe(3500);
+        expect(service.resources.bonus).toBe(35);
+        expect(service.resources.free).toBe(20);
+        expect(service.resources.components.get(ItemComponent.Wood)).toBe(2);
+      });
+
+      it('не меняет кэш, если атомарный апдейт не прошёл', async () => {
+        const service = await createCharacterWithContract();
+        spyOn(characterApi, 'claimContractReward').mockResolvedValue(null);
+
+        await expect(service.quests.claimContract(0)).rejects.toThrow(
+          'Контракт не может быть получен',
+        );
+
+        expect(service.charObj.contracts[0].claimed).toBe(false);
+        expect(service.resources.gold).toBe(100);
+        expect(service.resources.exp).toBe(0);
+        expect(service.resources.bonus).toBe(0);
+        expect(service.resources.free).toBe(10);
+        expect(service.resources.components.get(ItemComponent.Wood)).toBeUndefined();
+      });
+
+      it('не начисляет награду повторно при повторном запросе', async () => {
+        const service = await createCharacterWithContract();
+        const claimSpy = spyOn(characterApi, 'claimContractReward').mockResolvedValue({} as any);
+
+        await service.quests.claimContract(0);
+
+        await expect(service.quests.claimContract(0)).rejects.toThrow('Награда уже получена');
+        expect(claimSpy).toHaveBeenCalledTimes(1);
+        expect(service.resources.gold).toBe(300);
+        expect(service.resources.exp).toBe(3500);
       });
     });
   });

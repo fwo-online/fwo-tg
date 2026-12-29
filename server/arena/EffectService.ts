@@ -9,25 +9,28 @@ export class EffectService {
     this.applyDamage(ctx);
 
     ctx.target.affects.onDamageReceived(ctx);
-    ctx.initiator.affects.onDamageDealt(ctx);
+    ctx.initiator.affects.onDamageDealt(ctx, false);
 
     return ctx.status.effect;
   }
 
   damage(ctx: BaseActionContext) {
     ctx.initiator.affects.withOnCastFail(() => ctx.initiator.affects.onBeforeDamageDeal(ctx), ctx);
-    ctx.initiator.affects.withOnCastFail(() => ctx.target.affects.onBeforeDamageRecieve(ctx), ctx);
+
+    ctx.target.affects.onBeforeDamageRecieve(ctx);
 
     this.applyDamage(ctx);
 
     ctx.target.affects.onDamageReceived(ctx);
-    ctx.initiator.affects.onDamageDealt(ctx);
+    ctx.initiator.affects.onDamageDealt(ctx, true);
 
     return ctx.status.effect;
   }
 
   private applyDamage(ctx: BaseActionContext) {
     this.applyResists(ctx);
+
+    ctx.target.affects.onBeforeTakeDamage(ctx);
 
     ctx.status.effect = floatNumber(ctx.status.effect);
     ctx.target.stats.down('hp', ctx.status.effect);
@@ -42,6 +45,21 @@ export class EffectService {
 
     ctx.initiator.affects.withOnCastFail(() => ctx.initiator.affects.onBeforeHealDeal(ctx), ctx);
 
+    ctx.status.effect = floatNumber(Math.max(Math.min(ctx.status.effect, maxHP - currentHP), 0));
+
+    this.applyHeal(ctx.target, ctx.status.effect);
+
+    return ctx.status.effect;
+  }
+
+  /**
+   * Applies a capped nonnegative heal with HP/alive bookkeeping and returns
+   * the actual healed value. Unlike heal(), it dispatches no affect hooks
+   * (onBeforeHealDeal, onCastFail, onAfterCast, failure handling, etc.).
+   */
+  rawHeal(ctx: BaseActionContext) {
+    const maxHP = ctx.target.stats.val('base.hp');
+    const currentHP = ctx.target.stats.val('hp');
     ctx.status.effect = floatNumber(Math.max(Math.min(ctx.status.effect, maxHP - currentHP), 0));
 
     this.applyHeal(ctx.target, ctx.status.effect);

@@ -146,6 +146,14 @@ export abstract class BaseAction {
       this.giveExp(result.reason);
 
       ctx.game.recordOrderResult(result);
+
+      // Order: original action initiator, then the actual recipient whose
+      // receiver check prevented the action.
+      ctx.initiator.affects.onAfterCastFailed(ctx, result);
+
+      if (error.prevented && error.preventedBy === ctx) {
+        result.target.affects.onAfterCastPrevented(ctx, result);
+      }
     } else {
       console.error(error);
     }

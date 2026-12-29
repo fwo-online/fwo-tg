@@ -73,6 +73,16 @@ export const client = hc<Server>(apiUrl ?? '/api', {
   }),
 });
 
+export class RequestError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'RequestError';
+    this.status = status;
+  }
+}
+
 export const createRequest =
   <T extends (args: any) => any>(method: T) =>
   async (args: InferRequestType<T>): Promise<InferResponseType<T>> => {
@@ -81,5 +91,5 @@ export const createRequest =
       return await res.json();
     }
 
-    throw new Error(await res.text());
+    throw new RequestError(res.status, await res.text());
   };

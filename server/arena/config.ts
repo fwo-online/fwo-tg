@@ -42,6 +42,12 @@ export default {
     // 'mass_silence',
     'dispel',
     'exorcism',
+    // Reapply saved stat reductions after dispel/exorcism cleansing and before round actions.
+    // Известное ожидаемое поведение (TODO: исправить в будущем): стадии silence, magicDefense,
+    // dispel и exorcism идут раньше concussion, поэтому во втором раунде они читают ещё не
+    // снижённый штрафом magic.attack. Полное исправление требует отката множителей StatsService
+    // при снятии «Контузии» очищением (dispel/exorcism), а не только перестановки стадий.
+    'concussion',
     'anathema',
     // 8mpb armag
     // 8pmb podmena?!?
@@ -58,6 +64,7 @@ export default {
     // 'pray',
     'sleep', // ?!?!?!?!!? why there?
     'terrifyingHowl',
+    'shieldBash',
     'lightShield',
     // 'sphere',
     // 'mana_burn',
@@ -65,7 +72,6 @@ export default {
     ['blessing', 'curse', 'entangle', 'beastCall'], // ???
     ['blight', 'bodySpirit'],
     // 'mirror_reflection',
-    'help', // Intercept before receive defences; also precedes same-round paralysis.
     ['smallAura', 'magicArmor', 'strongAura', 'dustShield', 'mediumAura', 'stoneSkin', 'magicWall'], // ???
     // 'cats_claw',
     // 'vampiric_aura',
@@ -76,6 +82,7 @@ export default {
     ['paralysis', 'eclipse'],
     // @todo Тут пойду ВСЕ скилы, очередность в процессе
     // SKILLS:
+    'bloodthirst',
     'berserk',
     'dodge',
     'parry',
@@ -83,10 +90,8 @@ export default {
     'shieldBlock',
     'aimedShot',
     'piercingShot',
-    'cripplingShot',
     'doubleShot',
     'fireArrow',
-    'poisonArrow',
     'step',
     [
       'protect',

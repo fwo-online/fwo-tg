@@ -9,7 +9,6 @@ export interface BaseAbility {
   description: string;
   bonusCost: number[];
   classList?: Partial<Record<CharacterClass, number>>;
-  branch?: BranchKey;
   branches?: BranchKey[];
 }
 
@@ -87,6 +86,7 @@ export type ActionType =
   | 'heal'
   | 'protect'
   | 'dodge'
+  | 'parry'
   | 'passive'
   | 'regeneration'
   | 'miss';
