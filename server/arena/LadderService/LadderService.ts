@@ -93,14 +93,22 @@ export class LadderService {
 
   async setPSRForPlayers(results: GameResult[]): Promise<Record<string, number>> {
     const resultsByPlayer = keyBy(results, ({ player }) => player.id);
-    const winnersCount = sumBy(this.players.nonBotPlayers, (player) => {
-      return resultsByPlayer[player.id]?.winner ? 1 : 0;
-    });
-    const winnersRatio = winnersCount / this.players.nonBotPlayers.length;
+    const matchedPlayers = this.players.nonBotPlayers.filter(
+      (player) => resultsByPlayer[player.id] !== undefined,
+    );
+
+    if (matchedPlayers.length === 0) {
+      return {};
+    }
+
+    const winnersCount = sumBy(matchedPlayers, (player) =>
+      resultsByPlayer[player.id]?.winner ? 1 : 0,
+    );
+    const winnersRatio = winnersCount / matchedPlayers.length;
     const psrByPlayer: Record<string, number> = {};
 
     await Promise.all(
-      this.players.nonBotPlayers.map(async (player) => {
+      matchedPlayers.map(async (player) => {
         const result = resultsByPlayer[player.id];
         if (!result) {
           return;
@@ -123,23 +131,26 @@ export class LadderService {
   async saveGameStats(results: GameResult[]): Promise<void> {
     try {
       const psrByPlayer = await this.setPSRForPlayers(results);
+      const ratedResults = results.filter((result) => psrByPlayer[result.player.id] !== undefined);
 
-      await LadderModel.create(
-        results.map((result) => ({
-          player: result.player.id,
-          prof: result.player.class,
-          psr: psrByPlayer[result.player.id],
-          winner: result.winner,
-          alive: result.alive,
-          kills: result.kills,
-          damage: result.damage,
-          heal: result.heal,
-          rounds: this.round.count,
-        })),
-      );
+      if (ratedResults.length > 0) {
+        await LadderModel.create(
+          ratedResults.map((result) => ({
+            player: result.player.id,
+            prof: result.player.class,
+            psr: psrByPlayer[result.player.id],
+            winner: result.winner,
+            alive: result.alive,
+            kills: result.kills,
+            damage: result.damage,
+            heal: result.heal,
+            rounds: this.round.count,
+          })),
+        );
+      }
 
       await Promise.all(
-        results.map(async (result) => {
+        ratedResults.map(async (result) => {
           const psr = psrByPlayer[result.player.id];
           if (psr === undefined) {
             return;
