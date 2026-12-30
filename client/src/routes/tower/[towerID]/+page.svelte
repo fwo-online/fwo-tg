@@ -9,6 +9,7 @@
   import { getSocket } from "$lib/constext/socket";
   import Player from "$lib/lobby/components/Player.svelte";
   import { onSocket } from "$lib/utils/on-socket";
+  import { subscribeOnSocketConnect } from "$lib/utils/socket-lifecycle";
 
   const socket = getSocket();
   const character = getCharacterContext();
@@ -49,16 +50,7 @@
     }
   };
 
-  onMount(() => {
-    if (socket.connected) {
-      void fetchTower();
-    }
-    socket.on("connect", fetchTower);
-
-    return () => {
-      socket.off("connect", fetchTower);
-    };
-  });
+  onMount(() => subscribeOnSocketConnect(socket, fetchTower));
 </script>
 
 <Card header="Башня">

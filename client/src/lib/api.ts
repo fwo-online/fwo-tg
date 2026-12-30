@@ -5,6 +5,7 @@ import { hc, type InferRequestType, type InferResponseType } from 'hono/client';
 import { io, type Socket } from 'socket.io-client';
 import { goto } from '$app/navigation';
 import { getRuntimeEnv, getSocketUrl } from '$lib/config';
+import { attachReconnectListeners, handleSocketDisconnect } from '$lib/utils/socket-lifecycle';
 
 const apiUrl = getRuntimeEnv('VITE_API_URL');
 const socketUrl = getSocketUrl(apiUrl);
@@ -23,33 +24,23 @@ socket.on('connect_error', (err) => {
 });
 
 socket.on('disconnect', (reason) => {
-  // `io server disconnect` is sent only when the server explicitly disconnects the namespace
-  // (eviction by a newer connection; graceful shutdown closes the transport instead).
-  if (reason === 'io server disconnect') {
-    console.warn('Socket disconnected by server: session replaced by another connection');
-    void goto('#/connection-error', { replaceState: true }).catch((error) =>
-      console.warn('Failed to open connection error page:', error),
-    );
-    return;
-  }
-
-  console.log(`Socket disconnected: ${reason}`);
+  handleSocketDisconnect(reason, {
+    onServerDisconnect: () => {
+      // `io server disconnect` is sent only when the server explicitly disconnects the namespace
+      // (eviction by a newer connection; graceful shutdown closes the transport instead).
+      console.warn('Socket disconnected by server: session replaced by another connection');
+      void goto('#/connection-error', { replaceState: true }).catch((error) =>
+        console.warn('Failed to open connection error page:', error),
+      );
+    },
+    onOtherDisconnect: (reason) => {
+      console.log(`Socket disconnected: ${reason}`);
+    },
+  });
 });
 
 if (typeof document !== 'undefined' && typeof window !== 'undefined') {
-  const reconnectIfNeeded = () => {
-    if (!socket.connected && socket.active) {
-      socket.connect();
-    }
-  };
-
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
-      reconnectIfNeeded();
-    }
-  });
-
-  window.addEventListener('online', reconnectIfNeeded);
+  attachReconnectListeners(socket, document, window);
 }
 
 const WS_CONNECT_TIMEOUT_MS = 15000;

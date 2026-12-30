@@ -1,5 +1,4 @@
 import { CharacterService } from '@/arena/CharacterService';
-import { registerActiveConnection } from '@/server/utils/activeConnectons';
 import { validateToken } from '@/server/utils/validateToken';
 import type { Server, Socket } from '@/server/ws';
 
@@ -20,7 +19,6 @@ export const middleware = async (_io: Server, socket: Socket, next: (err?: Error
     }
 
     socket.data.character = character;
-    registerActiveConnection(socket, user);
     next();
   } catch (e) {
     if (e instanceof Error) {

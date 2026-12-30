@@ -1,10 +1,8 @@
-import type { User } from '@tma.js/init-data-node';
 import type { Socket } from '@/server/ws';
 
 export const activeConnections = new Map<string, Socket>();
 
-export const registerActiveConnection = (socket: Socket, user: User) => {
-  const userID = user.id.toString();
+export const registerActiveConnection = (socket: Socket, userID: string) => {
   const previousSocket = activeConnections.get(userID);
 
   activeConnections.set(userID, socket);

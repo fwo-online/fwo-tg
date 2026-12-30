@@ -6,6 +6,7 @@ import { getCharacterContext } from '$lib/constext/character';
 import { getSocket } from '$lib/constext/socket';
 import { showGameResult } from '$lib/game/utils/result.svelte';
 import { onSocket } from '$lib/utils/on-socket';
+import { subscribeOnSocketConnect } from '$lib/utils/socket-lifecycle';
 
 export type GameState = {
   round: number;
@@ -70,17 +71,7 @@ export function initGameState() {
     }
   };
 
-  onMount(() => {
-    socket.on('connect', startGame);
-
-    if (socket.connected) {
-      startGame();
-    }
-
-    return () => {
-      socket.off('connect', startGame);
-    };
-  });
+  onMount(() => subscribeOnSocketConnect(socket, startGame));
 
   onSocket('game:players', ({ players, clans }) => {
     game.players = players;

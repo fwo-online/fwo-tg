@@ -85,7 +85,7 @@ fwo-tg/
 - CORS настроен один раз через `hono/cors` в `server/server/index.ts`; engine-level CORS удалён. Браузеры не применяют CORS к WebSocket upgrade, а polling-ответы проходят через Hono-роут.
 - Ошибки engine/socket.io всплывают через `engine.on('connection_error', ...)` — лог содержит `message`, `code` и `context`.
 - `engine.handler()` навязывает глобальные лимиты `Bun.serve`: `idleTimeout: 20s` (2× `pingInterval = 10s`) и `maxRequestBodySize: 1MB` (совпадает с `maxHttpBufferSize`). В `server/fwo.ts` после `...engine.handler()` переопределён `idleTimeout: 60` — с запасом для long-polling fallback на мобильных сетях.
-- `connectionStateRecovery` отключён: на каждого пользователя допускается строго одно активное соединение, новое подключение вытесняет старое (`registerActiveConnection` → `disconnect(true)`), а переподключение проходит штатный handshake/middleware.
+- `connectionStateRecovery` отключён: на каждого пользователя допускается строго одно активное соединение, новое подключение вытесняет старое (`registerActiveConnection` в `onConnection` после успешного handshake → `disconnect(true)`), а переподключение проходит штатный handshake/middleware.
 - На клиенте (`client/src/lib/api.ts`) URL для `io(...)` вычисляется через `getSocketUrl(apiUrl)` — путь `/api` отбрасывается (остаётся только `origin` или `undefined` для same-origin), чтобы Socket.IO всегда подключался к корневому namespace `'/'` по `/socket.io/`. `createWebSocket()` ждёт событие `connect` с ограничением по таймауту (15s) и немедленно завершается ошибкой при окончательном отказе сервера (`!socket.active`).
 
 ## Конфигурация

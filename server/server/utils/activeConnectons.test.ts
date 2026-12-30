@@ -1,13 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
-import type { User } from '@tma.js/init-data-node';
 import type { Socket } from '@/server/ws';
 import {
   activeConnections,
   registerActiveConnection,
   releaseActiveConnection,
 } from './activeConnectons';
-
-const user = { id: 42 } as User;
 
 const createSocket = (owner?: string) => {
   const disconnect = mock(() => {});
@@ -31,7 +28,7 @@ describe('activeConnections', () => {
   it('stores the first registered socket', () => {
     const { socket, disconnect } = createSocket('42');
 
-    registerActiveConnection(socket, user);
+    registerActiveConnection(socket, '42');
 
     expect(activeConnections.get('42')).toBe(socket);
     expect(disconnect).not.toHaveBeenCalled();
@@ -41,8 +38,8 @@ describe('activeConnections', () => {
     const first = createSocket('42');
     const second = createSocket('42');
 
-    registerActiveConnection(first.socket, user);
-    registerActiveConnection(second.socket, user);
+    registerActiveConnection(first.socket, '42');
+    registerActiveConnection(second.socket, '42');
 
     expect(first.disconnect).toHaveBeenCalledWith(true);
     expect(second.disconnect).not.toHaveBeenCalled();
@@ -52,16 +49,28 @@ describe('activeConnections', () => {
   it('does not evict when the same socket registers again', () => {
     const { socket, disconnect } = createSocket('42');
 
-    registerActiveConnection(socket, user);
-    registerActiveConnection(socket, user);
+    registerActiveConnection(socket, '42');
+    registerActiveConnection(socket, '42');
 
     expect(disconnect).not.toHaveBeenCalled();
     expect(activeConnections.get('42')).toBe(socket);
   });
 
+  it('does not evict connections of another user', () => {
+    const first = createSocket('42');
+    const second = createSocket('43');
+
+    registerActiveConnection(first.socket, '42');
+    registerActiveConnection(second.socket, '43');
+
+    expect(first.disconnect).not.toHaveBeenCalled();
+    expect(activeConnections.get('42')).toBe(first.socket);
+    expect(activeConnections.get('43')).toBe(second.socket);
+  });
+
   it('releases the map entry when the socket matches', () => {
     const { socket } = createSocket('42');
-    registerActiveConnection(socket, user);
+    registerActiveConnection(socket, '42');
 
     releaseActiveConnection(socket);
 
@@ -71,8 +80,8 @@ describe('activeConnections', () => {
   it('keeps the map entry when a stale socket is released', () => {
     const first = createSocket('42');
     const second = createSocket('42');
-    registerActiveConnection(first.socket, user);
-    registerActiveConnection(second.socket, user);
+    registerActiveConnection(first.socket, '42');
+    registerActiveConnection(second.socket, '42');
 
     releaseActiveConnection(first.socket);
 
@@ -82,7 +91,7 @@ describe('activeConnections', () => {
   it('is a no-op when the socket has no character', () => {
     const { socket } = createSocket();
     const other = createSocket('42');
-    registerActiveConnection(other.socket, user);
+    registerActiveConnection(other.socket, '42');
 
     releaseActiveConnection(socket);
 
