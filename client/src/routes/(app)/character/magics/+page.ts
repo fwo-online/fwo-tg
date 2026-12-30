@@ -15,6 +15,7 @@ export const load: PageLoad = async ({ depends }) => {
   });
 
   const branchMagics = Object.fromEntries(branchMagicsEntries);
+  const baseMagics = magics.filter((magic) => !magic.branches?.length);
 
-  return { magics, branchesInfo, branchMagics };
+  return { magics, branchesInfo, branchMagics, baseMagics };
 };

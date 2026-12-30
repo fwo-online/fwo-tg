@@ -12,8 +12,8 @@
 | Конструкторы заклинаний | `server/arena/Constuructors/` | `MagicConstructor` (хранит `branches: MagicBranchId[]`) и специализированные конструкторы |
 | Реализации заклинаний | `server/arena/magics/` | Заклинания объявляют специализации в `branches: [...]` |
 | Сервис веток | `server/arena/BranchService.ts` | `selectBranch`, `getBranchesInfo` (метаданные веток класса), `hasSelectedBranch` (проверка ветки при изучении физических умений) |
-| Сервис дерева способностей | `server/arena/AbilityTreeService.ts` | `getTree` (единое дерево способностей всех классов: магии, скиллы, пассивки с расчетом рангов и цен), `getClassAbilities` |
-| Сервис магии | `server/arena/MagicService.ts` | `learnSpecificMagic`, `getBranchMagics`, `resetMagics` (сброс магических веток и возврат бонусов); выбор ветки здесь не выполняется |
+| Сервис дерева способностей | `server/arena/AbilityTreeService.ts` | `getTree` (единое дерево способностей всех классов: магии, скиллы, пассивки с расчетом рангов и цен), `baseAbilities` (способности вне веток), `getClassAbilities` |
+| Сервис магии | `server/arena/MagicService.ts` | `learnSpecificMagic`, `getBranchMagics`, `resetMagics` (сброс магических веток и возврат бонусов только за ранги выше стартовых); выбор ветки здесь не выполняется |
 | Порядок ходов (стадии) | `server/arena/config.ts` | Массив `stages` (очередность исполнения действий в раунде) |
 | HTTP API | `server/server/branches.ts`, `server/server/magic.ts` | `GET/POST /branches`, `GET /branches/tree`, `GET /magic`, `GET /magic/:id`, `POST /magic/learn/:name`; HTTP-сброс не опубликован |
 | Клиентский UI | `client/src/routes/(app)/character/magics/`, `client/src/routes/(app)/character/abilities/`, `client/src/lib/skill/components/BranchPicker.svelte` | «Ветки (N/2)», «Изучение» и общий экран способностей с карточками `AbilityCard`, подсветкой рангов `RankedValues` и единым раннером `learnAbility` |
@@ -24,7 +24,7 @@
 
 Всего по дизайн-документу: **73 заклинания** (круги 1–7 базовые + круг 8 для улучшенных подклассов).
 
-- **Реализовано**: 38 позиций (37 файлов, т.к. `lightHeal` общий для мага и жреца) — полностью покрыты круги 1–4, плюс 1 магия из 5-го круга.
+- **Реализовано**: 38 позиций (37 файлов, т.к. `lightHeal` общий для мага и жреца) — полностью покрыты круги 1–4, плюс 1 магия из 5-го круга. Дополнительно реализованы 2 стартовых базовых заклинания вне веток (`magicSpark`, `holySpark`).
 - **Не реализовано**: 35 магий (7 из 5-го круга, все 7 из 6-го круга, все 7 из 7-го круга, все 14 из 8-го круга).
 
 ### Круг 1
@@ -43,6 +43,15 @@
 | `1pd` | Жрец  | Опутывание            | `server/arena/magics/entangle.ts`     | ✅ Реализована | Снижение очков защиты цели              |
 | `1pe` | Жрец  | Камнепад              | `server/arena/magics/rockfall.ts`     | ✅ Реализована | Физ. урон камнями                       |
 | `1pf` | Жрец  | Каменная кожа         | `server/arena/magics/stoneSkin.ts`    | ✅ Реализована | Увеличение очков защиты цели            |
+
+### Стартовые базовые заклинания (вне веток)
+
+Доступны классу с 1-го уровня без выбора ветки; улучшаются до 3-го ранга за `10💡` в любой специализации класса (вкладка «✨ Базовые» на экране способностей и в дереве `GET /branches/tree` → `baseAbilities`).
+
+| Код | Класс | Заклинание | Файл реализации | Параметры |
+| --- | ----- | ---------- | --------------- | --------- |
+| — | Маг | Магическая искра (`magicSpark`) | `server/arena/magics/magicSpark.ts` | `lvl: 1`, `2 MP`, `chance [90, 92, 94]`, `effect ['1d2', '1d3', '1d4']`, `dmgType: clear`, `baseExp: 6`, `branches: []` |
+| — | Жрец | Святая искра (`holySpark`) | `server/arena/magics/holySpark.ts` | `lvl: 1`, `2 MP`, `chance [90, 92, 94]`, `effect ['1d2', '1d3', '1d4']`, `dmgType: clear`, `baseExp: 6`, `branches: []` |
 
 ### Круг 2
 
@@ -160,14 +169,14 @@
 **Контракт HTTP:**
 - `GET /branches` возвращает `{ branches: [...] }`: чистый список метаданных веток текущего класса из `getBranchesByProf(character.prof)`. Состояние веток (`isSelected`, `lockReason`) вычисляется на клиенте на основе реактивного `character().branches`.
 - `POST /branches` валидирует `v.picklist(keys(BRANCHES))`, принимает `{ "branch": "elements" }` и возвращает `{ branches, selectedBranch }`.
-- `GET /branches/tree` — полное дерево способностей всех классов (`Record<CharacterClass, { class: CharacterClass, branches: Array<BranchMeta & { abilities: TreeAbility[] }> }>`), возвращаемое сервисом `AbilityTreeService.getTree(character)`. Каждая способность декорирована вычисленными свойствами `rank`, `maxRank`, `nextCost`, `requiredLevel`, `canLearn`, `lockReason`.
+- `GET /branches/tree` — полное дерево способностей всех классов (`Record<CharacterClass, { class: CharacterClass, baseAbilities: TreeAbility[], branches: Array<BranchMeta & { abilities: TreeAbility[] }> }>`), возвращаемое сервисом `AbilityTreeService.getTree(character)`. В `baseAbilities` попадают способности без привязки к ветке (например, `magicSpark`, `holySpark`, `criticalStrike`), отсортированные по `requiredLevel` и не дублирующиеся в ветках. Каждая способность декорирована вычисленными свойствами `rank`, `maxRank`, `nextCost`, `requiredLevel`, `canLearn`, `lockReason`.
 - Эндпоинтов `/magic/branches`, `/magic/branch`, `/magic/branch/:branchId` нет.
 
 ### 2. Целенаправленное изучение (`MagicService.learnSpecificMagic` / `learnAbility`)
 
-1. Игрок выбирает конкретное заклинание из доступных в активных ветках (через экран `/character/magics` или объединенное дерево `/character/abilities`).
+1. Игрок выбирает конкретное заклинание из доступных в активных ветках или базовых (вне веток) через экран `/character/magics` или объединенное дерево `/character/abilities`.
 2. Проверяется соответствие классу персонажа.
-3. Проверяется принадлежность заклинания хотя бы одной из активных веток персонажа (`magic.branches.some(...)`).
+3. Проверяется доступность ветки через `BranchService.hasSelectedBranch`: для заклинания с непустым `branches` должна быть выбрана хотя бы одна его ветка своего класса; заклинания с пустым `branches` (стартовые кантрипы `magicSpark`/`holySpark`) доступны без выбора ветки.
 4. Проверяется доступность круга магии по уровню персонажа (`canLearnMagic(character.lvl, magic.lvl)`).
 5. Проверяется лимит развития заклинания (`MAX_MAGIC_LVL = 3`).
 6. За каждое повышение ранга списывается `getLearnMagicCost(magic.lvl) = magic.lvl ** 2 * 10` бонусов (1-й круг: 10💡, 2-й: 40💡, 3-й: 90💡, 4-й: 160💡, 5-й: 250💡 и т.д.).
@@ -196,7 +205,7 @@
 
 ### 4. Сброс магий (Респек — `MagicService.resetMagics`)
 
-- Очищает изученные заклинания (`character.magics = {}`).
+- Сбрасывает изученные заклинания к стартовому набору класса (`{ ...(profsData[prof].mag ?? {}) }`), поэтому стартовый кантрип 1-го ранга сохраняется.
 - Очищает магические специализации из `character.branches`, сохраняя физические ветки (HTTP-сброс пока не опубликован).
-- Возвращает бонусы за известные изученные заклинания: `refundBonus = sum(getLearnMagicCost(круг) * ранг)`.
+- Возвращает бонусы только за ранги выше стартового: `refundableLvls = max(0, lvl - starterLvl)`, `refundBonus = sum(getLearnMagicCost(круг) * refundableLvls)`. Повторный вызов возвращает `0` и сохраняет стартовый 1-й ранг.
 - Метод существует на сервере, но `POST /magic/reset` и кнопка сброса на клиенте отсутствуют. Случайного изучения через `MagicService.learnMagic` тоже нет; `CharacterService.learnMagic` — запись уже выбранного заклинания и ранга.

@@ -50,6 +50,7 @@ export const profsData: Record<Prof, ProfItem> = {
     descr: 'волшебный',
     name: 'Маг',
     icon: '🔮',
+    mag: { magicSpark: 1 },
   },
   p: {
     hark: {
@@ -62,5 +63,6 @@ export const profsData: Record<Prof, ProfItem> = {
     descr: 'хилит',
     name: 'Жрец',
     icon: '♱',
+    mag: { holySpark: 1 },
   },
 };

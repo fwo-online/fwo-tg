@@ -21,7 +21,7 @@ export const character = new Hono()
         nickname: createCharacterDto.name,
         prof: createCharacterDto.class,
         harks: profsData[createCharacterDto.class].hark,
-        magics: profsData[createCharacterDto.class].mag ?? {},
+        magics: { ...(profsData[createCharacterDto.class].mag ?? {}) },
         sex: 'm',
       }),
     );

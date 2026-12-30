@@ -38,6 +38,9 @@ const character = (
 const allAbilities = (tree: ReturnType<typeof AbilityTreeService.getTree>) =>
   Object.values(tree).flatMap((group) => group.branches.flatMap((branch) => branch.abilities));
 
+const allBaseAbilities = (tree: ReturnType<typeof AbilityTreeService.getTree>) =>
+  Object.values(tree).flatMap((group) => group.baseAbilities);
+
 describe('read-only ability tree', () => {
   it('exposes all twelve branches grouped by class without changing the own-class catalog', () => {
     const mage = character('m');
@@ -71,6 +74,49 @@ describe('read-only ability tree', () => {
         .map((branch) => branch.abilities.length)
         .some(Boolean),
     ).toBe(true);
+  });
+
+  it('exposes branchless base abilities per class without duplicating them into branches', () => {
+    const tree = AbilityTreeService.getTree(character('m'));
+
+    const mageBase = tree[CharacterClass.Mage]?.baseAbilities ?? [];
+    expect(mageBase.some((a) => a.kind === 'magic' && a.name === 'magicSpark')).toBe(true);
+    expect(mageBase.every((a) => (a.branches?.length ?? 0) === 0)).toBe(true);
+    expect(mageBase.map((a) => a.requiredLevel)).toEqual(
+      [...mageBase].map((a) => a.requiredLevel).sort((a, b) => a - b),
+    );
+    expect(mageBase.find((a) => a.name === 'magicSpark')?.canLearn).toBe(true);
+
+    const priestBase = tree[CharacterClass.Priest]?.baseAbilities ?? [];
+    expect(priestBase.some((a) => a.kind === 'magic' && a.name === 'holySpark')).toBe(true);
+    expect(priestBase.find((a) => a.name === 'holySpark')?.canLearn).toBe(false);
+
+    const archerBase = tree[CharacterClass.Archer]?.baseAbilities ?? [];
+    expect(archerBase.some((a) => a.kind === 'passive' && a.name === 'criticalStrike')).toBe(true);
+
+    const baseAbilities = allBaseAbilities(tree);
+    const baseKeys = baseAbilities.map((a) => `${a.kind}:${a.name}`);
+    expect(new Set(baseKeys).size).toBe(baseKeys.length);
+
+    const branchKeys = allAbilities(tree).map((a) => `${a.kind}:${a.name}`);
+    for (const baseKey of baseKeys) {
+      expect(branchKeys).not.toContain(baseKey);
+    }
+  });
+
+  it('keeps magicArrow in elements and rockfall in inquisition', () => {
+    const tree = AbilityTreeService.getTree(character('m'));
+    const elements = tree[CharacterClass.Mage]?.branches.find((b) => b.id === 'elements');
+    const inquisition = tree[CharacterClass.Priest]?.branches.find((b) => b.id === 'inquisition');
+
+    expect(elements?.abilities.some((a) => a.kind === 'magic' && a.name === 'magicArrow')).toBe(
+      true,
+    );
+    expect(inquisition?.abilities.some((a) => a.kind === 'magic' && a.name === 'rockfall')).toBe(
+      true,
+    );
+    expect(elements?.abilities.some((a) => a.name === 'magicSpark')).toBe(false);
+    expect(inquisition?.abilities.some((a) => a.name === 'holySpark')).toBe(false);
   });
 
   it('reflects selected branch eligibility without mutating the character', () => {

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { CharacterClass } from '@fwo/shared';
+import { profsData } from '@/data/profs';
 import { registerGlobals } from '@/utils/registerGlobals';
 import TestUtils from '@/utils/testUtils';
 import BranchService from './BranchService';
@@ -127,6 +128,72 @@ describe('MagicService with branches', () => {
     });
   });
 
+  describe('starter cantrips', () => {
+    const createFreshCharacter = async (prof: CharacterClass) => {
+      const char = await TestUtils.createCharacter({
+        prof,
+        harks: { str: 10, dex: 10, wis: 20, int: 20, con: 10 },
+      });
+
+      return CharacterService.getCharacterById(char.id);
+    };
+
+    it('should grant starter cantrip to mage and priest on creation without mutating profsData', async () => {
+      expect(mage.magics).toEqual({ magicSpark: 1 });
+      expect(priest.magics).toEqual({ holySpark: 1 });
+
+      const char = await TestUtils.createCharacter({ prof: CharacterClass.Mage });
+      expect(char.magics).toEqual({ magicSpark: 1 });
+      expect(char.magics).not.toBe(profsData.m.mag);
+      expect(profsData.m.mag).toEqual({ magicSpark: 1 });
+      expect(profsData.p.mag).toEqual({ holySpark: 1 });
+    });
+
+    it('should allow upgrading magicSpark without a branch and in any mage branch', async () => {
+      for (const branch of [undefined, 'elements', 'darkness', 'arcana'] as const) {
+        const char = await createFreshCharacter(CharacterClass.Mage);
+        if (branch) {
+          await BranchService.selectBranch(char, branch);
+        }
+        await char.resources.addResources({ bonus: 20 });
+
+        await MagicService.learnSpecificMagic(char, 'magicSpark');
+        expect(char.magics.magicSpark).toBe(2);
+
+        await MagicService.learnSpecificMagic(char, 'magicSpark');
+        expect(char.magics.magicSpark).toBe(3);
+      }
+    });
+
+    it('should allow upgrading holySpark without a branch and in any priest branch', async () => {
+      for (const branch of [undefined, 'holy', 'protection', 'inquisition'] as const) {
+        const char = await createFreshCharacter(CharacterClass.Priest);
+        if (branch) {
+          await BranchService.selectBranch(char, branch);
+        }
+        await char.resources.addResources({ bonus: 20 });
+
+        await MagicService.learnSpecificMagic(char, 'holySpark');
+        expect(char.magics.holySpark).toBe(2);
+
+        await MagicService.learnSpecificMagic(char, 'holySpark');
+        expect(char.magics.holySpark).toBe(3);
+      }
+    });
+
+    it('should forbid learning another class starter cantrip', async () => {
+      await mage.resources.addResources({ bonus: 50 });
+      await priest.resources.addResources({ bonus: 50 });
+
+      await expect(MagicService.learnSpecificMagic(mage, 'holySpark')).rejects.toThrow(
+        'Заклинание недоступно для вашего класса',
+      );
+      await expect(MagicService.learnSpecificMagic(priest, 'magicSpark')).rejects.toThrow(
+        'Заклинание недоступно для вашего класса',
+      );
+    });
+  });
+
   describe('resetMagics', () => {
     it('should reset all learned magics and branches, and refund bonus', async () => {
       await BranchService.selectBranch(mage, 'elements');
@@ -138,11 +205,37 @@ describe('MagicService with branches', () => {
       expect(mage.resources.bonus).toBe(initialBonus - 20);
 
       const resetResult = await MagicService.resetMagics(mage);
-      // 2 from magicArrow (lvl 2 * 1) + 1 from starter lightHeal (lvl 1 * 1) = 3
+      // Only magicArrow rank 2 is refunded (2 * 10); starter magicSpark rank 1 is free.
       expect(resetResult.refundedBonus).toBe(20);
-      expect(mage.magics).toEqual({});
+      expect(mage.magics).toEqual({ magicSpark: 1 });
       expect(mage.branches).toEqual([]);
       expect(mage.resources.bonus).toBe(initialBonus);
+    });
+
+    it('should preserve starter rank and refund only upgraded starter ranks', async () => {
+      await mage.resources.addResources({ bonus: 50 });
+      const initialBonus = mage.resources.bonus;
+
+      await MagicService.learnSpecificMagic(mage, 'magicSpark'); // 1 -> 2, -10
+      await MagicService.learnSpecificMagic(mage, 'magicSpark'); // 2 -> 3, -10
+      expect(mage.resources.bonus).toBe(initialBonus - 20);
+
+      const firstReset = await MagicService.resetMagics(mage);
+      expect(firstReset.refundedBonus).toBe(20);
+      expect(mage.magics).toEqual({ magicSpark: 1 });
+      expect(mage.resources.bonus).toBe(initialBonus);
+
+      const secondReset = await MagicService.resetMagics(mage);
+      expect(secondReset.refundedBonus).toBe(0);
+      expect(mage.magics).toEqual({ magicSpark: 1 });
+      expect(mage.resources.bonus).toBe(initialBonus);
+    });
+
+    it('should keep starter cantrip for priest with no paid ranks', async () => {
+      const resetResult = await MagicService.resetMagics(priest);
+
+      expect(resetResult.refundedBonus).toBe(0);
+      expect(priest.magics).toEqual({ holySpark: 1 });
     });
   });
 });

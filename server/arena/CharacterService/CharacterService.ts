@@ -27,6 +27,7 @@ import { calculateLvl, calculateNextLvlExp } from '@/arena/CharacterService/util
 import { toPublicObject } from '@/arena/CharacterService/utils/toPublicObject';
 import { ClanService } from '@/arena/ClanService';
 import config from '@/arena/config';
+import { profsData } from '@/data/profs';
 import type { Char } from '@/models/character';
 import { type Item, ItemModel } from '@/models/item';
 import { withOwnerLock } from '@/utils/keyedLock';
@@ -432,7 +433,7 @@ export class CharacterService {
   }
 
   async resetMagics() {
-    this.charObj.magics = {};
+    this.charObj.magics = { ...(profsData[this.prof].mag ?? {}) };
     // Reset of spells must not discard physical specializations.
     this.charObj.branches = this.branches.filter((branch) => !(branch in MAGIC_BRANCHES));
     await this.saveToDb();

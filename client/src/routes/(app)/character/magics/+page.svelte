@@ -17,12 +17,35 @@
 
   let mode = $state<"branches" | "learn">("learn");
 
-  // Выбранная ветка для вкладки изучения
-  let activeLearnBranch = $state<BranchKey | "">("");
+  type LearnTab = BranchKey | "base";
+
+  // Активная вкладка изучения: ветка или базовые заклинания
+  let activeLearnTab = $state<LearnTab | "">("");
+
+  const currentLearnTab = $derived.by<LearnTab | "">(() => {
+    if (activeLearnTab === "base" && data.baseMagics.length > 0) {
+      return "base";
+    }
+    if (
+      activeLearnTab &&
+      activeLearnTab !== "base" &&
+      character().branches.includes(activeLearnTab)
+    ) {
+      return activeLearnTab;
+    }
+    return (
+      character().branches[0] ?? (data.baseMagics.length > 0 ? "base" : "")
+    );
+  });
+
   const currentLearnBranch = $derived(
-    activeLearnBranch && character().branches.includes(activeLearnBranch)
-      ? activeLearnBranch
-      : (character().branches[0] ?? ""),
+    currentLearnTab !== "base" ? currentLearnTab : "",
+  );
+
+  const currentSpells = $derived(
+    currentLearnTab === "base"
+      ? data.baseMagics
+      : (data.branchMagics[currentLearnBranch] ?? []),
   );
 
   const selectedBranchesCount = $derived(character().branches.length);
@@ -72,7 +95,7 @@
           </span>
         </div>
 
-        {#if selectedBranchesCount === 0}
+        {#if selectedBranchesCount === 0 && data.baseMagics.length === 0}
           <div
             class="flex flex-col items-center justify-center flex-1 gap-3 py-6 text-center"
           >
@@ -88,8 +111,19 @@
             </Button>
           </div>
         {:else}
-          <!-- Вкладки выбранных веток -->
+          <!-- Вкладки выбранных веток и базовых заклинаний -->
           <div class="flex gap-1 mb-2">
+            {#if data.baseMagics.length > 0}
+              <Button
+                class={[
+                  "flex-1 text-xs! py-1! px-1!",
+                  { "is-primary": currentLearnTab === "base" },
+                ]}
+                onclick={() => (activeLearnTab = "base")}
+              >
+                ✨ Базовые
+              </Button>
+            {/if}
             {#each character().branches as branchId (branchId)}
               {@const branchMeta = data.branchesInfo.branches.find(
                 (b) => b.id === branchId,
@@ -97,9 +131,9 @@
               <Button
                 class={[
                   "flex-1 text-xs! py-1! px-1!",
-                  { "is-primary": currentLearnBranch === branchId },
+                  { "is-primary": currentLearnTab === branchId },
                 ]}
-                onclick={() => (activeLearnBranch = branchId)}
+                onclick={() => (activeLearnTab = branchId)}
               >
                 {branchMeta?.icon}
                 {branchMeta?.name}
@@ -107,10 +141,25 @@
             {/each}
           </div>
 
-          <!-- Список заклинаний активной ветки -->
-          {@const spells = data.branchMagics[currentLearnBranch] ?? []}
+          {#if selectedBranchesCount === 0}
+            <div
+              class="flex items-center justify-between gap-2 mb-2 px-2 py-1.5 rounded border border-black/20 bg-black/10 text-[11px]"
+            >
+              <span class="opacity-80">
+                Ветка не выбрана — доступны только базовые заклинания.
+              </span>
+              <Button
+                class="shrink-0 text-[10px]! py-0.5! px-2!"
+                onclick={() => (mode = "branches")}
+              >
+                К веткам
+              </Button>
+            </div>
+          {/if}
+
+          <!-- Список заклинаний активной вкладки -->
           <div class="flex flex-col gap-2 overflow-y-auto pr-1">
-            {#each spells as spell (spell.name)}
+            {#each currentSpells as spell (spell.name)}
               {@const currentRank = character().magics?.[spell.name] ?? 0}
               {@const isMaxRank = currentRank >= 3}
               {@const cost = getLearnMagicCost(spell.lvl)}

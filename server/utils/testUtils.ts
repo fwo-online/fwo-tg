@@ -36,7 +36,7 @@ export default class TestUtils {
       sex: 'm',
       prof,
       harks: profsData[prof].hark,
-      magics: profsData[prof].mag,
+      magics: { ...(profsData[prof].mag ?? {}) },
       ...params,
     });
 
