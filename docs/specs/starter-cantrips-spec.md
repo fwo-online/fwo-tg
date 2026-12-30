@@ -95,6 +95,7 @@
   - `refundableLvls = Math.max(0, lvl - starterLvl)`
   - `totalRefundBonus += getLearnMagicCost(magic.lvl) * refundableLvls`
 - Повторный вызов `resetMagics` возвращает `0` бонусов и сохраняет стартовый 1-й ранг (исключает фарм бесплатных бонусов).
+- Массовый сброс способностей (`bun run reset-abilities`, `server/cli/resetAbilities.ts`) также сбрасывает `magics` к стартовому набору класса на основе `profsData[prof].mag` (`$switch` по `$prof`: Маг → `{ magicSpark: 1 }`, Жрец → `{ holySpark: 1 }`, остальные → `{}`) вместо `{}`, поэтому стартовый кантрип и инвариант бесплатного 1-го ранга сохраняются после массового сброса.
 
 ---
 
