@@ -1,8 +1,9 @@
 import { canLearnMagic, getLearnMagicCost, type MagicBranchId } from '@fwo/shared';
-import { withCharacterLock } from '@/utils/keyedLock';
 import arena from '@/arena';
 import ValidationError from '@/arena/errors/ValidationError';
-import type { Prof } from '@/data/profs';
+import { type Prof, profsData } from '@/data/profs';
+import { withCharacterLock } from '@/utils/keyedLock';
+import BranchService from './BranchService';
 import type { CharacterService } from './CharacterService';
 
 /**
@@ -30,15 +31,7 @@ export default class MagicService {
         throw new ValidationError('Заклинание недоступно для вашего класса');
       }
 
-      const spellBranches = magic.branches;
-
-      if (!spellBranches || spellBranches.length === 0) {
-        throw new ValidationError('Заклинание не привязано к ветке магии');
-      }
-
-      const hasMatchingBranch = spellBranches.some((b) => character.branches.includes(b));
-
-      if (!hasMatchingBranch) {
+      if (!BranchService.hasSelectedBranch(character, magic)) {
         throw new ValidationError('Заклинание принадлежит невыбранной ветке специализации');
       }
 
@@ -74,7 +67,9 @@ export default class MagicService {
         if (MagicService.isMagic(magicName)) {
           const magic = arena.magics[magicName];
           const costPerLvl = getLearnMagicCost(magic.lvl);
-          totalRefundBonus += costPerLvl * lvl;
+          const starterLvl = profsData[character.prof].mag?.[magicName] ?? 0;
+          const refundableLvls = Math.max(0, lvl - starterLvl);
+          totalRefundBonus += costPerLvl * refundableLvls;
         }
       }
 

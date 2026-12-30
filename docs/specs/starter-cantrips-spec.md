@@ -1,6 +1,6 @@
 # Спецификация: Стартовые базовые заклинания для Мага и Жреца
 
-> Статус: **Draft (PR #1 — спецификация)**  
+> Статус: **Реализовано**  
 > Связанные документы: [`docs/agents/magic-system.md`](../agents/magic-system.md), [`docs/specs/magic-branches-plan.md`](magic-branches-plan.md)
 
 ---

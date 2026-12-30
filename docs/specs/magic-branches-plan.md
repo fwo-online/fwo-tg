@@ -26,7 +26,7 @@
 
 ## 2. Каталог веток и распределение заклинаний
 
-У каждого магического класса есть **3 ветки**.
+У каждого магического класса есть **3 ветки**. Помимо них у Мага и Жреца есть стартовые базовые заклинания вне веток — `magicSpark` и `holySpark` (1-й круг, 1-й ранг при создании персонажа); они не входят в каталог веток, не заменяют `magicArrow` в `elements` и `rockfall` в `inquisition` и могут улучшаться в любой специализации класса.
 
 ### Маг (`m`)
 
@@ -91,14 +91,14 @@
 3. **Целенаправленная прокачка заклинаний**:
    - Игрок кликает на конкретное заклинание из своих активных веток.
    - Проверяются условия:
-     - Заклинание принадлежит классу персонажа и хотя бы одной из выбранных веток; заклинание без веток изучить нельзя.
+     - Заклинание принадлежит классу персонажа; если у заклинания указаны ветки, должна быть выбрана хотя бы одна из них (`BranchService.hasSelectedBranch`). Заклинания без веток (стартовые кантрипы `magicSpark`/`holySpark`) доступны без выбора ветки.
      - Уровень персонажа достаточен для круга заклинания: `canLearnMagic(character.lvl, magic.lvl)`.
      - Текущий уровень заклинания меньше 3: `(character.magics[magic.name] ?? 0) < 3`.
      - У персонажа хватает очков `bonus`: `character.bonus >= getLearnMagicCost(magic.lvl)`.
    - При подтверждении списываются очки `bonus`, уровень магии повышается на +1 со **100% шансом**.
 4. **Сброс веток (Респек)**:
    - `MagicService.resetMagics` существует, но кнопки и HTTP-маршрута нет.
-   - Метод очищает магические записи в `branches`, обнуляет `character.magics` и возвращает `getLearnMagicCost(круг) * ранг` бонусов за каждое известное изученное заклинание; физические ветки не затрагиваются.
+   - Метод очищает магические записи в `branches`, сбрасывает `character.magics` к стартовому набору класса (`{ ...(profsData[prof].mag ?? {}) }`) и возвращает `getLearnMagicCost(круг) * max(0, ранг - стартовыйРанг)` бонусов; стартовый кантрип 1-го ранга сохраняется, повторный сброс возвращает `0`. Физические ветки не затрагиваются.
 
 ---
 
@@ -218,17 +218,17 @@
    - В `CharacterService` добавлены геттер `branches`, методы `setBranches`, `resetMagics`, сохранение в базу и выгрузка клиенту.
    - В `CharacterResources` добавлена поддержка добавления `bonus` для корректного 100% возврата очков при респеке.
    - В `MagicService` реализованы:
-     - `learnSpecificMagic(character, magicName)` — детерминированное изучение (100% шанс успеха, стоимость `getLearnMagicCost(magic.lvl) = magic.lvl ** 2 * 10` за каждый ранг, проверка класса, выбранной ветки и круга магии, лимит 3 ранга).
-     - `resetMagics(character)` — сброс изученных магий и только магических веток с возвратом бонусов за известные заклинания; метод не опубликован через HTTP.
+     - `learnSpecificMagic(character, magicName)` — детерминированное изучение (100% шанс успеха, стоимость `getLearnMagicCost(magic.lvl) = magic.lvl ** 2 * 10` за каждый ранг, проверка класса, доступности ветки через `BranchService.hasSelectedBranch` и круга магии, лимит 3 ранга). Заклинания без веток (`magicSpark`, `holySpark`) доступны без выбора ветки.
+     - `resetMagics(character)` — сброс изученных магий к стартовому набору класса и только магических веток с возвратом бонусов только за ранги выше стартового; метод не опубликован через HTTP.
      - `getBranchMagics(character, branchId)` — список заклинаний конкретной ветки с поддержкой гибридных магий.
    - В `BranchService` реализованы `selectBranch(character, branchKey)` — выбор специализации с проверкой существования ветки, класса, повторного выбора, лимита в 2 ветки и требования 10-го уровня для 2-го слота; `getBranchesInfo(character)` возвращает `{ branches: [...] }` с чистым списком метаданных веток текущего класса (`BranchMeta[]`). Статусы карточек (`isSelected`, `lockReason`) вычисляются реактивно на клиенте на основе `character().branches`. `hasSelectedBranch` используется при изучении активных и пассивных физических умений; отсутствие веток у умения не блокирует изучение.
-   - **Единое дерево способностей (`AbilityTreeService`)**: реализован сервис `AbilityTreeService.getTree(character)`, который объединяет магии (`MagicService`), активные умения (`SkillService`) и пассивки (`PassiveSkillService.getPassiveSkillListByClass`) всех классов в структурированное дерево `Record<CharacterClass, { class, branches: [...] }>`. Каждая способность декорируется унифицированными свойствами `rank`, `maxRank`, `nextCost`, `requiredLevel`, `canLearn`, `lockReason`.
+   - **Единое дерево способностей (`AbilityTreeService`)**: реализован сервис `AbilityTreeService.getTree(character)`, который объединяет магии (`MagicService`), активные умения (`SkillService`) и пассивки (`PassiveSkillService.getPassiveSkillListByClass`) всех классов в структурированное дерево `Record<CharacterClass, { class, baseAbilities: [...], branches: [...] }>`. В `baseAbilities` попадают способности вне веток (в том числе `magicSpark`, `holySpark`, `criticalStrike`), отсортированные по `requiredLevel` и не дублирующиеся в ветках. Каждая способность декорируется унифицированными свойствами `rank`, `maxRank`, `nextCost`, `requiredLevel`, `canLearn`, `lockReason`.
    - **Гибридные заклинания (мульти-школы)**: заклинания могут принадлежать нескольким школам (`dispel`, `secondLife`, `exorcism`, `lightHeal`, `bodySpirit`, `frostTouch`, `blight`, `vampirism`, `mediumAura`). Для изучения достаточно иметь хотя бы одну из школ заклинания.
 3. [x] **Шаг 3 (Server HTTP API)**:
    - `server/server/branches.ts`:
      - `GET /branches` возвращает `{ branches: [...] }` (метаданные веток класса);
      - `POST /branches` принимает `{ "branch": "elements" }` (валидируется через `v.picklist(keys(BRANCHES))`) и возвращает `{ branches, selectedBranch }`;
-     - `GET /branches/tree` возвращает полное дерево способностей для всех классов через `AbilityTreeService.getTree(character)`.
+     - `GET /branches/tree` возвращает полное дерево способностей для всех классов через `AbilityTreeService.getTree(character)`, включая `baseAbilities`.
    - `server/server/magic.ts`: `GET /magic` (список, опциональный запрос `ids`), `GET /magic/:id` (описание), `POST /magic/learn/:name` (изучение). Нет маршрутов `/magic/reset`, `/magic/branch`, `/magic/branches` и HTTP-списка магий отдельной ветки.
 4. [x] **Шаг 4 (Client UI — Svelte 5, без респека)**:
    - `magics/+page.ts` загружает `GET /magic` и `GET /branches`, затем группирует магии по веткам локально. На странице магий два режима — «Изучение» и «Ветки (N/2)», с рангом `0/3`–`3/3` и стоимостью следующего ранга.
@@ -236,4 +236,4 @@
    - Добавлен объединённый экран способностей `client/src/routes/(app)/character/abilities/+page.svelte`, загружающий дерево через `GET /branches/tree`. Использует компонент `AbilityCard.svelte`, единый раннер `learnAbility` (диспетчеризующий вызовы в зависимости от `kind`) и компонент `RankedValues.svelte` для подсветки текущего ранга числовых эффектов и шансов.
    - Изучение вызывает `POST /magic/learn/:name` (или через `learnAbility`). Кнопки/раннера сброса магий нет.
 5. [x] **Шаг 5 (Тесты)**:
-   - Проверки выбора веток, лимита и доступа ко второму слоту находятся в `server/arena/BranchService.test.ts`; изучение, гибридные школы и сброс магий — в `server/arena/MagicService.test.ts`; единое дерево способностей — в `server/arena/AbilityTreeService.test.ts`.
+   - Проверки выбора веток, лимита и доступа ко второму слоту находятся в `server/arena/BranchService.test.ts`; изучение, гибридные школы, стартовые кантрипы и сброс магий — в `server/arena/MagicService.test.ts`; единое дерево способностей и `baseAbilities` — в `server/arena/AbilityTreeService.test.ts`. Миграция существующих персонажей — `server/migrations/20261230_001_grant_starter_magics.ts` с unit-тестом.

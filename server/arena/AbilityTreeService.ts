@@ -1,6 +1,7 @@
 import {
   type Ability,
   CharacterClass,
+  getAbilityBranches,
   getAbilityState,
   getBranchesByProf,
   isInBranch,
@@ -47,6 +48,10 @@ export default class AbilityTreeService {
 
       return {
         class: characterClass,
+        baseAbilities: abilities
+          .filter((ability) => getAbilityBranches(ability).length === 0)
+          .map(decorate)
+          .sort((a, b) => a.requiredLevel - b.requiredLevel),
         branches: getBranchesByProf(characterClass).map((branch) => ({
           ...branch,
           abilities: abilities

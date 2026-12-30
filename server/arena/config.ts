@@ -108,6 +108,8 @@ export default {
       'fireBall',
       // 'ice_lance',
       'magicArrow',
+      'magicSpark',
+      'holySpark',
       'poisonBreath',
       'frostTouch',
       'acidSpittle',
