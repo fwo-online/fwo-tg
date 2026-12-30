@@ -180,7 +180,14 @@
   };
 
   onMount(() => {
-    void connectToForest();
+    if (socket.connected) {
+      void connectToForest();
+    }
+    socket.on("connect", connectToForest);
+
+    return () => {
+      socket.off("connect", connectToForest);
+    };
   });
 </script>
 

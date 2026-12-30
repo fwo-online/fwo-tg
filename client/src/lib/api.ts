@@ -3,6 +3,7 @@ import type { ClientToServerMessage, ServerToClientMessage } from '@fwo/shared';
 import { initData } from '@tma.js/sdk-svelte';
 import { hc, type InferRequestType, type InferResponseType } from 'hono/client';
 import { io, type Socket } from 'socket.io-client';
+import { goto } from '$app/navigation';
 import { getRuntimeEnv, getSocketUrl } from '$lib/config';
 
 const apiUrl = getRuntimeEnv('VITE_API_URL');
@@ -20,6 +21,36 @@ export const socket: Socket<ServerToClientMessage, ClientToServerMessage> = io(s
 socket.on('connect_error', (err) => {
   console.error('Socket connect_error:', err.message);
 });
+
+socket.on('disconnect', (reason) => {
+  // `io server disconnect` is sent only when the server explicitly disconnects the namespace
+  // (eviction by a newer connection; graceful shutdown closes the transport instead).
+  if (reason === 'io server disconnect') {
+    console.warn('Socket disconnected by server: session replaced by another connection');
+    void goto('#/connection-error', { replaceState: true }).catch((error) =>
+      console.warn('Failed to open connection error page:', error),
+    );
+    return;
+  }
+
+  console.log(`Socket disconnected: ${reason}`);
+});
+
+if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+  const reconnectIfNeeded = () => {
+    if (!socket.connected && socket.active) {
+      socket.connect();
+    }
+  };
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      reconnectIfNeeded();
+    }
+  });
+
+  window.addEventListener('online', reconnectIfNeeded);
+}
 
 const WS_CONNECT_TIMEOUT_MS = 15000;
 

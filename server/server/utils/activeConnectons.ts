@@ -1,18 +1,26 @@
-import type { Server, Socket } from '@/server/ws';
 import type { User } from '@tma.js/init-data-node';
+import type { Socket } from '@/server/ws';
 
 export const activeConnections = new Map<string, Socket>();
 
-export const checkActiveConnection = (_io: Server, socket: Socket, user: User) => {
-  const activeSocket = activeConnections.get(user.id.toString());
+export const registerActiveConnection = (socket: Socket, user: User) => {
+  const userID = user.id.toString();
+  const previousSocket = activeConnections.get(userID);
 
-  if (activeSocket) {
-    if (activeSocket?.connected) {
-      return false;
-    }
+  activeConnections.set(userID, socket);
+
+  if (previousSocket && previousSocket !== socket) {
+    previousSocket.disconnect(true);
+  }
+};
+
+export const releaseActiveConnection = (socket: Socket) => {
+  const owner = socket.data.character?.owner;
+  if (!owner) {
+    return;
   }
 
-  activeConnections.set(user.id.toString(), socket);
-
-  return true;
+  if (activeConnections.get(owner) === socket) {
+    activeConnections.delete(owner);
+  }
 };

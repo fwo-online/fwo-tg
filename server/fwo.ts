@@ -37,9 +37,7 @@ void connect(async () => {
 
 registerGlobals();
 
-const io = new Server({
-  connectionStateRecovery: {},
-});
+const io = new Server();
 
 const engine = new Engine({
   path: '/socket.io/',
@@ -66,6 +64,7 @@ app.all('/socket.io/', (c) => {
 const httpServer = Bun.serve({
   port: 3000,
   ...engine.handler(),
+  idleTimeout: 60,
   fetch: app.fetch,
 });
 

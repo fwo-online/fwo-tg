@@ -53,6 +53,8 @@ export function initGameState() {
   const socket = getSocket();
   const character = getCharacterContext();
 
+  // On reconnect the server's `game:connected` ack returns players/clans and immediately
+  // replays `game:startRound`/`game:startOrders`, restoring state after resetGame().
   const startGame = async () => {
     resetGame();
     const res = await socket.emitWithAck('game:connected');
@@ -69,11 +71,15 @@ export function initGameState() {
   };
 
   onMount(() => {
+    socket.on('connect', startGame);
+
     if (socket.connected) {
       startGame();
-    } else {
-      socket.once('connect', startGame);
     }
+
+    return () => {
+      socket.off('connect', startGame);
+    };
   });
 
   onSocket('game:players', ({ players, clans }) => {

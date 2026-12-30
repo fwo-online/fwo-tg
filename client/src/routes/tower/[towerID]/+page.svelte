@@ -37,7 +37,7 @@
     }
   };
 
-  onMount(async () => {
+  const fetchTower = async () => {
     const res = await socket.emitWithAck("tower:connected");
     if (!res.error) {
       players = res.players;
@@ -47,6 +47,17 @@
     } else {
       goto("#/");
     }
+  };
+
+  onMount(() => {
+    if (socket.connected) {
+      void fetchTower();
+    }
+    socket.on("connect", fetchTower);
+
+    return () => {
+      socket.off("connect", fetchTower);
+    };
   });
 </script>
 

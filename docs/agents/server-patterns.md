@@ -124,8 +124,10 @@ GET    /character/list?ids=…   → публичные объекты по ID
 - Валидирует токен (как userMiddleware)
 - Вызывает `CharacterService.getCharacter(user.id)` (активный)
 - Сохраняет в `socket.data.character`
-- Отклоняет множественные подключения (`checkActiveConnection`)
-- Все отказы авторизации (`User not found`, `No multiple connections`, `Character not found`, ошибки `validateToken`) логируются через `console.warn`
+- Регистрирует соединение через `registerActiveConnection(socket, user)` (`server/server/utils/activeConnectons.ts`): новое подключение пользователя вытесняет предыдущее (`previousSocket.disconnect(true)`) и заменяет запись в `activeConnections`; отклонения `No multiple connections` больше нет
+- Обработчик `disconnect` в `server/server/ws/index.ts` логирует владельца и причину (`ws disconnect: owner=… reason=…`) и вызывает `releaseActiveConnection(socket)` — удаляет запись только если в `activeConnections` всё ещё лежит этот сокет (защита от гонки с вытеснением)
+- `connectionStateRecovery` отключён: переподключение проходит обычный handshake/middleware, а не восстанавливает сессию в обход проверок
+- Все отказы авторизации (`User not found`, `Character not found`, ошибки `validateToken`) логируются через `console.warn`
 - Любое исключение (включая не-`Error`) передаётся в `next(Error)`: не-`Error` логируется через `console.error` и оборачивается в `Error('Unexpected auth error')`, поэтому handshake не зависает
 
 ### Обработчики

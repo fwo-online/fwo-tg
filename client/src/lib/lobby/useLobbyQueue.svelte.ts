@@ -19,10 +19,18 @@ export const useLobbyQueue = (queue: GameType) => {
 
   onSocket('lobby:list', updateSearchers);
 
-  onMount(() => {
+  const enterLobby = () => {
     socket.emitWithAck('lobby:enter').then(updateSearchers);
+  };
+
+  onMount(() => {
+    if (socket.connected) {
+      enterLobby();
+    }
+    socket.on('connect', enterLobby);
 
     return () => {
+      socket.off('connect', enterLobby);
       socket.emit('lobby:leave');
     };
   });
