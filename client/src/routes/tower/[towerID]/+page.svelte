@@ -9,6 +9,7 @@
   import { getSocket } from "$lib/constext/socket";
   import Player from "$lib/lobby/components/Player.svelte";
   import { onSocket } from "$lib/utils/on-socket";
+  import { subscribeOnSocketConnect } from "$lib/utils/socket-lifecycle";
 
   const socket = getSocket();
   const character = getCharacterContext();
@@ -37,7 +38,7 @@
     }
   };
 
-  onMount(async () => {
+  const fetchTower = async () => {
     const res = await socket.emitWithAck("tower:connected");
     if (!res.error) {
       players = res.players;
@@ -47,7 +48,9 @@
     } else {
       goto("#/");
     }
-  });
+  };
+
+  onMount(() => subscribeOnSocketConnect(socket, fetchTower));
 </script>
 
 <Card header="Башня">

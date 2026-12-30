@@ -6,6 +6,7 @@ import { getCharacterContext } from '$lib/constext/character';
 import { getSocket } from '$lib/constext/socket';
 import { showGameResult } from '$lib/game/utils/result.svelte';
 import { onSocket } from '$lib/utils/on-socket';
+import { subscribeOnSocketConnect } from '$lib/utils/socket-lifecycle';
 
 export type GameState = {
   round: number;
@@ -53,6 +54,8 @@ export function initGameState() {
   const socket = getSocket();
   const character = getCharacterContext();
 
+  // On reconnect the server's `game:connected` ack returns players/clans and immediately
+  // replays `game:startRound`/`game:startOrders`, restoring state after resetGame().
   const startGame = async () => {
     resetGame();
     const res = await socket.emitWithAck('game:connected');
@@ -68,13 +71,7 @@ export function initGameState() {
     }
   };
 
-  onMount(() => {
-    if (socket.connected) {
-      startGame();
-    } else {
-      socket.once('connect', startGame);
-    }
-  });
+  onMount(() => subscribeOnSocketConnect(socket, startGame));
 
   onSocket('game:players', ({ players, clans }) => {
     game.players = players;

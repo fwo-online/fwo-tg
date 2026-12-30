@@ -1,9 +1,8 @@
 import { CharacterService } from '@/arena/CharacterService';
-import { checkActiveConnection } from '@/server/utils/activeConnectons';
 import { validateToken } from '@/server/utils/validateToken';
 import type { Server, Socket } from '@/server/ws';
 
-export const middleware = async (io: Server, socket: Socket, next: (err?: Error) => void) => {
+export const middleware = async (_io: Server, socket: Socket, next: (err?: Error) => void) => {
   const [type, value] = socket.handshake.auth.authorization?.split(' ') ?? [];
 
   try {
@@ -11,11 +10,6 @@ export const middleware = async (io: Server, socket: Socket, next: (err?: Error)
     if (!user) {
       console.warn('ws auth rejected: User not found');
       return next(new Error('User not found'));
-    }
-
-    if (!checkActiveConnection(io, socket, user)) {
-      console.warn(`ws auth rejected: No multiple connections for user ${user.id}`);
-      return next(new Error('No multiple connections'));
     }
 
     const character = await CharacterService.getCharacter(user.id.toString());

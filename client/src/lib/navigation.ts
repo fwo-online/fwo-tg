@@ -13,7 +13,7 @@ export function getHashPath(hash: string): string {
 
 /** Routes that must render even when character/socket loading fails. */
 export function isLayoutBypassRoute(hashPath: string): boolean {
-  return hashPath === '#/error';
+  return hashPath === '#/error' || hashPath === '#/connection-error';
 }
 
 export type LayoutFailureAction = 'guest' | '#/create' | '#/error';

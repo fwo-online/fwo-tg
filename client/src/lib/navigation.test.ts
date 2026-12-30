@@ -29,8 +29,9 @@ describe('getHashPath', () => {
 });
 
 describe('isLayoutBypassRoute', () => {
-  it('only bypasses loading for the error screen', () => {
+  it('only bypasses loading for the error and connection-error screens', () => {
     expect(isLayoutBypassRoute('#/error')).toBe(true);
+    expect(isLayoutBypassRoute('#/connection-error')).toBe(true);
     expect(isLayoutBypassRoute('#/help')).toBe(false);
     expect(isLayoutBypassRoute('#/')).toBe(false);
   });

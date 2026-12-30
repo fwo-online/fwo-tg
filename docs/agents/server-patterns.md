@@ -124,9 +124,14 @@ GET    /character/list?ids=…   → публичные объекты по ID
 - Валидирует токен (как userMiddleware)
 - Вызывает `CharacterService.getCharacter(user.id)` (активный)
 - Сохраняет в `socket.data.character`
-- Отклоняет множественные подключения (`checkActiveConnection`)
-- Все отказы авторизации (`User not found`, `No multiple connections`, `Character not found`, ошибки `validateToken`) логируются через `console.warn`
+- `connectionStateRecovery` отключён: переподключение проходит обычный handshake/middleware, а не восстанавливает сессию в обход проверок
+- Все отказы авторизации (`User not found`, `Character not found`, ошибки `validateToken`) логируются через `console.warn`
 - Любое исключение (включая не-`Error`) передаётся в `next(Error)`: не-`Error` логируется через `console.error` и оборачивается в `Error('Unexpected auth error')`, поэтому handshake не зависает
+
+### Регистрация подключения (`server/server/ws/index.ts`)
+- Активное соединение регистрируется в `onConnection` (а не в middleware) через `registerActiveConnection(socket, socket.data.character.owner)` (`server/server/utils/activeConnectons.ts`): Socket.IO вызывает `connection` только после успешного handshake и реального подключения сокета, поэтому одновременные handshake не оставляют два активных сокета, а сокет, чей транспорт закрылся во время `getCharacter()`, не вытесняет рабочее соединение
+- Новое подключение пользователя вытесняет предыдущее (`previousSocket.disconnect(true)`) и заменяет запись в `activeConnections`; отклонения `No multiple connections` больше нет
+- Обработчик `disconnect` логирует владельца и причину (`ws disconnect: owner=… reason=…`) и вызывает `releaseActiveConnection(socket)` — удаляет запись только если в `activeConnections` всё ещё лежит этот сокет (защита от гонки с вытеснением)
 
 ### Обработчики
 - `character` — отправляет `character.toObject()` клиенту

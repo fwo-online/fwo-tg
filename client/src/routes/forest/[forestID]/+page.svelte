@@ -17,6 +17,7 @@
   import { getSocket } from "$lib/constext/socket";
   import Player from "$lib/lobby/components/Player.svelte";
   import { onSocket } from "$lib/utils/on-socket";
+  import { subscribeOnSocketConnect } from "$lib/utils/socket-lifecycle";
 
   const EVENT_TITLES: Record<ForestEventType, string> = {
     [ForestEventType.Wolf]: "🐺 Волк!",
@@ -179,9 +180,7 @@
     }
   };
 
-  onMount(() => {
-    void connectToForest();
-  });
+  onMount(() => subscribeOnSocketConnect(socket, connectToForest));
 </script>
 
 {#if !status}

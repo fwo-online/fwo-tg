@@ -4,6 +4,7 @@ import { popup } from '$lib/components/Popup/popup.svelte';
 import { getCharacterContext } from '$lib/constext/character';
 import { getSocket } from '$lib/constext/socket';
 import { onSocket } from '$lib/utils/on-socket';
+import { subscribeOnSocketConnect } from '$lib/utils/socket-lifecycle';
 
 export const useLobbyQueue = (queue: GameType) => {
   const socket = getSocket();
@@ -19,10 +20,15 @@ export const useLobbyQueue = (queue: GameType) => {
 
   onSocket('lobby:list', updateSearchers);
 
-  onMount(() => {
+  const enterLobby = () => {
     socket.emitWithAck('lobby:enter').then(updateSearchers);
+  };
+
+  onMount(() => {
+    const unsubscribe = subscribeOnSocketConnect(socket, enterLobby);
 
     return () => {
+      unsubscribe();
       socket.emit('lobby:leave');
     };
   });

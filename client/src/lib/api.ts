@@ -3,7 +3,9 @@ import type { ClientToServerMessage, ServerToClientMessage } from '@fwo/shared';
 import { initData } from '@tma.js/sdk-svelte';
 import { hc, type InferRequestType, type InferResponseType } from 'hono/client';
 import { io, type Socket } from 'socket.io-client';
+import { goto } from '$app/navigation';
 import { getRuntimeEnv, getSocketUrl } from '$lib/config';
+import { attachReconnectListeners, handleSocketDisconnect } from '$lib/utils/socket-lifecycle';
 
 const apiUrl = getRuntimeEnv('VITE_API_URL');
 const socketUrl = getSocketUrl(apiUrl);
@@ -20,6 +22,26 @@ export const socket: Socket<ServerToClientMessage, ClientToServerMessage> = io(s
 socket.on('connect_error', (err) => {
   console.error('Socket connect_error:', err.message);
 });
+
+socket.on('disconnect', (reason) => {
+  handleSocketDisconnect(reason, {
+    onServerDisconnect: () => {
+      // `io server disconnect` is sent only when the server explicitly disconnects the namespace
+      // (eviction by a newer connection; graceful shutdown closes the transport instead).
+      console.warn('Socket disconnected by server: session replaced by another connection');
+      void goto('#/connection-error', { replaceState: true }).catch((error) =>
+        console.warn('Failed to open connection error page:', error),
+      );
+    },
+    onOtherDisconnect: (reason) => {
+      console.log(`Socket disconnected: ${reason}`);
+    },
+  });
+});
+
+if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+  attachReconnectListeners(socket, document, window);
+}
 
 const WS_CONNECT_TIMEOUT_MS = 15000;
 
