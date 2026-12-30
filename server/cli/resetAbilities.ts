@@ -24,10 +24,15 @@ export function getStarterMagicsByProf(
   return result;
 }
 
+export type StarterMagicsSwitchBranch = {
+  case: { $eq: [string, Prof] };
+  then: Record<string, number>;
+};
+
 export type StarterMagicsSetExpression =
   | {
       $switch: {
-        branches: { case: { $eq: [string, Prof] }; then: Record<string, number> }[];
+        branches: StarterMagicsSwitchBranch[];
         default: Record<string, never>;
       };
     }
@@ -37,7 +42,7 @@ export function getStarterMagicsSetExpression(
   starterByProf: StarterMagicsByProf = getStarterMagicsByProf(),
 ): StarterMagicsSetExpression {
   const branches = (Object.entries(starterByProf) as [Prof, Record<string, number>][]).map(
-    ([prof, magics]) => ({
+    ([prof, magics]): StarterMagicsSwitchBranch => ({
       case: { $eq: ['$prof', prof] },
       // biome-ignore lint/suspicious/noThenProperty: MongoDB $switch requires a `then` branch field
       then: magics,
