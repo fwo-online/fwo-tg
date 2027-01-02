@@ -8,19 +8,27 @@ import { fieldMedic } from './fieldMedic';
 
 // npm t arena/passiveSkills/fieldMedic.test.ts
 
+const ORIGINAL_CHANCE = [...fieldMedic.chance];
+
 describe('fieldMedic', () => {
   let game: GameService;
 
   beforeEach(() => {
     TestUtils.mockRandom();
-    fieldMedic.chance[0] = 100;
   });
 
   afterEach(() => {
     TestUtils.restoreRandom();
+    fieldMedic.chance.splice(0, fieldMedic.chance.length, ...ORIGINAL_CHANCE);
+  });
+
+  it('should use 30/45/60% chance per level', () => {
+    expect(fieldMedic.chance).toEqual([30, 45, 60]);
   });
 
   it('should prevent handsHeal interruption when attacked by enemy', async () => {
+    fieldMedic.chance[0] = 100;
+
     game = await TestUtils.createGame([
       { prof: CharacterClass.Warrior, weapon: {} },
       { prof: CharacterClass.Archer, passiveSkills: { fieldMedic: 1 } },
@@ -59,5 +67,25 @@ describe('fieldMedic', () => {
     const healMedic = pMedic.stats.val('hp') - 1;
 
     expect(healMedic).toBeGreaterThan(healNormal);
+  });
+
+  it('should respect the 30% chance at level 1', async () => {
+    // mockRandom() = 0.5 -> бросок 1d100 = 51, порог уровня 1 — 30%
+    const gameNormal = await TestUtils.createGame([{ prof: CharacterClass.Archer }, {}]);
+    const pNormal = gameNormal.players.players[0];
+    pNormal.stats.set('hp', 1);
+    handsHeal.cast(pNormal, pNormal, gameNormal, { proc: 1 });
+    const healNormal = pNormal.stats.val('hp') - 1;
+
+    const gameMedic = await TestUtils.createGame([
+      { prof: CharacterClass.Archer, passiveSkills: { fieldMedic: 1 } },
+      {},
+    ]);
+    const pMedic = gameMedic.players.players[0];
+    pMedic.stats.set('hp', 1);
+    handsHeal.cast(pMedic, pMedic, gameMedic, { proc: 1 });
+    const healMedic = pMedic.stats.val('hp') - 1;
+
+    expect(healMedic).toBe(healNormal);
   });
 });
